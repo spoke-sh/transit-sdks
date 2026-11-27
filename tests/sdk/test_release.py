@@ -1,0 +1,200 @@
+"""Validate portable SDK relocation and architecture-independent Zig packaging."""
+import json
+import hashlib
+import os
+from pathlib import Path
+import runpy
+import struct
+import sys
+import subprocess
+import tarfile
+import tempfile
+import unittest
+from unittest.mock import patch
+
+ROOT = Path(__file__).resolve().parents[2]
+for directory in (ROOT / 'tasks', ROOT / 'bindings'):
+    sys.path.insert(0, str(directory))
+try:
+    package = runpy.run_path(str(ROOT / 'tasks/package_sdks.py'))['package']
+    describe = runpy.run_path(str(ROOT / 'upstream/tasks/release_identity.py'))['describe']
+    release_module = runpy.run_path(str(ROOT / 'bindings/release.py'))
+    relocate = release_module['relocate']
+    INTERPRETERS = release_module['INTERPRETERS']
+finally:
+    del sys.path[:2]
+
+
+class SdkRelease(unittest.TestCase):
+    def test_zig_source_archive_is_identical_across_native_runners(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            sdk = root / "sdk"
+            runtime = sdk / "upstream"
+            base = (ROOT / "VERSION").read_text()
+            for checkout, files in [
+                (runtime, {"VERSION": base, "third_party/vendor/build.zig.zon": '.{ .version = "0.0.1" }',
+                           "examples/work-items/main.zig": "application", "examples/work-items/build.zig": "runtime"}),
+                (sdk, {"VERSION": base, ".gitignore": "/upstream/", "examples/work-items/build.zig": "public SDK",
+                       "sdks/zig/build.zig.zon": '.{ .version = "' + base.strip() + '" }'}),
+            ]:
+                for name, value in files.items():
+                    path = checkout / name
+                    path.parent.mkdir(parents=True, exist_ok=True)
+                    path.write_text(value)
+                for args in (["init", "-q"], ["add", "."], ["-c", "user.name=Fixture",
+                             "-c", "user.email=fixture@example.invalid", "-c", "commit.gpgSign=false",
+                             "commit", "-qm", "Fixture"]):
+                    subprocess.run(["git", *args], cwd=checkout, check=True)
+            def head(checkout):
+                return subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=checkout, text=True).strip()
+            runtime_revision = head(runtime)
+            epoch = int(subprocess.check_output(["git", "show", "-s", "--format=%ct"], cwd=runtime))
+            identity = describe(base.strip(), runtime_revision, epoch, "nightly", "20261029")
+            selection = root / "identity.json"
+            selection.write_text(json.dumps(identity))
+            notices = root / "notices"
+            notices.mkdir()
+            (notices / "LICENSE").write_text("notices")
+            archives = []
+            stage_sources = package.__globals__["stage_sources"]
+            with patch.dict(package.__globals__, ROOT=sdk, RUNTIME=runtime, revision=lambda: runtime_revision), \
+                    patch.dict(stage_sources.__globals__, ROOT=sdk), \
+                    patch.dict(os.environ, TRANSIT_RELEASE_IDENTITY=str(selection)):
+                for arch in ("x86_64", "aarch64"):
+                    inputs, output = root / arch, root / (arch + "-out")
+                    inputs.mkdir()
+                    asset = inputs / "native.bin"
+                    asset.write_text(arch)
+                    manifest = dict(version=1, release=identity["release"], source_revision=runtime_revision,
+                                    sdk_revision=head(sdk), identity=identity, definition=[1] * 32, compiler="pinned",
+                                    target=arch + "-linux-gnu.2.28", packages={"c": {asset.name: hashlib.sha256(asset.read_bytes()).hexdigest()}})
+                    record = inputs / "sdk-manifest.json"
+                    record.write_text(json.dumps(manifest | {"sdk_revision": runtime_revision}))
+                    with self.assertRaisesRegex(ValueError, "source pair"):
+                        package(inputs, output, notices)
+                    record.write_text(json.dumps(manifest))
+                    package(inputs, output, notices)
+                    archive, = output.glob("transit-sdk-zig-*.tar.gz")
+                    archives.append(archive.read_bytes())
+                    prefix = archive.name.removesuffix(".tar.gz") + "/"
+                    with tarfile.open(archive) as bundle:
+                        def content(name):
+                            return bundle.extractfile(prefix + name).read().decode()
+                        self.assertEqual(content("examples/work-items/build.zig"), "public SDK")
+                        self.assertEqual(content("examples/work-items/main.zig"), "application")
+                        self.assertEqual(content("VERSION").strip(), identity["release"])
+                        self.assertIn(identity["package_versions"]["zig"], content("sdks/zig/build.zig.zon"))
+                        self.assertIn("0.0.1", content("upstream/third_party/vendor/build.zig.zon"))
+                        self.assertNotIn("target", json.loads(content("sdk-manifest.json")))
+            self.assertEqual(*archives)
+
+    def elf(self, path, *, load=True, dynamic=False, interpreter=None, needed=(), runpath=None):
+        strings = bytearray(b'\x00')
+        offsets = {}
+        for item in (*needed, *( [runpath] if runpath else [] )):
+            offsets[item] = len(strings)
+            strings.extend(item.encode() + b'\x00')
+        segment_kinds = ([1] if load else []) + ([2] if dynamic else []) + ([3] if interpreter else [])
+        table_offset = 64 + 56 * len(segment_kinds)
+        strtab_offset = table_offset
+        payload = bytearray()
+        segments = []
+        if dynamic:
+            payload.extend(strings)
+            dyn_offset = table_offset + len(payload)
+            entries = [(5, strtab_offset), (10, len(strings))]
+            entries.extend((1, offsets[item]) for item in needed)
+            if runpath:
+                entries.append((29, offsets[runpath]))
+            entries.append((0, 0))
+            dyn_bytes = b''.join(struct.pack('<Qq', tag, value) for tag, value in entries)
+            payload.extend(dyn_bytes)
+            segments.append((2, dyn_offset, len(dyn_bytes)))
+        if interpreter:
+            interp_offset = table_offset + len(payload)
+            interp_bytes = interpreter.encode() + b'\x00'
+            payload.extend(interp_bytes)
+            segments.append((3, interp_offset, len(interp_bytes)))
+        total_size = table_offset + len(payload)
+        if load:
+            segments.insert(0, (1, 0, total_size))
+        header = struct.pack('<16sHHIQQQIHHHHHH', b'\x7fELF\x02\x01\x01' + bytes(9),
+                             3 if dynamic and not interpreter else 2, 62, 1, 0,
+                             64 if segments else 0, 0, 0, 64, 56, len(segments), 0, 0, 0)
+        phdrs = b''.join(struct.pack('<IIQQQQQQ', kind, 4, start, start, start, length, length, 8)
+                         for kind, start, length in segments)
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_bytes(header + phdrs + payload)
+
+    def test_relocate_patches_dynamic_artifacts_and_preserves_static_fixtures(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            tools = root / 'tools'
+            tools.mkdir()
+            calls = root / 'patchelf.jsonl'
+            patchelf = tools / 'patchelf'
+            patchelf.write_text(
+                f'#!{sys.executable}\n'
+                'import json, struct, sys\n'
+                'from pathlib import Path\n'
+                'assert sys.argv[1] == "--set-rpath"\n'
+                'target = Path(sys.argv[3])\n'
+                'data = target.read_bytes()\n'
+                'phoff, _, _, _, phentsize, phnum = struct.unpack_from("<QQIHHH", data, 32)\n'
+                'kinds = {struct.unpack_from("<I", data, phoff + i * phentsize)[0] for i in range(phnum)}\n'
+                'if 2 not in kinds:\n'
+                '    sys.stderr.write("patchelf: cannot find section \'.dynamic\'.\\n")\n'
+                '    sys.exit(1)\n'
+                f'with Path({str(calls)!r}).open("a") as handle:\n'
+                '    handle.write(json.dumps([sys.argv[2], target.name]) + "\\n")\n'
+            )
+            patchelf.chmod(0o700)
+            source = root / 'source'
+            interpreter = INTERPRETERS['x86_64']
+            self.elf(source / 'lib/libtransit_client.so', dynamic=True, needed=('libc.so.6',))
+            self.elf(source / 'bin/transit-station-host', dynamic=True, interpreter=interpreter,
+                     needed=('libtransit_client.so', 'libc.so.6'))
+            self.elf(source / 'tests/native-client-fixture')
+            (source / 'lib/libtransit_sdk_examples_c.a').write_bytes(b'!<arch>\n')
+            static_before = (source / 'tests/native-client-fixture').read_bytes()
+            artifacts = ['lib/libtransit_client.so', 'lib/libtransit_sdk_examples_c.a',
+                         'bin/transit-station-host', 'tests/native-client-fixture']
+            (source / 'build.json').write_text(json.dumps({
+                'optimize': 'safe',
+                'target': 'x86_64-linux-gnu.2.28',
+                'artifacts': artifacts,
+            }))
+            env = os.environ | {'PATH': f'{tools}:{os.environ["PATH"]}'}
+            with patch.dict(relocate.__globals__, {'ARCHITECTURE': 'x86_64'}), patch.dict(os.environ, env, clear=True):
+                relocate(source, root / 'portable')
+            recorded = [json.loads(line) for line in calls.read_text().splitlines()]
+            self.assertEqual(recorded, [
+                ['$ORIGIN', 'libtransit_client.so'],
+                ['$ORIGIN/../lib', 'transit-station-host'],
+            ])
+            self.assertEqual((root / 'portable/tests/native-client-fixture').read_bytes(), static_before)
+
+            cases = [
+                ('no-load', {'load': False}, 'no loadable ELF segments'),
+                ('interp-without-dynamic', {'interpreter': interpreter}, 'no dynamic section'),
+                ('foreign-needed', {'dynamic': True, 'needed': ('libforeign.so.1',)}, 'undeclared native dependency'),
+                ('nix-runpath', {'dynamic': True, 'runpath': '/nix/store/foreign/lib'}, 'nonportable loader or library search path'),
+                ('foreign-interp', {'dynamic': True, 'interpreter': '/fixture/ld-linux.so'}, 'unexpected native interpreter'),
+            ]
+            for label, kwargs, expected in cases:
+                with self.subTest(case=label):
+                    bad = root / f'bad-{label}'
+                    self.elf(bad / 'bin/broken', **kwargs)
+                    (bad / 'build.json').write_text(json.dumps({
+                        'optimize': 'safe',
+                        'target': 'x86_64-linux-gnu.2.28',
+                        'artifacts': ['bin/broken'],
+                    }))
+                    with patch.dict(relocate.__globals__, {'ARCHITECTURE': 'x86_64'}), patch.dict(os.environ, env, clear=True):
+                        with self.assertRaisesRegex(ValueError, expected):
+                            relocate(bad, root / f'out-{label}')
+
+
+if __name__ == '__main__':
+    unittest.main()
