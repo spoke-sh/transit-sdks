@@ -89,6 +89,25 @@ class SdkRelease(unittest.TestCase):
                         self.assertNotIn("target", json.loads(content("sdk-manifest.json")))
             self.assertEqual(*archives)
 
+    def test_staged_pins_do_not_change_external_dependencies_or_addresses(self):
+        rewrite = runpy.run_path(str(ROOT / 'bindings/package_metadata.py'))['rewrite']
+        identity = describe('0.0.1', 'a' * 40, 123, 'nightly', '20261029')
+        with patch.dict(rewrite.__globals__, {'IDENTITY': identity}):
+            result = rewrite(b'{"version":"0.0.1","dependencies":{"@transit/client":"workspace:0.0.1",'
+                             b'"external":"0.0.1"}}', 'node', 'package.json')
+            package = json.loads(result)
+            self.assertEqual(package['version'], identity['release'])
+            self.assertEqual(package['dependencies']['@transit/client'], 'workspace:' + identity['release'])
+            self.assertEqual(package['dependencies']['external'], '0.0.1')
+            text = rewrite(b'"0.0.1" http://127.0.0.1:123 Transit.Client.0.0.1.nupkg 0.0.10', 'dotnet').decode()
+            self.assertIn('http://127.0.0.1:123', text)
+            self.assertIn('Transit.Client.' + identity['release'] + '.nupkg', text)
+            self.assertTrue(text.endswith('0.0.10'))
+            lock = b'version = 4\n[[package]]\nname = "external"\nversion = "0.0.1"\n[[package]]\nname = "transit-client"\nversion = "0.0.1"\n'
+            changed = rewrite(lock, 'rust', 'Cargo.lock').decode()
+            self.assertIn('name = "external"\nversion = "0.0.1"', changed)
+            self.assertIn('name = "transit-client"\nversion = "' + identity['release'] + '"', changed)
+
     def elf(self, path, *, load=True, dynamic=False, interpreter=None, needed=(), runpath=None):
         strings = bytearray(b'\x00')
         offsets = {}
