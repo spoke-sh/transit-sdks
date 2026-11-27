@@ -1,0 +1,34 @@
+.zig-cache/
+zig-out/
+zig-pkg/
+*.o
+
+# Frontend dependencies, generated output, and tool state.
+node_modules/
+dist/
+coverage/
+.cache/
+.direnv/
+/result
+/result-*
+
+# Local configuration and runtime data.
+/transit.yaml
+.transit/
+.transit.lock
+.transit.creating-*/
+.env
+.env.*
+!.env.example
+/data/
+*.log
+__pycache__/
+*.pyc
+target/
+
+# Documentation build metadata and generated specification downloads.
+docs/handbook/.docusaurus/
+docs/handbook/.generated/
+
+# SDK validator programs are reproduced from checked canonical schemas/digests.
+/sdks/ts/*/src/validators.js
