@@ -10,7 +10,7 @@ from transit_client.errors import UncertainOperation
 api = ctypes.CDLL(sys.argv[1])
 api.transit_diagnostic_validate.argtypes = [ctypes.c_char_p, ctypes.c_size_t]
 api.transit_diagnostic_validate.restype = ctypes.c_uint32
-fixture = json.loads(Path('packages/zig/transit-protocol/src/fixtures/diagnostic-v1.json').read_text())
+fixture = json.loads(Path('upstream/packages/zig/transit-protocol/src/fixtures/diagnostic-v1.json').read_text())
 fixture.update(code='query.send_unknown', category='unavailable', stage='submit',
                outcome='unknown', evidence='saved_intent', message='Retain the exact command.')
 fixture['identity'] = dict(domain='transport', id='1', realm='1', resource=None, sequence='1')

@@ -24,10 +24,10 @@ from performance.sdk.workload import LANGUAGES, cases, digest_rows, text_value, 
 
 RECORDING = None
 DRIVERS = ('tests/performance/sdk/run.py', 'tests/performance/sdk/workload.py',
-           'tests/performance/sdk/report.py', 'tests/interfaces/installation/server.py',
-           'tests/harness/local_installation.py', 'tests/harness/processes.py',
-           'tests/harness/native_artifacts.py', 'tests/runner/capture.py',
-           'tests/performance/console/resources.py', 'tests/sdk/direct_sdk_catalog.py',
+           'tests/performance/sdk/report.py', 'upstream/tests/interfaces/installation/server.py',
+           'upstream/tests/harness/local_installation.py', 'upstream/tests/harness/processes.py',
+           'upstream/tests/harness/native_artifacts.py', 'upstream/tests/runner/capture.py',
+           'upstream/tests/performance/console/resources.py', 'tests/sdk/direct_sdk_catalog.py',
            'tests/sdk/sdk_unified.py', 'tests/sdk/consumer_registry.py',
            *dict.fromkeys(value[0] for value in PERFORMANCE_CONSUMERS.values()))
 

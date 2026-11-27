@@ -92,7 +92,7 @@ test("companion values preserve independent descriptors, exact bits and owned by
   const fixture = JSON.parse(
     await readFile(
       new URL(
-        "../../../../packages/zig/transit-fuze/src/fixtures/companion-values.json",
+        "../../../../upstream/packages/zig/transit-fuze/src/fixtures/companion-values.json",
         import.meta.url,
       ),
       "utf8",
@@ -351,7 +351,7 @@ test("logical conflicts, map children and aggregate budgets match native limits"
 const fixture = JSON.parse(
   await readFile(
     new URL(
-      "../../../../packages/zig/transit-catalog/src/fixtures/direct-table-host-reference-v1.json",
+      "../../../../upstream/packages/zig/transit-catalog/src/fixtures/direct-table-host-reference-v1.json",
       import.meta.url,
     ),
     "utf8",
@@ -360,7 +360,7 @@ const fixture = JSON.parse(
 const intentFixture = JSON.parse(
   await readFile(
     new URL(
-      "../../../../packages/zig/transit-catalog/src/fixtures/direct-table-intent-v1.json",
+      "../../../../upstream/packages/zig/transit-catalog/src/fixtures/direct-table-intent-v1.json",
       import.meta.url,
     ),
     "utf8",
@@ -870,7 +870,7 @@ test("committed DDL retains pending dependency settlement and its original ident
 const historyFixture = JSON.parse(
   await readFile(
     new URL(
-      "../../../../packages/zig/transit-catalog/src/fixtures/direct-history-host-v1.json",
+      "../../../../upstream/packages/zig/transit-catalog/src/fixtures/direct-history-host-v1.json",
       import.meta.url,
     ),
     "utf8",
@@ -967,7 +967,7 @@ test("metadata-only history preserves descriptor progress without inventing a Ta
   const independent = JSON.parse(
     await readFile(
       new URL(
-        "../../../../packages/zig/transit-catalog/src/fixtures/direct-history-metadata-v1.json",
+        "../../../../upstream/packages/zig/transit-catalog/src/fixtures/direct-history-metadata-v1.json",
         import.meta.url,
       ),
       "utf8",

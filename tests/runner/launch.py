@@ -13,6 +13,6 @@ if __name__ == "__main__":
         raise SystemExit(f"Expected a test driver from the SDK or its pinned Transit fixtures: {target}")
     if not TRANSIT_TESTS.is_dir():
         raise SystemExit("Run just prepare to obtain the pinned Transit fixtures")
-    sys.path[:1] = [str(SDK_TESTS), str(TRANSIT_TESTS)]
+    sys.path[:1] = [str(SDK_TESTS), str(TRANSIT_TESTS), str(ROOT)]
     sys.argv = [str(target), *sys.argv[2:]]
     runpy.run_path(str(target), run_name="__main__")

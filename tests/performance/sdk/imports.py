@@ -101,7 +101,7 @@ def main():
                       service_configuration_sha256=hashlib.sha256(config.read_bytes()).hexdigest() if args.first_metadata else None,
                       expected=dict(table=args.table, rows=args.expected_rows, columns=args.expected_columns) if args.first_metadata else None,
                       helpers={path: hashlib.sha256((ROOT/path).read_bytes()).hexdigest() for path in
-                               ('tests/sdk/sdk_unified.py', 'tests/harness/processes.py', 'tests/performance/console/resources.py', 'tests/performance/sdk/workload.py')},
+                               ('tests/sdk/sdk_unified.py', 'upstream/tests/harness/processes.py', 'upstream/tests/performance/console/resources.py', 'tests/performance/sdk/workload.py')},
                       node=subprocess.check_output(['node','--version'],text=True).strip(),
                       system=platform.platform(), cpus=os.cpu_count(), load=os.getloadavg(),
                       host_id=hashlib.sha256(Path('/proc/sys/kernel/random/boot_id').read_bytes()).hexdigest(),

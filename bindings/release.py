@@ -36,7 +36,7 @@ def native(family, jobs):
     arguments = ['prefix'] if family == 'c-sdk' else ['fixture-clients', '-Dsdk-examples=false']
     output = command(['zig', 'build', *arguments, '-Dtarget=' + TARGET,
                       '-Dcpu=baseline', '-Doptimize=ReleaseSafe', f'-j{jobs}'],
-                     cwd=ROOT / 'bindings' if family == 'c-sdk' else ROOT)
+                     cwd=ROOT / 'bindings' if family == 'c-sdk' else ROOT / 'upstream')
     return Path(json.loads(output)['prefix'])
 
 
@@ -83,12 +83,13 @@ def build(output, jobs):
     output.mkdir(parents=True, exist_ok=True)
     if any(output.iterdir()):
         raise ValueError('SDK release output must be empty')
-    identity = IDENTITY or json.loads(command([sys.executable, '-B', str(ROOT / 'tasks/release_identity.py'), 'show']))
+    identity = IDENTITY or json.loads(command([sys.executable, '-B', str(ROOT / 'upstream/tasks/release_identity.py'), 'show']))
     version = identity['release']
     revision = command(['git', 'rev-parse', 'HEAD'], cwd=ROOT)
     if command(['git', 'status', '--porcelain'], cwd=ROOT):
-        revision += '-dirty'
-    epoch = command(['git', 'show', '-s', '--format=%ct', 'HEAD'], cwd=ROOT)
+        raise ValueError('SDK distribution requires a clean SDK checkout')
+    subprocess.run([sys.executable, '-B', str(ROOT / 'tasks/prepare.py')], check=True)
+    epoch = str(identity['source_date_epoch'])
     environment = os.environ | {'SOURCE_DATE_EPOCH': epoch}
     native_prefix = native('clients', jobs)
     sdk_prefix = native('c-sdk', jobs)
@@ -110,7 +111,7 @@ def build(output, jobs):
                 args += ['--sdk-prefix', str(c_sdk)]
             subprocess.run(args, cwd=ROOT, env=environment, check=True)
         definition = json.loads((portable / 'contracts/client.json').read_text())['definition']
-        manifest = dict(version=1, release=version, source_revision=revision, identity=identity,
+        manifest = dict(version=1, release=version, source_revision=identity['source_revision'], sdk_revision=revision, identity=identity,
                         definition=definition, target=TARGET, optimize='ReleaseSafe',
                         compiler=metadata['compiler'], glibc_minimum='2.28',
                         native_build=metadata, packages={})

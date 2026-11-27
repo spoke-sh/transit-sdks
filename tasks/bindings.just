@@ -29,23 +29,25 @@ release-test packages runtime *args:
 release-zig archive runtime:
     # This private driver runs on the build host with its pinned OpenSSL loader.
     # release_zig.py still builds the archived application for the musl target.
-    if [ -z "${TEST_TRANSIT_OPERATIONS:-}" ]; then zig build test-operation-fixture -Doptimize=ReleaseSafe -Dsdk-examples=false -j2; fi
+    if [ -z "${TEST_TRANSIT_OPERATIONS:-}" ]; then (cd upstream && zig build test-operation-fixture -Doptimize=ReleaseSafe -Dsdk-examples=false -j2); fi
     python3 -B tests/runner/launch.py tests/sdk/release_zig.py "$@"
 
 # Regenerate declarations and shared schemas from the reviewed Zig ABI exports.
 generate:
-    (cd upstream && just contract::client-check contract::station-check)
+    (cd upstream && zig build client-contract -Dsdk-examples=false | python3 -B packages/zig/transit-client/generate.py)
+    (cd upstream && zig build station-contract -Dsdk-examples=false | python3 -B packages/zig/transit-station-bindings/generate.py)
     python3 -B bindings/generate.py --write
     vp exec node bindings/node_validators.mjs
 
 check:
-    (cd upstream && just contract::client-check contract::station-check)
+    (cd upstream && zig build client-contract -Dsdk-examples=false | python3 -B packages/zig/transit-client/generate.py)
+    (cd upstream && zig build station-contract -Dsdk-examples=false | python3 -B packages/zig/transit-station-bindings/generate.py)
     python3 -B bindings/generate.py
     vp exec node bindings/node_validators.mjs --check
 
 # Qualify native and port ownership, codecs and durable capture.
 native:
-    zig build test-bindings
+    python3 -B tests/runner/launch.py tests/sdk/domain.py native
 
 # Qualify every implemented language; enter nix develop .#bindings first.
 # Station SDK schedules use ReleaseSafe bindings/hosts and a ReleaseSafe node
@@ -129,7 +131,7 @@ python-test: python-build
     python3 -B tests/runner/launch.py tests/sdk/sdk_grpc_runner.py "${authority_prefix}/bin/transit" "${native_prefix}/tests/native-client-fixture" "${native_prefix}/lib/libtransit_client.so" "${native_prefix}/bin/transit-station-grpc-worker" .cache/bindings/ReleaseSafe --language python
     export TRANSIT_SDK_BUILT=1
     just bindings::direct-catalog-python
-    zig build test-relational-callers -Doptimize=ReleaseSafe -Drelational-sdk=python
+    python3 -B tests/runner/launch.py tests/sdk/domain.py relational python
 
 # Build installed Node SDK tarballs with independent native artifacts.
 node-build:
@@ -140,12 +142,12 @@ node-build:
 
 # Qualify installed relational SQL callers through the shared Zig owner.
 relational-node: node-build node-check
-    zig build test-relational-callers -Doptimize=ReleaseSafe -Drelational-sdk=node
+    python3 -B tests/runner/launch.py tests/sdk/domain.py relational node
 
 relational-python: python-build
     PYTHONPATH=sdks/python/transit-client:sdks/python/transit-station python3 -B tests/runner/launch.py tests/sdk/consumers/python/python_relational_values.py upstream/packages/zig/transit-fuze/src/fixtures/companion-values.json
     mypy --config-file sdks/python/transit-station/pyproject.toml sdks/python/transit-client/transit_client sdks/python/transit-station/transit_station
-    zig build test-relational-callers -Doptimize=ReleaseSafe -Drelational-sdk=python
+    python3 -B tests/runner/launch.py tests/sdk/domain.py relational python
 
 # Qualify public Node clients/runners through the shared real-authority schedules.
 node-sdk-test: node-build
@@ -167,7 +169,7 @@ node-sdk-test: node-build
     python3 -B tests/runner/launch.py tests/sdk/sdk_grpc_runner.py "${authority_prefix}/bin/transit" "${native_prefix}/tests/native-client-fixture" "${native_prefix}/lib/libtransit_client.so" "${native_prefix}/bin/transit-station-grpc-worker" .cache/bindings/ReleaseSafe --language node
     export TRANSIT_SDK_BUILT=1
     just bindings::direct-catalog-node
-    zig build test-relational-callers -Doptimize=ReleaseSafe -Drelational-sdk=node
+    python3 -B tests/runner/launch.py tests/sdk/domain.py relational node
 
 # Qualify installed logical values and Arrow ownership outside the checkout.
 logical-test: python-build node-build
@@ -461,77 +463,77 @@ direct-captured-python:
     #!/usr/bin/env bash
     set -euo pipefail
     native_prefix=$(python3 -B upstream/tests/runner/launch.py tests/harness/native_artifacts.py prepare clients --optimize ReleaseSafe)
-    PYTHONPATH=sdks/python/transit-client:sdks/python/transit-station zig build test-direct-captured-query -Doptimize=ReleaseSafe -- --python-native "${native_prefix}/lib"
+    PYTHONPATH=sdks/python/transit-client:sdks/python/transit-station python3 -B tests/runner/launch.py tests/sdk/domain.py captured --python-native "${native_prefix}/lib"
 
 # Ruby public port caller over direct Table lookup, capture and recovered results.
-direct-captured-ruby:
+direct-captured-ruby: ruby-build
     #!/usr/bin/env bash
     set -euo pipefail
     native_prefix=$(python3 -B upstream/tests/runner/launch.py tests/harness/native_artifacts.py prepare clients --optimize ReleaseSafe)
-    RUBYLIB=sdks/ruby/transit-client/lib:sdks/ruby/transit-station/lib zig build test-direct-captured-query -Doptimize=ReleaseSafe -- --ruby-host "${native_prefix}/bin/transit-station-host"
+    python3 -B tests/runner/launch.py tests/sdk/domain.py captured --ruby-packages .cache/bindings/ReleaseSafe/ruby
 
 # Installed JAR/NuGet callers share the direct capture and cleanup fault schedule.
 direct-captured-managed: java-build dotnet-build
-    zig build test-direct-captured-query -Doptimize=ReleaseSafe -- --java-packages .cache/bindings/ReleaseSafe/java --dotnet-packages .cache/bindings/ReleaseSafe/dotnet
+    python3 -B tests/runner/launch.py tests/sdk/domain.py captured --java-packages .cache/bindings/ReleaseSafe/java --dotnet-packages .cache/bindings/ReleaseSafe/dotnet
 
 # Installed C11/C++17 callers own direct definitions independently of the client.
 direct-captured-c: c-build
-    zig build test-direct-captured-query -Doptimize=ReleaseSafe -- --c-packages .cache/bindings/ReleaseSafe/c
+    python3 -B tests/runner/launch.py tests/sdk/domain.py captured --c-packages .cache/bindings/ReleaseSafe/c
 
 # Installed Erlang/Elixir callers retain independent direct cuts through recovery.
 direct-captured-beam: beam-build
-    zig build test-direct-captured-query -Doptimize=ReleaseSafe -- --beam-packages .cache/bindings/ReleaseSafe/beam
+    python3 -B tests/runner/launch.py tests/sdk/domain.py captured --beam-packages .cache/bindings/ReleaseSafe/beam
 
 # Every installed language resolves, seals and reads the same retained Table query.
 direct-captured-all: python-build node-build ruby-build rust-build c-build java-build dotnet-build beam-build
-    zig build test-direct-captured-query -Doptimize=ReleaseSafe -- --python-packages .cache/bindings/ReleaseSafe/wheels --ruby-packages .cache/bindings/ReleaseSafe/ruby --node-packages .cache/bindings/ReleaseSafe/node --rust-packages .cache/bindings/ReleaseSafe/rust --c-packages .cache/bindings/ReleaseSafe/c --java-packages .cache/bindings/ReleaseSafe/java --dotnet-packages .cache/bindings/ReleaseSafe/dotnet --beam-packages .cache/bindings/ReleaseSafe/beam
+    python3 -B tests/runner/launch.py tests/sdk/domain.py captured --python-packages .cache/bindings/ReleaseSafe/wheels --ruby-packages .cache/bindings/ReleaseSafe/ruby --node-packages .cache/bindings/ReleaseSafe/node --rust-packages .cache/bindings/ReleaseSafe/rust --c-packages .cache/bindings/ReleaseSafe/c --java-packages .cache/bindings/ReleaseSafe/java --dotnet-packages .cache/bindings/ReleaseSafe/dotnet --beam-packages .cache/bindings/ReleaseSafe/beam
 
 # Installed Python sync/async unified query APIs, shared fixtures and exact retry.
 unified-python source="kv": python-build
     mypy --config-file sdks/python/transit-station/pyproject.toml sdks/python/transit-client/transit_client sdks/python/transit-station/transit_station examples/station-sdk/python/transit_sdk_examples
-    zig build test-unified-query -Doptimize=ReleaseSafe -Dunified-sdk=python -Dunified-source={{source}}
+    python3 -B tests/runner/launch.py tests/sdk/domain.py unified {{source}} --sdk python
 
 # Installed TypeScript unified API, runtime schemas, Arrow and signed recovery.
 unified-node source="table": node-build
     cd sdks/ts/transit-station-sdk && vp check
     vp exec --filter @transit/station tsc --noEmit
-    zig build test-unified-query -Doptimize=ReleaseSafe -Dunified-sdk=node -Dunified-source={{source}}
+    python3 -B tests/runner/launch.py tests/sdk/domain.py unified {{source}} --sdk node
 
 # Installed Ruby unified API with immutable values and joined query ownership.
 unified-ruby source="kv": ruby-build
     ruby -c sdks/ruby/transit-station/lib/transit/station/unified.rb
-    zig build test-unified-query -Doptimize=ReleaseSafe -Dunified-sdk=ruby -Dunified-source={{source}}
+    python3 -B tests/runner/launch.py tests/sdk/domain.py unified {{source}} --sdk ruby
 
 # Installed Rust unified API, exclusive borrows, Arrow and signed recovery.
 unified-rust source="table": rust-build
     cargo fmt --manifest-path sdks/rust/transit-station-sdk/Cargo.toml --check
-    zig build test-unified-query -Doptimize=ReleaseSafe -Dunified-sdk=rust -Dunified-source={{source}}
+    python3 -B tests/runner/launch.py tests/sdk/domain.py unified {{source}} --sdk rust
 
 # Installed C11 and C++17 unified-query callers; each runs the signed schedule.
 unified-c source="kv": c-build
-    zig build test-unified-query -Doptimize=ReleaseSafe -Dunified-sdk=c -Dunified-source={{source}}
-    zig build test-unified-query -Doptimize=ReleaseSafe -Dunified-sdk=cpp -Dunified-source={{source}}
+    python3 -B tests/runner/launch.py tests/sdk/domain.py unified {{source}} --sdk c
+    python3 -B tests/runner/launch.py tests/sdk/domain.py unified {{source}} --sdk cpp
 
 # Java 21 typed unified-query futures and joined native port.
 unified-java source="table": java-build
-    zig build test-unified-query -Doptimize=ReleaseSafe -Dunified-sdk=java -Dunified-source={{source}}
+    python3 -B tests/runner/launch.py tests/sdk/domain.py unified {{source}} --sdk java
 
 # Owned .NET unified-query tasks through the native client.
 unified-dotnet source="kv": dotnet-build
-    zig build test-unified-query -Doptimize=ReleaseSafe -Dunified-sdk=dotnet -Dunified-source={{source}}
+    python3 -B tests/runner/launch.py tests/sdk/domain.py unified {{source}} --sdk dotnet
 
 # Installed Erlang and Elixir unified state queries with owned port workers.
 unified-beam source="table": beam-build
-    zig build test-unified-query -Doptimize=ReleaseSafe -Dunified-sdk=erlang -Dunified-source={{source}}
-    zig build test-unified-query -Doptimize=ReleaseSafe -Dunified-sdk=elixir -Dunified-source={{source}}
+    python3 -B tests/runner/launch.py tests/sdk/domain.py unified {{source}} --sdk erlang
+    python3 -B tests/runner/launch.py tests/sdk/domain.py unified {{source}} --sdk elixir
 
 # All ten installed SDKs against each of the three current source services.
 unified-all: python-build node-build ruby-build rust-build c-build java-build dotnet-build beam-build
-    zig build test-unified-query -Doptimize=ReleaseSafe -Dunified-sdk=python,node,ruby,rust,c,cpp,java,dotnet,erlang,elixir
+    python3 -B tests/runner/launch.py tests/sdk/domain.py unified --sdk python --sdk node --sdk ruby --sdk rust --sdk c --sdk cpp --sdk java --sdk dotnet --sdk erlang --sdk elixir
 
 # Filtering Boolean programs through all ten SDKs and the SQL shell, across all sources.
 unified-compound: python-build node-build ruby-build rust-build c-build java-build dotnet-build beam-build
-    zig build test-unified-query -Doptimize=ReleaseSafe -Dunified-sdk=python,node,ruby,rust,c,cpp,java,dotnet,erlang,elixir -Dunified-compound=true -Dunified-shell=true
+    python3 -B tests/runner/launch.py tests/sdk/domain.py unified --sdk python --sdk node --sdk ruby --sdk rust --sdk c --sdk cpp --sdk java --sdk dotnet --sdk erlang --sdk elixir --compound
 
 # Pure installed query codecs: exact bundle bytes and independently produced Arrow.
 unified-codecs: python-build node-build ruby-build rust-build c-build java-build dotnet-build beam-build
@@ -542,22 +544,20 @@ direct-catalog-python:
     #!/usr/bin/env bash
     set -euo pipefail
     native_prefix=$(python3 -B upstream/tests/runner/launch.py tests/harness/native_artifacts.py prepare clients --optimize ReleaseSafe)
-    authority_prefix=$(python3 -B upstream/tests/runner/launch.py tests/harness/native_artifacts.py prepare authority --optimize ReleaseSafe)
     if [ "${TRANSIT_SDK_BUILT:-0}" != "1" ]; then
         python3 -B tests/runner/launch.py upstream/tests/harness/phases.py packaging python -- python3 -B bindings/build_python.py .cache/bindings/ReleaseSafe/wheels transit-native-client transit-native-station transit-client transit-station --native-prefix "$native_prefix"
     fi
-    zig build test-direct-catalog-python -Dsdk-authority="${authority_prefix}/tests/native-authority-fixture" -Doptimize=ReleaseSafe -Dsdk-packages=.cache/bindings/ReleaseSafe
+    python3 -B tests/runner/launch.py tests/sdk/domain.py catalog sdk-python .cache/bindings/ReleaseSafe/wheels
 
 # Build matching ReleaseSafe packages and qualify the TypeScript direct caller.
 direct-catalog-node:
     #!/usr/bin/env bash
     set -euo pipefail
     native_prefix=$(python3 -B upstream/tests/runner/launch.py tests/harness/native_artifacts.py prepare clients --optimize ReleaseSafe)
-    authority_prefix=$(python3 -B upstream/tests/runner/launch.py tests/harness/native_artifacts.py prepare authority --optimize ReleaseSafe)
     if [ "${TRANSIT_SDK_BUILT:-0}" != "1" ]; then
         python3 -B tests/runner/launch.py upstream/tests/harness/phases.py packaging node -- python3 -B bindings/build_node.py .cache/bindings/ReleaseSafe/node transit-native-client transit-client transit-native-station transit-station-sdk --native-prefix "$native_prefix"
     fi
-    zig build test-direct-catalog-node -Dsdk-authority="${authority_prefix}/tests/native-authority-fixture" -Doptimize=ReleaseSafe -Dsdk-packages=.cache/bindings/ReleaseSafe
+    python3 -B tests/runner/launch.py tests/sdk/domain.py catalog sdk-node .cache/bindings/ReleaseSafe/node
 
 # Installed Python sync/async direct catalog and exact saved-operation recovery.
 catalog-python: direct-catalog-python
@@ -571,11 +571,10 @@ direct-catalog-rust:
     #!/usr/bin/env bash
     set -euo pipefail
     native_prefix=$(python3 -B upstream/tests/runner/launch.py tests/harness/native_artifacts.py prepare clients --optimize ReleaseSafe)
-    authority_prefix=$(python3 -B upstream/tests/runner/launch.py tests/harness/native_artifacts.py prepare authority --optimize ReleaseSafe)
     if [ "${TRANSIT_SDK_BUILT:-0}" != "1" ]; then
         python3 -B tests/runner/launch.py upstream/tests/harness/phases.py packaging rust -- python3 -B bindings/build_rust.py .cache/bindings/ReleaseSafe/rust transit-native-client transit-client transit-native-station transit-station-sdk --native-prefix "$native_prefix"
     fi
-    zig build test-direct-catalog-rust -Dsdk-authority="${authority_prefix}/tests/native-authority-fixture" -Doptimize=ReleaseSafe -Dsdk-packages=.cache/bindings/ReleaseSafe
+    python3 -B tests/runner/launch.py tests/sdk/domain.py catalog sdk-rust .cache/bindings/ReleaseSafe/rust
 
 # Installed Rust catalog caller with exclusive borrows and saved recovery.
 catalog-rust: direct-catalog-rust
@@ -586,11 +585,10 @@ direct-catalog-ruby:
     #!/usr/bin/env bash
     set -euo pipefail
     native_prefix=$(python3 -B upstream/tests/runner/launch.py tests/harness/native_artifacts.py prepare clients --optimize ReleaseSafe)
-    authority_prefix=$(python3 -B upstream/tests/runner/launch.py tests/harness/native_artifacts.py prepare authority --optimize ReleaseSafe)
     if [ "${TRANSIT_SDK_BUILT:-0}" != "1" ]; then
         python3 -B tests/runner/launch.py upstream/tests/harness/phases.py packaging ruby -- python3 -B bindings/build_ruby.py .cache/bindings/ReleaseSafe/ruby transit-native-client transit-client transit-native-station transit-station --native-prefix "$native_prefix"
     fi
-    zig build test-direct-catalog-ruby -Dsdk-authority="${authority_prefix}/tests/native-authority-fixture" -Doptimize=ReleaseSafe -Dsdk-packages=.cache/bindings/ReleaseSafe
+    python3 -B tests/runner/launch.py tests/sdk/domain.py catalog sdk-ruby .cache/bindings/ReleaseSafe/ruby
 
 # Installed Ruby catalog caller with immutable values and joined worker ownership.
 catalog-ruby: direct-catalog-ruby
@@ -603,13 +601,12 @@ direct-catalog-c:
     #!/usr/bin/env bash
     set -euo pipefail
     native_prefix=$(python3 -B upstream/tests/runner/launch.py tests/harness/native_artifacts.py prepare clients --optimize ReleaseSafe)
-    authority_prefix=$(python3 -B upstream/tests/runner/launch.py tests/harness/native_artifacts.py prepare authority --optimize ReleaseSafe)
     if [ "${TRANSIT_SDK_BUILT:-0}" != "1" ]; then
         sdk_prefix=$(python3 -B tasks/c_prefix.py)
         (cd sdks/cpp/transit-station-sdk && zig build check -Doptimize=ReleaseSafe)
         python3 -B tests/runner/launch.py upstream/tests/harness/phases.py packaging c -- python3 -B bindings/build_c.py .cache/bindings/ReleaseSafe/c --native-prefix "$native_prefix" --sdk-prefix "$sdk_prefix"
     fi
-    zig build test-direct-catalog-c -Dsdk-authority="${authority_prefix}/tests/native-authority-fixture" -Doptimize=ReleaseSafe -Dsdk-packages=.cache/bindings/ReleaseSafe
+    python3 -B tests/runner/launch.py tests/sdk/domain.py catalog sdk-c .cache/bindings/ReleaseSafe/c
 
 # Installed C11/C++17 catalog callers with owned values and saved recovery.
 catalog-c: direct-catalog-c
@@ -619,11 +616,10 @@ direct-catalog-java:
     #!/usr/bin/env bash
     set -euo pipefail
     native_prefix=$(python3 -B upstream/tests/runner/launch.py tests/harness/native_artifacts.py prepare clients --optimize ReleaseSafe)
-    authority_prefix=$(python3 -B upstream/tests/runner/launch.py tests/harness/native_artifacts.py prepare authority --optimize ReleaseSafe)
     if [ "${TRANSIT_SDK_BUILT:-0}" != "1" ]; then
         python3 -B tests/runner/launch.py upstream/tests/harness/phases.py packaging java -- python3 -B bindings/build_java.py .cache/bindings/ReleaseSafe/java transit-native-client transit-client transit-native-station transit-station-sdk --native-prefix "$native_prefix"
     fi
-    zig build test-direct-catalog-java -Dsdk-authority="${authority_prefix}/tests/native-authority-fixture" -Doptimize=ReleaseSafe -Dsdk-packages=.cache/bindings/ReleaseSafe
+    python3 -B tests/runner/launch.py tests/sdk/domain.py catalog sdk-java .cache/bindings/ReleaseSafe/java
 
 # Installed Java catalog futures, generated port validation and owned recovery.
 catalog-java: direct-catalog-java
@@ -633,11 +629,10 @@ direct-catalog-dotnet:
     #!/usr/bin/env bash
     set -euo pipefail
     native_prefix=$(python3 -B upstream/tests/runner/launch.py tests/harness/native_artifacts.py prepare clients --optimize ReleaseSafe)
-    authority_prefix=$(python3 -B upstream/tests/runner/launch.py tests/harness/native_artifacts.py prepare authority --optimize ReleaseSafe)
     if [ "${TRANSIT_SDK_BUILT:-0}" != "1" ]; then
         python3 -B tests/runner/launch.py upstream/tests/harness/phases.py packaging dotnet -- python3 -B bindings/build_dotnet.py .cache/bindings/ReleaseSafe/dotnet transit-native-client transit-client transit-native-station transit-station-sdk --native-prefix "$native_prefix"
     fi
-    zig build test-direct-catalog-dotnet -Dsdk-authority="${authority_prefix}/tests/native-authority-fixture" -Doptimize=ReleaseSafe -Dsdk-packages=.cache/bindings/ReleaseSafe
+    python3 -B tests/runner/launch.py tests/sdk/domain.py catalog sdk-dotnet .cache/bindings/ReleaseSafe/dotnet
 
 # Installed .NET catalog tasks, generated ABI validation and joined ownership.
 catalog-dotnet: direct-catalog-dotnet
@@ -647,11 +642,10 @@ direct-catalog-beam:
     #!/usr/bin/env bash
     set -euo pipefail
     native_prefix=$(python3 -B upstream/tests/runner/launch.py tests/harness/native_artifacts.py prepare clients --optimize ReleaseSafe)
-    authority_prefix=$(python3 -B upstream/tests/runner/launch.py tests/harness/native_artifacts.py prepare authority --optimize ReleaseSafe)
     if [ "${TRANSIT_SDK_BUILT:-0}" != "1" ]; then
         python3 -B tests/runner/launch.py upstream/tests/harness/phases.py packaging beam -- python3 -B bindings/build_beam.py .cache/bindings/ReleaseSafe/beam transit-native-client transit-client transit-client-elixir transit-native-station transit-station-sdk transit-station-elixir --native-prefix "$native_prefix"
     fi
-    zig build test-direct-catalog-beam -Dsdk-authority="${authority_prefix}/tests/native-authority-fixture" -Doptimize=ReleaseSafe -Dsdk-packages=.cache/bindings/ReleaseSafe
+    python3 -B tests/runner/launch.py tests/sdk/domain.py catalog sdk-beam .cache/bindings/ReleaseSafe/beam
 
 # Installed Erlang/Elixir catalog values and joined native-port ownership.
 catalog-beam: direct-catalog-beam

@@ -9,7 +9,7 @@ import sys
 ROOT = Path(__file__).resolve().parents[1]
 BASE_VERSION = (ROOT / 'VERSION').read_text().strip()
 IDENTITY = (json.loads(subprocess.check_output(
-    [sys.executable, '-B', str(ROOT / 'tasks/release_identity.py'), 'show'], text=True))
+    [sys.executable, '-B', str(ROOT / 'upstream/tasks/release_identity.py'), 'show'], text=True))
     if os.environ.get('TRANSIT_RELEASE_IDENTITY') else None)
 
 

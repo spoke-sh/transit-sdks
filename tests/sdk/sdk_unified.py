@@ -81,7 +81,7 @@ class Consumer:
 def install(root, languages):
     root.mkdir()
     # The independent PyArrow fixture retains the production canonical schema.
-    subprocess.run(['zig', 'build', 'logical-arrow-proof', '-Doptimize=ReleaseSafe', '--prefix', str(root/'producer')], cwd=ROOT / 'upstream', check=True)
+    subprocess.run(['zig', 'build', 'logical-arrow-proof', '-Dsdk-examples=false', '-Doptimize=ReleaseSafe', '--prefix', str(root/'producer')], cwd=ROOT / 'upstream', check=True)
     _, rows, _, ipc = arrow_fixture(str(root/'producer/bin/transit-logical-arrow-proof'))
     (root/'arrow.ipc').write_bytes(bytes.fromhex(ipc(rows)))
     (root/'empty.ipc').write_bytes(bytes.fromhex(ipc([])))
