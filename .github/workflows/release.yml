@@ -197,8 +197,14 @@ jobs:
         with:
           name: external-sdk-consumer-inputs-${{ matrix.architecture }}
           path: .cache/sdk-release
+      - uses: ./.github/actions/download-artifact
+        with:
+          runtime-run: ${{ inputs.runtime_run }}
+          name: operation-fixture-${{ matrix.artifact }}
+          path: .cache/operation-fixture
       - name: Restore executable modes and unpack runtime
         run: |
+          chmod +x .cache/operation-fixture/operation-fixture
           chmod +x .cache/sdk-release/native/bin/* .cache/sdk-release/native/tests/* .cache/sdk-release/c-sdk/bin/*
           mkdir -p .cache/runtime
           tar -xf "dist/release/transit-$SDK_RELEASE_VERSION-linux-${{ matrix.architecture }}.tar.gz" --strip-components=1 -C .cache/runtime
@@ -212,6 +218,7 @@ jobs:
           nix develop .#bindings --command cargo fetch --locked --manifest-path examples/station-sdk/rust/Cargo.toml
       - name: Qualify installed raw client and available Station adapter
         env:
+          TEST_TRANSIT_OPERATIONS: ${{ github.workspace }}/.cache/operation-fixture/operation-fixture
           LANGUAGE: ${{ matrix.language }}
         run: nix develop .#bindings --command just bindings::release-test .cache/sdk-release .cache/runtime --language "$LANGUAGE"
   sdk-zig:
