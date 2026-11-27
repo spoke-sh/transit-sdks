@@ -14,6 +14,7 @@ on:
 permissions:
   contents: read
 env:
+  SDK_RELEASE_REVISION: ${{ inputs.sdk_revision }}
   SDK_RELEASE_VERSION: ${{ inputs.version }}
   SDK_TRANSIT_REVISION: ${{ inputs.transit_revision }}
   TRANSIT_RELEASE_IDENTITY: ${{ github.workspace }}/.cache/release-identity.json
@@ -41,7 +42,9 @@ jobs:
           ref: ${{ inputs.sdk_revision }}
           persist-credentials: false
       - name: Prepare exact runtime inputs
-        run: python3 -B tasks/prepare.py
+        run: |
+          test "$(git rev-parse HEAD)" = "$SDK_RELEASE_REVISION"
+          python3 -B tasks/prepare.py
       - name: Restore the source-bound release identity
         uses: ./.github/actions/download-artifact
         with:
@@ -84,14 +87,14 @@ jobs:
         run: python3 -B tasks/package_sdks.py .cache/sdk-release dist/sdks --notices .cache/release-notices
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
-          name: sdk-consumer-inputs-${{ matrix.architecture }}
+          name: external-sdk-consumer-inputs-${{ matrix.architecture }}
           path: .cache/sdk-release/
           include-hidden-files: true
           if-no-files-found: error
           retention-days: 14
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
-          name: sdk-release-artifacts-${{ matrix.architecture }}
+          name: external-sdk-release-artifacts-${{ matrix.architecture }}
           path: dist/sdks/
           compression-level: 0
           if-no-files-found: error
@@ -117,7 +120,9 @@ jobs:
           ref: ${{ inputs.sdk_revision }}
           persist-credentials: false
       - name: Prepare exact runtime inputs
-        run: python3 -B tasks/prepare.py
+        run: |
+          test "$(git rev-parse HEAD)" = "$SDK_RELEASE_REVISION"
+          python3 -B tasks/prepare.py
       - name: Restore the source-bound release identity
         uses: ./.github/actions/download-artifact
         with:
@@ -125,7 +130,7 @@ jobs:
           path: .cache
       - uses: ./.github/actions/download-artifact
         with:
-          name: sdk-consumer-inputs-${{ matrix.architecture }}
+          name: external-sdk-consumer-inputs-${{ matrix.architecture }}
           path: .cache/sdk-release
       - name: Load shipped SDK libraries and hosts without Nix
         run: python3 -B tests/runner/launch.py tests/sdk/release_loader.py .cache/sdk-release
@@ -152,7 +157,9 @@ jobs:
           ref: ${{ inputs.sdk_revision }}
           persist-credentials: false
       - name: Prepare exact runtime inputs
-        run: python3 -B tasks/prepare.py
+        run: |
+          test "$(git rev-parse HEAD)" = "$SDK_RELEASE_REVISION"
+          python3 -B tasks/prepare.py
       - name: Restore the source-bound release identity
         uses: ./.github/actions/download-artifact
         with:
@@ -179,7 +186,7 @@ jobs:
           path: dist/release
       - uses: ./.github/actions/download-artifact
         with:
-          name: sdk-consumer-inputs-${{ matrix.architecture }}
+          name: external-sdk-consumer-inputs-${{ matrix.architecture }}
           path: .cache/sdk-release
       - name: Restore executable modes and unpack runtime
         run: |
@@ -222,7 +229,9 @@ jobs:
           ref: ${{ inputs.sdk_revision }}
           persist-credentials: false
       - name: Prepare exact runtime inputs
-        run: python3 -B tasks/prepare.py
+        run: |
+          test "$(git rev-parse HEAD)" = "$SDK_RELEASE_REVISION"
+          python3 -B tasks/prepare.py
       - name: Restore the source-bound release identity
         uses: ./.github/actions/download-artifact
         with:
@@ -261,7 +270,7 @@ jobs:
           path: dist/release
       - uses: ./.github/actions/download-artifact
         with:
-          name: sdk-release-artifacts-${{ matrix.architecture }}
+          name: external-sdk-release-artifacts-${{ matrix.architecture }}
           path: dist/sdks
       - name: Restore the matching private operation fixture
         uses: ./.github/actions/download-artifact
