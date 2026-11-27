@@ -30,4 +30,4 @@ Callback effects need their own replay/idempotency policy.
 examples outside the checkout, invokes both CLI roles across worker replacement,
 and verifies shared codec fixtures, retained Tables and complete query IPC. The
 test consumer decodes optional Arrow batches after runner close and independently
-checks the same segments with PyArrow. See the [proof guide](../../../tests/README.md).
+checks the same segments with PyArrow. See the [proof guide](https://github.com/spoke-sh/transit/blob/f769f960618e53ce10ab3f1c016dc9f489b237e3/tests/README.md).

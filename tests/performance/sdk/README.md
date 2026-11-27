@@ -1,6 +1,6 @@
 # Installed SDK performance
 
-[Performance index](../README.md) · [SDK consumer owners](../../sdk/README.md)
+[Performance index](https://github.com/spoke-sh/transit/blob/f769f960618e53ce10ab3f1c016dc9f489b237e3/tests/performance/README.md) · [SDK consumer owners](../../sdk/README.md)
 
 This workload measures the shipped Catalog and finite Query APIs through the
 public Zig SDK, installed Python synchronous/asynchronous wheels and installed
@@ -12,7 +12,7 @@ Enter `nix develop .#bindings`. Prepare matching optimized native clients and
 packages before starting a timing run:
 
 ```sh
-native_prefix=$(python3 -B tests/runner/launch.py tests/harness/native_artifacts.py prepare clients --optimize ReleaseSafe)
+native_prefix=$(python3 -B upstream/tests/runner/launch.py tests/harness/native_artifacts.py prepare clients --optimize ReleaseSafe)
 python3 -B bindings/build_python.py .cache/bindings/ReleaseSafe/wheels transit-native-client transit-native-station transit-client transit-station --native-prefix "$native_prefix"
 python3 -B bindings/build_node.py .cache/bindings/ReleaseSafe/node transit-native-client transit-client transit-native-station transit-station-sdk --native-prefix "$native_prefix"
 mkdir -p .cache/performance/sdk
@@ -115,7 +115,7 @@ attempt. Timing does not replace the installed Catalog/Query fault, cancellation
 revocation, uncertain-operation and process-death schedules. Other languages,
 wide/nested values, concurrent facets, transactions, allocation/copy attribution
 and clean-lane qualification remain separate obligations in
-[Milestone 9](../../../docs/roadmap/09-client-foundation-and-language-apis.md#sdk-performance-implementation-sequence--2026-11-01).
+[Milestone 9](https://github.com/spoke-sh/transit/blob/f769f960618e53ce10ab3f1c016dc9f489b237e3/docs/roadmap/09-client-foundation-and-language-apis.md#sdk-performance-implementation-sequence--2026-11-01).
 
 ## Repeated Node module imports
 

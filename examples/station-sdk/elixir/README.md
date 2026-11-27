@@ -30,4 +30,4 @@ ownership and a `data` association first; delivery belongs to the deployment.
 The CLI explicitly selects `:fresh_ownership`, stops on uncertainty and requires
 fencing/reconciliation after host loss. Select persisted recovery for exact retry.
 Both roles and the Table/query handlers pass the installed-artifact authority
-schedule. See the [test guide](../../../tests/README.md).
+schedule. See the [test guide](https://github.com/spoke-sh/transit/blob/f769f960618e53ce10ab3f1c016dc9f489b237e3/tests/README.md).

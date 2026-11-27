@@ -49,5 +49,5 @@ stable identities and explicit saved creation/mutation steps.
 
 Handler query failures use a typed callback with the authenticated origin,
 correlation, result identity and reason. See
-[negative query outcomes](../../../docs/handbook/reference/sdks.md#handler-query-failures)
+[negative query outcomes](https://github.com/spoke-sh/transit/blob/f769f960618e53ce10ab3f1c016dc9f489b237e3/docs/handbook/reference/sdks.md#handler-query-failures)
 for callback names, write budgets and recovery behavior.

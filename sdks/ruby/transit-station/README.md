@@ -21,7 +21,7 @@ just bindings::ruby-sdk-test
 The [native gem](../transit-native-station/README.md) supplies its version-matched
 executable without loader-path setup. Linux x86_64 and ARM64, Ruby 3.4.9 and the pinned Nix
 runtime closure are the qualified baseline. Clean consumers run the shared
-failure/recovery/Table/query schedule; see the [proof guide](../../../tests/README.md).
+failure/recovery/Table/query schedule; see the [proof guide](https://github.com/spoke-sh/transit/blob/f769f960618e53ce10ab3f1c016dc9f489b237e3/tests/README.md).
 Original IPC is independently decoded with PyArrow. No optional Ruby Arrow
 adapter has been selected or qualified.
 
@@ -44,5 +44,5 @@ saved mutations that advance through explicit continuation turns.
 
 Handler query failures use a typed callback with the authenticated origin,
 correlation, result identity and reason. See
-[negative query outcomes](../../../docs/handbook/reference/sdks.md#handler-query-failures)
+[negative query outcomes](https://github.com/spoke-sh/transit/blob/f769f960618e53ce10ab3f1c016dc9f489b237e3/docs/handbook/reference/sdks.md#handler-query-failures)
 for callback names, write budgets and recovery behavior.

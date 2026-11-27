@@ -1,7 +1,7 @@
 # Transit SDKs
 
-Consumer applications start from the [handbook SDK section](../docs/handbook/reference/sdks.md).
-Use the [data model](../docs/handbook/reference/data-model.md) to choose data
+Consumer applications start from the [handbook SDK section](https://github.com/spoke-sh/transit/blob/f769f960618e53ce10ab3f1c016dc9f489b237e3/docs/handbook/reference/sdks.md).
+Use the [data model](https://github.com/spoke-sh/transit/blob/f769f960618e53ce10ab3f1c016dc9f489b237e3/docs/handbook/reference/data-model.md) to choose data
 representations, computation lifetimes and policies before selecting a language
 API. SDK callers use the same data owners and accepted-operation semantics as
 other supported interfaces; language coverage differs by operation. Custom
@@ -35,10 +35,8 @@ codecs, casts, comparisons and JSON/Arrow export reject capability values,
 including NULL containers whose declared type contains a capability. Request
 handles require the native application's original ownership and current authority;
 schema inspection grants neither. See the
-[program contract](../contracts/APPLICATION_PROGRAM_V1.md#protected-values).
+[program contract](https://github.com/spoke-sh/transit/blob/f769f960618e53ce10ab3f1c016dc9f489b237e3/contracts/APPLICATION_PROGRAM_V1.md#protected-values).
 
-The root build composes runtime targets and SDK-backed examples. Runtime-only
-builds use `-Dsdk-examples=false`; an attempted example build then fails explicitly.
-The Nix runtime source excludes this directory and SDK example consumers.
-`just bindings::runtime-boundary` builds that source; `just bindings::zig-test`
-checks module identity and builds a real application outside the checkout.
+Run `just prepare` from this repository before selecting a language build.
+`just bindings::zig-test` checks shared module identity and builds the work-items
+application outside both source checkouts.

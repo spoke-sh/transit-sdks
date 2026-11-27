@@ -29,7 +29,7 @@ Preparation copies inputs before awaiting native work. Prepared byte getters ret
 copies. `decodeDocument` and `DocumentReference.decode` use the shared versioned
 codec; no CRDT or reference encoding is reimplemented in TypeScript. Stable object
 and element IDs, observed assignments and supported causal delivery follow the
-[shared Document contract](../../../../contracts/STATION_DOCUMENT_V1.md).
+[shared Document contract](https://github.com/spoke-sh/transit/blob/f769f960618e53ce10ab3f1c016dc9f489b237e3/contracts/STATION_DOCUMENT_V1.md).
 
 Inside a handler, `turn.document(42n)` returns a scoped owner. Await `create()` to
 fix publication quotas, then `stage(job, change, nodeLimit)` to perform one bounded

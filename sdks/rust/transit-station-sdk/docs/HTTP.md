@@ -2,7 +2,7 @@
 
 The experimental M15 API uses the shared Zig HTTP connector. Provision an exact
 endpoint/method/target/header policy and independent capture resource using the
-[worker guide](../../../../apps/transit-station-http-worker/docs/admission.md).
+[worker guide](https://github.com/spoke-sh/transit/blob/f769f960618e53ce10ab3f1c016dc9f489b237e3/apps/transit-station-http-worker/docs/admission.md).
 Both optional associations and current resource grants are required for foreign
 request/capture reads; associate before assigning PID ownership.
 
@@ -87,7 +87,7 @@ released. It retains the exact protocol status, exchange identity and inspection
 guidance. A completed response does not establish business success or permit a
 retry; rejected input does not settle earlier work. Original details absent from
 the reply are explicitly unrecorded. See the
-[shared SDK diagnostic contract](../../../../docs/handbook/reference/sdks.md#structured-failure-details).
+[shared SDK diagnostic contract](https://github.com/spoke-sh/transit/blob/f769f960618e53ce10ab3f1c016dc9f489b237e3/docs/handbook/reference/sdks.md#structured-failure-details).
 
 ## Original diagnostic evidence
 
@@ -100,4 +100,4 @@ They require current capture-resource access; native effect reads additionally
 require inspection of the connector PID. Permission, stale-cut and integrity
 failures remain read errors. These operations do not open a replay cursor,
 resolve credentials, dispatch, resume or retry an effect. See the
-[shared diagnostic semantics](../../../../docs/handbook/reference/sdks.md#structured-failure-details).
+[shared diagnostic semantics](https://github.com/spoke-sh/transit/blob/f769f960618e53ce10ab3f1c016dc9f489b237e3/docs/handbook/reference/sdks.md#structured-failure-details).

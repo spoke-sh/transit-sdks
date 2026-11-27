@@ -82,7 +82,7 @@ Schema and mutation conversion charge each fragment before building more values.
 Schemas are bounded to 2 MiB; complete saved work and action frames obey the
 generated `catalog_intent_bytes` and `catalog_action_bytes` limits. Catalog port
 framing accommodates direct batches larger than actor frames. The
-[Table reference](../../../../docs/handbook/reference/tables.md) describes the
+[Table reference](https://github.com/spoke-sh/transit/blob/f769f960618e53ce10ab3f1c016dc9f489b237e3/docs/handbook/reference/tables.md) describes the
 executable storage and codec profiles.
 
 ## Saved work and outcomes

@@ -5,11 +5,11 @@ transitions and exact recovery. Raw Transit clients and Station SDKs are separat
 packages. Host APIs own language types, codecs, scheduling and packaging; generated
 wire declarations remain separate from those APIs.
 
-Use the [SDK directory](../docs/handbook/reference/sdks.md) for the current Python,
+Use the [SDK directory](https://github.com/spoke-sh/transit/blob/f769f960618e53ce10ab3f1c016dc9f489b237e3/docs/handbook/reference/sdks.md) for the current Python,
 TypeScript, Rust, Go, Ruby, C, C++, Java, .NET, Erlang and Elixir packages. Go
 provides a raw client; the other non-Zig targets also provide Station adapters. The
 [installed examples](../examples/station-sdk/README.md) provide service and requester
-programs. All use native v1. The pre-1.0 [versioning policy](../docs/handbook/reference/versioning.md)
+programs. All use native v1. The pre-1.0 [versioning policy](https://github.com/spoke-sh/transit/blob/f769f960618e53ce10ab3f1c016dc9f489b237e3/docs/handbook/reference/versioning.md)
 requires matching current definitions and hard cutovers.
 
 Go also exposes a separate [Serving process caller](../sdks/go/serving/README.md)
@@ -21,18 +21,18 @@ fixture does not replace a real Serving authority or application qualification.
 
 ## Shared boundary
 
-The [client ABI](../packages/zig/transit-client/docs/bindings.md) provides owned
-operations and saved exact requests. The [Station ABI](../packages/zig/transit-station-bindings/docs/bindings.md)
+The [client ABI](https://github.com/spoke-sh/transit/blob/f769f960618e53ce10ab3f1c016dc9f489b237e3/packages/zig/transit-client/docs/bindings.md) provides owned
+operations and saved exact requests. The [Station ABI](https://github.com/spoke-sh/transit/blob/f769f960618e53ce10ab3f1c016dc9f489b237e3/packages/zig/transit-station-bindings/docs/bindings.md)
 adds scoped handler turns, bounded state/Table access, durable calls, publication,
 Document operations, query results and recorded HTTP/RPC capture. The
-[native port](../apps/transit-station-host/README.md) exposes those same operations
+[native port](https://github.com/spoke-sh/transit/blob/f769f960618e53ce10ab3f1c016dc9f489b237e3/apps/transit-station-host/README.md) exposes those same operations
 to runtimes that use a child process.
 
 Preparation and dispatch are separate. A mutation's original canonical bytes must
 survive an unknown outcome and host replacement. Foreign pointers, cancelled host
 tasks and application queues do not change durable authority. Destruction joins
 owned work and releases native buffers; read results retain their documented
-ownership. See [caller semantics](../docs/handbook/reference/callers.md).
+ownership. See [caller semantics](https://github.com/spoke-sh/transit/blob/f769f960618e53ce10ab3f1c016dc9f489b237e3/docs/handbook/reference/callers.md).
 
 `just bindings::generate` regenerates declarations and embedded schemas from Zig
 exports. It also compiles the Node SDK validators and records their deterministic
@@ -70,7 +70,7 @@ first run `cargo fetch --locked --manifest-path PATH` for the
 [example](../examples/station-sdk/rust/Cargo.toml) manifests. Release CI performs
 this preparation before starting the installed consumers.
 
-The [distribution workflow](../docs/handbook/reference/distribution.md) attaches
+The [distribution workflow](https://github.com/spoke-sh/transit/blob/f769f960618e53ce10ab3f1c016dc9f489b237e3/docs/handbook/reference/distribution.md) attaches
 language package archives and a Zig source dependency closure to GitHub Releases.
 It does not publish to language registries. `sdk-manifest.json` records the
 source/definition, pinned compiler, platform and each packaged file's checksum.
@@ -80,8 +80,8 @@ to package libraries and hosts from an explicitly selected Zig install prefix. F
 `python3 -B bindings/build_python.py /tmp/transit-wheels --native-prefix /tmp/transit-native`
 uses that prefix's `lib/` and `bin/` artifacts; all must come from the same source
 definition and build. The task module resolves immutable native outputs through
-the [Zig fixture graph](../build/README.md) and records their source, profile,
-compiler, target, definition and hashes under `.cache/native-artifacts/`.
+the [Zig fixture graph](https://github.com/spoke-sh/transit/blob/f769f960618e53ce10ab3f1c016dc9f489b237e3/build/README.md) and records their source, profile,
+compiler, target, definition and hashes under `upstream/.cache/native-artifacts/`.
 Debug and ReleaseSafe package directories are separate under
 `.cache/bindings/<profile>/`. Each recipe explicitly selects the authority and
 client profiles; installed consumer schedules retain their existing profiles.
@@ -110,8 +110,7 @@ C++ package checks and every installed consumer scenario still execute.
 | Task | Work |
 | --- | --- |
 | `just bindings::zig-test` | Shared module identity and isolated real Zig application build |
-| `just bindings::runtime-boundary` | Nix runtime and gateway build without SDK source |
-| `just bindings::build` | Resolve and record the immutable Debug client fixture set |
+| `just bindings::build` | Resolve and record the immutable ReleaseSafe client fixture set |
 | `just bindings::native` | Native/port parity, scoped turns, exact recovery, query capture and checkpoint/tail materialization |
 | `just bindings::python-test` | Strict Python APIs and clean installed wheel consumers |
 | `just bindings::node-sdk-test` | TypeScript checks and installed Node consumers |
@@ -129,7 +128,7 @@ C++ package checks and every installed consumer scenario still execute.
 | `just bindings::test` | Native and installed SDK schedules plus interoperability |
 
 The [Nix tools](../nix/bindings-tools.nix) own language versions and dependencies.
-The [proof ledger](../docs/history/qualification/README.md) records executed combinations and limits;
+The [proof ledger](https://github.com/spoke-sh/transit/blob/f769f960618e53ce10ab3f1c016dc9f489b237e3/docs/history/qualification/README.md) records executed combinations and limits;
 a task's presence does not establish that it passed for the current revision.
 
 ## Go source builds

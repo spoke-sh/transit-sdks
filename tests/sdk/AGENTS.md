@@ -1,8 +1,8 @@
 # Working on installed SDK checks
 
-Follow the [test instructions](../AGENTS.md), [SDK index](README.md),
-[caller semantics](../../docs/handbook/reference/callers.md) and
-[SDK reference](../../docs/handbook/reference/sdks.md).
+Follow the [test instructions](https://github.com/spoke-sh/transit/blob/f769f960618e53ce10ab3f1c016dc9f489b237e3/tests/AGENTS.md), [SDK index](README.md),
+[caller semantics](https://github.com/spoke-sh/transit/blob/f769f960618e53ce10ab3f1c016dc9f489b237e3/docs/handbook/reference/callers.md) and
+[SDK reference](https://github.com/spoke-sh/transit/blob/f769f960618e53ce10ab3f1c016dc9f489b237e3/docs/handbook/reference/sdks.md).
 
 Keep shared schedules, scenario catalogs and independent fixtures here. Put
 language-specific programs/builders in `consumers/<language>/`; package-local

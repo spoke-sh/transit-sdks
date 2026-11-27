@@ -31,7 +31,7 @@ rounding defaults to `reject`, with explicit `toward_zero` and `nearest_even`.
 The codec also supplies `equal`, `order`, `hash` and `arrow`. Native responses
 receive generated runtime validation before public owners are constructed.
 
-The [logical JSON contract](../../../../contracts/FUZE_TYPES_V1.md#neutral-logical-json)
+The [logical JSON contract](https://github.com/spoke-sh/transit/blob/f769f960618e53ce10ab3f1c016dc9f489b237e3/contracts/FUZE_TYPES_V1.md#neutral-logical-json)
 uses strings for exact integers/coefficients and bit strings for floats,
 including recursive cells and conflict alternatives. These document APIs do not
 coerce JavaScript numbers or arbitrary objects. Requests/results are bounded to

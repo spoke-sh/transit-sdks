@@ -3,7 +3,7 @@
 `transit_http` exposes the M15 HTTP API using ordinary records, binaries and tagged
 results. Shared Zig owns request construction, immutable publication, call framing
 and capture validation. The native `http_requests` and `http_replay` capabilities
-are required. The [finite worker](../../../../apps/transit-station-http-worker/README.md)
+are required. The [finite worker](https://github.com/spoke-sh/transit/blob/f769f960618e53ce10ab3f1c016dc9f489b237e3/apps/transit-station-http-worker/README.md)
 owns exact endpoint scope, credential resolution and network execution. Its
 initial profile admits one root call per provisioned connector PID.
 
@@ -105,7 +105,7 @@ turns and unknown reasons fail before recording a call.
 `just bindings::beam-sdk-test` compiles installed Erlang and Elixir consumers
 and runs the shared TLS/recovery/revocation/disposal schedule, four followup
 policy refusals without extra HTTP sends, and existing SDK
-regressions. See the [proof guide](../../../../docs/history/qualification/runtime.md#m15-connector-work-in-progress)
+regressions. See the [proof guide](https://github.com/spoke-sh/transit/blob/f769f960618e53ce10ab3f1c016dc9f489b237e3/docs/history/qualification/runtime.md#m15-connector-work-in-progress)
 for executed evidence. Native allocation proofs are distinct from BEAM heap-loss
 qualification.
 
@@ -114,7 +114,7 @@ released. It retains the exact protocol status, exchange identity and inspection
 guidance. A completed response does not establish business success or permit a
 retry; rejected input does not settle earlier work. Original details absent from
 the reply are explicitly unrecorded. See the
-[shared SDK diagnostic contract](../../../../docs/handbook/reference/sdks.md#structured-failure-details).
+[shared SDK diagnostic contract](https://github.com/spoke-sh/transit/blob/f769f960618e53ce10ab3f1c016dc9f489b237e3/docs/handbook/reference/sdks.md#structured-failure-details).
 
 ## Original diagnostic evidence
 
@@ -127,4 +127,4 @@ They require current capture-resource access; native effect reads additionally
 require inspection of the connector PID. Permission, stale-cut and integrity
 failures remain read errors. These operations do not open a replay cursor,
 resolve credentials, dispatch, resume or retry an effect. See the
-[shared diagnostic semantics](../../../../docs/handbook/reference/sdks.md#structured-failure-details).
+[shared diagnostic semantics](https://github.com/spoke-sh/transit/blob/f769f960618e53ce10ab3f1c016dc9f489b237e3/docs/handbook/reference/sdks.md#structured-failure-details).

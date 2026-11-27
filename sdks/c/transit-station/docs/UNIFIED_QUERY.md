@@ -2,7 +2,7 @@
 
 Include `transit/unified_query.h` for the explicit v1 KV/Table/accepted-Document
 profile. Result values use the shared logical model in `transit/logical.h`.
-[The shared contract](../../../../contracts/UNIFIED_QUERY_V1.md) defines source
+[The shared contract](https://github.com/spoke-sh/transit/blob/f769f960618e53ce10ab3f1c016dc9f489b237e3/contracts/UNIFIED_QUERY_V1.md) defines source
 identity, decoder versions, projection budgets, five cell states and availability.
 
 Build a `transit_station_unified_source`, typed plan and positive work budgets,
@@ -31,7 +31,7 @@ The current C plan and explanation layouts require matching headers, SDK librari
 and native artifacts. Their ABI cutover replaces the shared v1 definition;
 older native builds and saved requests reject before use. Recover accepted work
 with its matching build before changing definitions. Source, schema and plan commitments use the current unified query formats. See the
-[versioning policy](../../../../docs/handbook/reference/versioning.md).
+[versioning policy](https://github.com/spoke-sh/transit/blob/f769f960618e53ce10ab3f1c016dc9f489b237e3/docs/handbook/reference/versioning.md).
 
 `transit_station_unified_open` takes a growing client config, explicit credential
 and source/resource/requester/request-resource connection. It owns a bounded
@@ -54,7 +54,7 @@ text substitution occur. Compilation checks current source access and budgets
 before and after binding and returns no bundle on failure. It takes no snapshot
 and submits no query. Use the existing upload workflow for the returned bundle;
 recover uncertain work from its original saved bundle and command rather than
-rebinding. See the [parameter contract](../../../../contracts/SQL_PARAMETERS_V1.md).
+rebinding. See the [parameter contract](https://github.com/spoke-sh/transit/blob/f769f960618e53ce10ab3f1c016dc9f489b237e3/contracts/SQL_PARAMETERS_V1.md).
 
 `transit_station_unified_inspect_sql(client, source, name, sql, budgets, out)`
 executes scoped `DESCRIBE name`, `SHOW TABLES` or `EXPLAIN SELECT ...` through the
@@ -99,7 +99,7 @@ destroying public handles. No destructor dispatches a durable control.
 
 `just bindings::unified-c` installs independent archives and exercises C11 and
 C++17 consumers against signed KV recovery. An optional source argument chooses
-`table` or `document`. The [proof guide](../../../../tests/README.md) records
+`table` or `document`. The [proof guide](https://github.com/spoke-sh/transit/blob/f769f960618e53ce10ab3f1c016dc9f489b237e3/tests/README.md) records
 measured runs and remaining qualification separately.
 
 Connections accept an optional selected native role; omission uses the login role.

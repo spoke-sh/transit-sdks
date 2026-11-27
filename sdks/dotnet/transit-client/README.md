@@ -9,7 +9,7 @@ The baseline is .NET 8 on Linux x86_64 and ARM64 with the optional pinned bindin
 `just bindings::dotnet-sdk-test` builds packages and runs the clean consumer proof.
 The [usage guide](docs/USAGE.md) describes installation, explicit recovery and
 cancellation. The clean consumer qualifies exact recovery, revoked access,
-cancelled awaits and joined native ownership in [Language SDKs](../../../docs/handbook/reference/sdks.md).
+cancelled awaits and joined native ownership in [Language SDKs](https://github.com/spoke-sh/transit/blob/f769f960618e53ce10ab3f1c016dc9f489b237e3/docs/handbook/reference/sdks.md).
 
 The direct native dependency is a separate [NuGet package](../transit-native-client/README.md).
 Generated `Internal/NativeApi.cs` and `contract.json` come from

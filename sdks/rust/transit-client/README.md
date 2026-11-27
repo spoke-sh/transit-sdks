@@ -24,7 +24,7 @@ changed file identity reject subsequent opens; they never select an embedded
 fallback. Restart the process to select replacement native code.
 
 The existing M9 `transit-station` crate remains unchanged while the separate
-typed Station SDK is built. See the [Rust design](../../../docs/history/sdk/RUST.md).
+typed Station SDK is built. See the [Rust design](https://github.com/spoke-sh/transit/blob/f769f960618e53ce10ab3f1c016dc9f489b237e3/docs/history/sdk/RUST.md).
 
 Enter `nix develop .#bindings` and run `just bindings::rust-build` to create
 `.cache/bindings/rust/transit-client-0.0.1.crate` and its matching

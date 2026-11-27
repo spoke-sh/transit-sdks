@@ -52,7 +52,7 @@ text substitution occur. Compilation checks current source access and budgets
 before and after binding and returns no bundle on failure. It takes no snapshot
 and submits no query. Use the existing upload workflow for the returned bundle;
 recover uncertain work from its original saved bundle and command rather than
-rebinding. See the [parameter contract](../../../../contracts/SQL_PARAMETERS_V1.md).
+rebinding. See the [parameter contract](https://github.com/spoke-sh/transit/blob/f769f960618e53ce10ab3f1c016dc9f489b237e3/contracts/SQL_PARAMETERS_V1.md).
 
 `client.inspect_sql(source, name, sql, budgets)` executes scoped `DESCRIBE name`,
 `SHOW TABLES` or `EXPLAIN SELECT ...`. Its owned `Inspection` carries source/schema
@@ -87,7 +87,7 @@ record lifecycle work, with the same persistence and uncertain-outcome rules.
 
 `just bindings::unified-c` builds installed C11/C++17 consumers, independent nested
 Arrow fixtures and the signed service recovery schedule. Source-specific evidence
-and remaining deployment work are in the [proof guide](../../../../tests/README.md).
+and remaining deployment work are in the [proof guide](https://github.com/spoke-sh/transit/blob/f769f960618e53ce10ab3f1c016dc9f489b237e3/tests/README.md).
 
 Connections accept an optional selected native role; omission uses the login role.
 Configure the optional direct Table endpoint with its URL, catalog scope, branch

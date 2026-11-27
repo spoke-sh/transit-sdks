@@ -50,7 +50,7 @@ text substitution occur. Compilation checks current source access and budgets
 before and after binding and returns no bundle on failure. It takes no snapshot
 and submits no query. Use the existing upload workflow for the returned bundle;
 recover uncertain work from its original saved bundle and command rather than
-rebinding. See the [parameter contract](../../../../contracts/SQL_PARAMETERS_V1.md).
+rebinding. See the [parameter contract](https://github.com/spoke-sh/transit/blob/f769f960618e53ce10ab3f1c016dc9f489b237e3/contracts/SQL_PARAMETERS_V1.md).
 
 `inspect_sql(client, source, name, sql, budgets)` returns `{:ok, %Inspection{}}`
 for scoped `DESCRIBE name`, `SHOW TABLES` and `EXPLAIN SELECT ...`. Its details
@@ -79,7 +79,7 @@ and BEAM PIDs are temporary host state, not durable Transit ownership.
 
 `just bindings::unified-beam` tests installed packages against shared source/Arrow
 fixtures and the signed Table recovery schedule. See the
-[proof guide](../../../../tests/README.md) for measured source-specific evidence.
+[proof guide](https://github.com/spoke-sh/transit/blob/f769f960618e53ce10ab3f1c016dc9f489b237e3/tests/README.md) for measured source-specific evidence.
 
 Connections accept an optional selected native role; omission uses the login role.
 Configure the optional direct Table endpoint with its URL, catalog scope, branch

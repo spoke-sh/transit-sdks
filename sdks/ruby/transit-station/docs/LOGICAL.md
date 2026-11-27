@@ -41,7 +41,7 @@ children, and floating bytes count against payload budgets. These codec bounds
 do not override the enclosing schema, operation, storage or query budgets.
 
 See the [catalog caller](CATALOG.md) for typed assignments and schema operations,
-and [logical type reference](../../../../docs/handbook/reference/sql/types.md) for shared
+and [logical type reference](https://github.com/spoke-sh/transit/blob/f769f960618e53ce10ab3f1c016dc9f489b237e3/docs/handbook/reference/sql/types.md) for shared
 semantics.
 
 `Field.max_characters` is an integer or `nil`. A declared limit is a positive

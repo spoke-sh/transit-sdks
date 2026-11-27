@@ -39,7 +39,7 @@ Limits are 64 messages, 16 KiB per message, 64 KiB total framed outgoing data,
 8 KiB canonical metadata and 64 KiB for the local descriptor. Empty messages and
 an empty batch differ. Secret metadata contains a reference, never a secret
 value. Deployment fixes endpoint, TLS, method/shape/schema and credential scope;
-see the [worker guide](../../../../apps/transit-station-grpc-worker/README.md).
+see the [worker guide](https://github.com/spoke-sh/transit/blob/f769f960618e53ce10ab3f1c016dc9f489b237e3/apps/transit-station-grpc-worker/README.md).
 
 Replay checks current resource policy for every part, including after returning
 a prefix. Prefixes remain provisional until completion. Read failure is sticky;
@@ -56,14 +56,14 @@ full-width identities, original binary/Unicode protobuf, status zero, authentica
 outcome/control replies, prefix revocation, sticky replay, joined cancellation,
 retry refusal without a child/send and disposal before/after cleanup. Shared
 fixtures also distinguish unknown from zero and reject truncated outcomes. See
-[executed proof details](../../../../tests/README.md).
+[executed proof details](https://github.com/spoke-sh/transit/blob/f769f960618e53ce10ab3f1c016dc9f489b237e3/tests/README.md).
 
 Outcome and rejection values own `Diagnostic` after the codec/native buffer is
 released. It retains the exact protocol status, exchange identity and inspection
 guidance. A completed response does not establish business success or permit a
 retry; rejected input does not settle earlier work. Original details absent from
 the reply are explicitly unrecorded. See the
-[shared SDK diagnostic contract](../../../../docs/handbook/reference/sdks.md#structured-failure-details).
+[shared SDK diagnostic contract](https://github.com/spoke-sh/transit/blob/f769f960618e53ce10ab3f1c016dc9f489b237e3/docs/handbook/reference/sdks.md#structured-failure-details).
 
 ## Original diagnostic evidence
 
@@ -76,4 +76,4 @@ They require current capture-resource access; native effect reads additionally
 require inspection of the connector PID. Permission, stale-cut and integrity
 failures remain read errors. These operations do not open a replay cursor,
 resolve credentials, dispatch, resume or retry an effect. See the
-[shared diagnostic semantics](../../../../docs/handbook/reference/sdks.md#structured-failure-details).
+[shared diagnostic semantics](https://github.com/spoke-sh/transit/blob/f769f960618e53ce10ab3f1c016dc9f489b237e3/docs/handbook/reference/sdks.md#structured-failure-details).

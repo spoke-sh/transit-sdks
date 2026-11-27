@@ -5,7 +5,7 @@ profile through the shared Zig query owner. Configure one direct `catalog.Connec
 must contain the same connection. `config.serviceUrl` optionally selects a direct
 service endpoint separately from the native authority. A statement supplies one
 route index per `FROM`/`JOIN` target; names never select another catalog implicitly.
-The [relational caller contract](../../../../packages/zig/transit-query/docs/relational-callers.md)
+The [relational caller contract](https://github.com/spoke-sh/transit/blob/f769f960618e53ce10ab3f1c016dc9f489b237e3/packages/zig/transit-query/docs/relational-callers.md)
 defines SQL, ordering, budgets and current authorization.
 
 ```typescript

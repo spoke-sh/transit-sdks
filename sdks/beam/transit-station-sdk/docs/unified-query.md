@@ -51,7 +51,7 @@ text substitution occur. Compilation checks current source access and budgets
 before and after binding and returns no bundle on failure. It takes no snapshot
 and submits no query. Use the existing upload workflow for the returned bundle;
 recover uncertain work from its original saved bundle and command rather than
-rebinding. See the [parameter contract](../../../../contracts/SQL_PARAMETERS_V1.md).
+rebinding. See the [parameter contract](https://github.com/spoke-sh/transit/blob/f769f960618e53ce10ab3f1c016dc9f489b237e3/contracts/SQL_PARAMETERS_V1.md).
 
 `inspect_sql(Client, Source, Name, Sql, Budgets)` executes scoped `DESCRIBE name`,
 `SHOW TABLES` or `EXPLAIN SELECT ...` through the shared Zig inspection owner.
@@ -89,7 +89,7 @@ recovery must survive process loss.
 
 `just bindings::unified-beam` builds installed Erlang/Elixir artifacts and exercises
 the signed Table schedule; an optional source selects KV or Document. The
-[proof guide](../../../../tests/README.md) records measured qualifications.
+[proof guide](https://github.com/spoke-sh/transit/blob/f769f960618e53ce10ab3f1c016dc9f489b237e3/tests/README.md) records measured qualifications.
 
 Connections accept an optional selected native role; omission uses the login role.
 Configure the optional direct Table endpoint with its URL, catalog scope, branch

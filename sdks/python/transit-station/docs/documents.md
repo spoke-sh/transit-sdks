@@ -26,7 +26,7 @@ prepared = prepare_document(DocumentChange(
 An insert contributes exactly one Unicode scalar, not a byte, UTF-16 code unit or
 grapheme. Names/strings use UTF-8 byte limits. Use stable element IDs for insert,
 set and delete; observed assignment IDs explicitly resolve concurrent fields.
-See the [shared contract](../../../../contracts/STATION_DOCUMENT_V1.md) for the
+See the [shared contract](https://github.com/spoke-sh/transit/blob/f769f960618e53ce10ab3f1c016dc9f489b237e3/contracts/STATION_DOCUMENT_V1.md) for the
 supported causal ordering and merge profile. Python implements no CRDT algorithm.
 
 Inside a fenced writer handler, `turn.document(42)` returns a scoped owner.

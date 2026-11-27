@@ -38,5 +38,5 @@ permissions, so current policy and retained-history checks apply to every read.
 handler against the same fixture/recovery schedule. It covers prepared-byte
 round trips, Unicode, full-width values, scope expiry, host replacement, retained
 references, read-only grants, prefix revocation, conflict visibility and retirement.
-The [test guide](../../../../docs/history/qualification/runtime.md#m17-qualification) records results;
+The [test guide](https://github.com/spoke-sh/transit/blob/f769f960618e53ce10ab3f1c016dc9f489b237e3/docs/history/qualification/runtime.md#m17-qualification) records results;
 remote writer routing and placement remain separate proofs.

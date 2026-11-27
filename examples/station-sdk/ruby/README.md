@@ -29,4 +29,4 @@ four writes; queries receive NotReady while accepted work remains pending.
 checks shared codec fixtures, invokes both CLI roles across ownership replacement,
 and proves retained Tables and six query segments with independent PyArrow after
 runner disposal. Read the [SDK guide](../../../sdks/ruby/transit-station/docs/USAGE.md)
-and [test evidence](../../../tests/README.md).
+and [test evidence](https://github.com/spoke-sh/transit/blob/f769f960618e53ce10ab3f1c016dc9f489b237e3/tests/README.md).

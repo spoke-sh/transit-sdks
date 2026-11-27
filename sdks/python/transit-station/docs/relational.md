@@ -4,7 +4,7 @@
 and grouped aggregates through the shared Zig query owner. Configure one or two
 identical direct `catalog.Connection` values. A statement selects a namespace
 and a configured route for each FROM/JOIN target. The
-[shared relational contract](../../../../packages/zig/transit-query/docs/relational-callers.md)
+[shared relational contract](https://github.com/spoke-sh/transit/blob/f769f960618e53ce10ab3f1c016dc9f489b237e3/packages/zig/transit-query/docs/relational-callers.md)
 owns SQL support, ordering, budgets and current authorization.
 
 `explain` returns typed columns, a plan digest and each source's complete prepared

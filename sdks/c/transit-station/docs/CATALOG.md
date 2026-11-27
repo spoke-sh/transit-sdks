@@ -86,6 +86,6 @@ Deferred POSIX cancellation stays masked through receipt publication. Join calle
 threads before destroying clients or their borrowed inputs. Definition-bound C
 symbols reject mismatched headers and installed libraries before ABI use.
 
-The [direct catalog contract](../../../../contracts/DIRECT_TABLE_V1.md) owns
-publication and authorization. The [proof ledger](../../../../docs/history/qualification/README.md)
+The [direct catalog contract](https://github.com/spoke-sh/transit/blob/f769f960618e53ce10ab3f1c016dc9f489b237e3/contracts/DIRECT_TABLE_V1.md) owns
+publication and authorization. The [proof ledger](https://github.com/spoke-sh/transit/blob/f769f960618e53ce10ab3f1c016dc9f489b237e3/docs/history/qualification/README.md)
 records installed recovery and boundary evidence.

@@ -1,7 +1,7 @@
 # Go Serving caller
 
 `github.com/spoke-sh/transit/sdks/go/serving` adapts the shared Zig
-[caller host](../../../apps/transit-serving-client/README.md). It contains no
+[caller host](https://github.com/spoke-sh/transit/blob/f769f960618e53ce10ab3f1c016dc9f489b237e3/apps/transit-serving-client/README.md). It contains no
 signer, native wire codec, automatic retry or implicit journal. It is an additive
 process-based port; the separate raw `client` C ABI is unchanged. Catalog/SQL and
 browser session mutation are outside this package.

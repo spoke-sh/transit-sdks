@@ -52,5 +52,5 @@ proof that native work was cancelled. In-flight uncertainty still uses the
 runner's recovery contract.
 
 `just bindings::document-beam` installs and exercises both Erlang and Elixir
-consumers against the native disk owner. See the [executed evidence](../../../../docs/history/qualification/runtime.md#m17-qualification)
+consumers against the native disk owner. See the [executed evidence](https://github.com/spoke-sh/transit/blob/f769f960618e53ce10ab3f1c016dc9f489b237e3/docs/history/qualification/runtime.md#m17-qualification)
 for the bounded failure schedule and qualification limits.

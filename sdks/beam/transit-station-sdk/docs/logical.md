@@ -66,8 +66,8 @@ caller sub-binary storage. No external name is converted into a BEAM atom.
 
 Storage, key equality, predicates, aggregation and transport admission have
 separate contracts. A logical codec round trip does not qualify every operator
-for the represented type. See [logical types](../../../../contracts/FUZE_TYPES_V1.md)
-and the [proof ledger](../../../../docs/history/qualification/README.md) for contracts and executed
+for the represented type. See [logical types](https://github.com/spoke-sh/transit/blob/f769f960618e53ce10ab3f1c016dc9f489b237e3/contracts/FUZE_TYPES_V1.md)
+and the [proof ledger](https://github.com/spoke-sh/transit/blob/f769f960618e53ce10ab3f1c016dc9f489b237e3/docs/history/qualification/README.md) for contracts and executed
 installed-package evidence.
 
 `#transit_logical_field.max_characters` is an integer or `undefined`. A declared limit is a positive

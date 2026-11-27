@@ -40,7 +40,7 @@ and supported operation kinds before creating a handle. Missing or mismatched
 libraries reject; no alternate library or protocol is selected. Other platforms
 and builds with cgo disabled retain the value types but reject native open.
 Package versions do not establish protocol compatibility. Follow the
-[current-v1 policy](../../docs/handbook/reference/versioning.md).
+[current-v1 policy](https://github.com/spoke-sh/transit/blob/f769f960618e53ce10ab3f1c016dc9f489b237e3/docs/handbook/reference/versioning.md).
 
 ## Prepare, save and dispatch
 
@@ -133,7 +133,7 @@ Use `errors.Is` for categories such as `ErrAccessDenied`, `ErrBusy`, `ErrClosed`
 exclude diagnostic content, credential paths and saved request bytes.
 
 Read failure establishes no write outcome. A denied retry does not undo an earlier
-acceptance. Follow [caller semantics](../../docs/handbook/reference/callers.md)
+acceptance. Follow [caller semantics](https://github.com/spoke-sh/transit/blob/f769f960618e53ce10ab3f1c016dc9f489b237e3/docs/handbook/reference/callers.md)
 for current authorization, exact recovery and uncertainty.
 
 ## Development and verification
@@ -142,4 +142,4 @@ The [Go binding tasks](../../bindings/README.md#go-source-builds) cover formatti
 vetting, race detection, strict cgo pointer checks and generated-resource drift.
 The installed-consumer task builds the installation archives and exercises an
 external consumer and the real example against a disk-backed authority. The
-[proof ledger](../../docs/history/qualification/sdk.md#go-raw-client) records executed coverage.
+[proof ledger](https://github.com/spoke-sh/transit/blob/f769f960618e53ce10ab3f1c016dc9f489b237e3/docs/history/qualification/sdk.md#go-raw-client) records executed coverage.

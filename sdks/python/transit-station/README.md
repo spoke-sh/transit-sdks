@@ -49,8 +49,8 @@ mutation gates, cleanup, errors, Tables and Arrow ownership. The
 publication, correlated outcomes and synchronous/asynchronous capture readers.
 These experimental M15 APIs use shared Zig validation and current-grant reads;
 the full connector milestone remains in progress. The
-[Python API design](../../../docs/history/sdk/PYTHON.md) provides fuller typed examples;
-the [shared ABI guide](../../../packages/zig/transit-station-bindings/docs/bindings.md) owns native bounds.
+[Python API design](https://github.com/spoke-sh/transit/blob/f769f960618e53ce10ab3f1c016dc9f489b237e3/docs/history/sdk/PYTHON.md) provides fuller typed examples;
+the [shared ABI guide](https://github.com/spoke-sh/transit/blob/f769f960618e53ce10ab3f1c016dc9f489b237e3/packages/zig/transit-station-bindings/docs/bindings.md) owns native bounds.
 
 Raw callers import the independent `transit_client` package. Station exports
 its typed runner APIs; the generic `transit_station.raw` adapter and root
@@ -80,5 +80,5 @@ recovery and currently authorized outcomes through the shared native caller.
 
 Handler query failures use a typed callback with the authenticated origin,
 correlation, result identity and reason. See
-[negative query outcomes](../../../docs/handbook/reference/sdks.md#handler-query-failures)
+[negative query outcomes](https://github.com/spoke-sh/transit/blob/f769f960618e53ce10ab3f1c016dc9f489b237e3/docs/handbook/reference/sdks.md#handler-query-failures)
 for callback names, write budgets and recovery behavior.

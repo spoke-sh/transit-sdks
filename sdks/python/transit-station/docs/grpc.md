@@ -1,6 +1,6 @@
 # Finite RPC calls and replay
 
-The M16 APIs compose the [shared RPC contract](../../../../contracts/STATION_GRPC_V1.md).
+The M16 APIs compose the [shared RPC contract](https://github.com/spoke-sh/transit/blob/f769f960618e53ce10ab3f1c016dc9f489b237e3/contracts/STATION_GRPC_V1.md).
 `grpc_method(descriptor_bytes, "/package.Service/Method")` resolves a local pinned
 protoc descriptor set through Zig and returns `GrpcMethod(path, shape, digest)`.
 It starts no connection, reflection or credential lookup. Application protobuf
@@ -53,14 +53,14 @@ The installed RPC proof covers upload host replacement, binary/Unicode/full-widt
 protobuf, duplicate/binary metadata, correlated completion, revoked replay after
 a prefix, joined async cancellation, retry refusal and disposal before/after cleanup.
 It runs within `just bindings::python-test`; transport and worker crash evidence
-remain separate [proofs](../../../../tests/README.md).
+remain separate [proofs](https://github.com/spoke-sh/transit/blob/f769f960618e53ce10ab3f1c016dc9f489b237e3/tests/README.md).
 
 Outcome and rejection values own `diagnostic` after the codec/native buffer is
 released. It retains the exact protocol status, exchange identity and inspection
 guidance. A completed response does not establish business success or permit a
 retry; rejected input does not settle earlier work. Original details absent from
 the reply are explicitly unrecorded. See the
-[shared SDK diagnostic contract](../../../../docs/handbook/reference/sdks.md#structured-failure-details).
+[shared SDK diagnostic contract](https://github.com/spoke-sh/transit/blob/f769f960618e53ce10ab3f1c016dc9f489b237e3/docs/handbook/reference/sdks.md#structured-failure-details).
 
 ## Original diagnostic evidence
 
@@ -73,4 +73,4 @@ They require current capture-resource access; native effect reads additionally
 require inspection of the connector PID. Permission, stale-cut and integrity
 failures remain read errors. These operations do not open a replay cursor,
 resolve credentials, dispatch, resume or retry an effect. See the
-[shared diagnostic semantics](../../../../docs/handbook/reference/sdks.md#structured-failure-details).
+[shared diagnostic semantics](https://github.com/spoke-sh/transit/blob/f769f960618e53ce10ab3f1c016dc9f489b237e3/docs/handbook/reference/sdks.md#structured-failure-details).

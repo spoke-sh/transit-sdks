@@ -28,4 +28,4 @@ ownership and the `data` association first; the deployment drives delivery.
 The executable explicitly chooses `fresh_ownership` and stops on uncertainty.
 Fence/reconcile after host loss; use `persist_before_dispatch` for exact saved
 host-loss retry. Both roles and the Table/query handlers pass the installed-artifact
-authority schedule. See the [test guide](../../../tests/README.md).
+authority schedule. See the [test guide](https://github.com/spoke-sh/transit/blob/f769f960618e53ce10ab3f1c016dc9f489b237e3/tests/README.md).

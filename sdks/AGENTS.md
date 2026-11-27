@@ -1,7 +1,7 @@
 # Working on consumer SDKs
 
 Start with the [SDK index](README.md), the language/package README,
-[caller semantics](../docs/handbook/reference/callers.md) and
+[caller semantics](https://github.com/spoke-sh/transit/blob/f769f960618e53ce10ab3f1c016dc9f489b237e3/docs/handbook/reference/callers.md) and
 [binding tooling](../bindings/README.md). Public language APIs and native
 distribution packages live here. Shared protocol/framework semantics belong to
 the Zig owners in `packages/zig/`; runtime apps and packages do not import SDKs.
@@ -23,5 +23,5 @@ installation is not a substitute. Do not reuse Debug and ReleaseSafe artifacts
 interchangeably or share mutable installation directories between concurrent
 suites. Register shared observations in the
 [SDK scenarios](../tests/sdk/sdk.json) and preserve per-language owners
-in the [suite inventory](../tests/runner/suite.json). Changes to a shared
+in the [suite inventory](https://github.com/spoke-sh/transit/blob/f769f960618e53ce10ab3f1c016dc9f489b237e3/tests/runner/suite.json). Changes to a shared
 boundary need all affected callers; language-only changes use their own scope.

@@ -16,11 +16,11 @@ beside their implementation in [sdks/](../../sdks/README.md).
 | Query and direct catalog callers | [Unified consumers](sdk_unified.py), [catalog consumers](direct_sdk_catalog.py), [relational consumers](sdk_relational.py) |
 | HTTP/gRPC effects and Documents | [Exchange schedule](sdk_exchange_runner.py), [gRPC entry point](sdk_grpc_runner.py), [Document entry point](sdk_document_runner.py) |
 | Cross-language requests and real example binaries | [Interoperability ring](sdk_public_interop.py), [Zig consumer](sdk_zig.py) |
-| Packaging and runtime source separation | [Binding declarations](binding_schema_types.py), [runtime packaging](sdk_runtime.py), [build scripts](../../bindings/README.md) |
+| Packaging and runtime source separation | [Binding declarations](binding_schema_types.py), [build scripts](../../bindings/README.md) |
 
 Enter `nix develop .#bindings`. The [binding task module](../../tasks/bindings.just)
 owns package preparation, language checks, installed consumers and interop;
-[execution inventory](../runner/suite.json) records required CI coverage and
+[execution inventory](https://github.com/spoke-sh/transit/blob/f769f960618e53ce10ab3f1c016dc9f489b237e3/tests/runner/suite.json) records required CI coverage and
 nested execution. Run repository drivers through
 `python3 -B tests/runner/launch.py tests/sdk/DRIVER.py`; their task recipes supply
 matching native binaries and package directories. Copied programs run directly
@@ -36,7 +36,7 @@ A focused pass establishes only that boundary; CI still owns the full selected
 language suite and shared consumers. Warm native preparation is required for the
 three-minute local feedback target; a cold build is measured separately.
 
-Native inputs come from [immutable fixture sets](../harness/README.md), with
+Native inputs come from [immutable fixture sets](https://github.com/spoke-sh/transit/blob/f769f960618e53ce10ab3f1c016dc9f489b237e3/tests/harness/README.md), with
 separate Debug and ReleaseSafe package directories. The query-failure driver
 requires both a client `--native-prefix` and an explicit `--node`; the Rust
 lifetime driver requires explicit node, CLI, library and installed artifacts.
@@ -64,7 +64,7 @@ enabled; this setting changes no distributed SDK or native library.
 Query/storage and interface fixtures own their semantic assertions. The SDK
 installers expose those same schedules to language callers; a codec-only check
 does not establish live authorization, uncertain-call recovery or disk behavior.
-Use [test contribution rules](../AGENTS.md) and [SDK instructions](AGENTS.md)
+Use [test contribution rules](https://github.com/spoke-sh/transit/blob/f769f960618e53ce10ab3f1c016dc9f489b237e3/tests/AGENTS.md) and [SDK instructions](AGENTS.md)
 before changing these boundaries.
 
 [binding_port_fixture.py](binding_port_fixture.py) is a retained adversarial peer

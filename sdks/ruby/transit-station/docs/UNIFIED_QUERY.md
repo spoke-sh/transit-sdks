@@ -48,7 +48,7 @@ text substitution occur. Compilation checks current source access and budgets
 before and after binding and returns no bundle on failure. It takes no snapshot
 and submits no query. Use the existing upload workflow for the returned bundle;
 recover uncertain work from its original saved bundle and command rather than
-rebinding. See the [parameter contract](../../../../contracts/SQL_PARAMETERS_V1.md).
+rebinding. See the [parameter contract](https://github.com/spoke-sh/transit/blob/f769f960618e53ce10ab3f1c016dc9f489b237e3/contracts/SQL_PARAMETERS_V1.md).
 
 `inspect_sql(source, name, sql, budgets)` executes scoped `DESCRIBE name`,
 `SHOW TABLES` or `EXPLAIN SELECT ...` through the same Zig inspection owner as
@@ -96,7 +96,7 @@ owned IPC remains available to an application-selected consumer.
 
 `nix develop .#bindings --command just bindings::unified-ruby kv` builds fresh
 gems and tests shared codecs plus signed recovery. Other source selections are
-`table` and `document`; consult [completed evidence](../../../../tests/README.md).
+`table` and `document`; consult [completed evidence](https://github.com/spoke-sh/transit/blob/f769f960618e53ce10ab3f1c016dc9f489b237e3/tests/README.md).
 
 Connections accept an optional selected native role; omission uses the login role.
 Local bundle construction produces a description. Call `authorize_bundle` once on the

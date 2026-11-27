@@ -40,7 +40,7 @@ schema, operation, storage or query budgets. Large valid hex uses a linear scan,
 without a regex stack frame per byte.
 
 See the [catalog caller](CATALOG.md) for schemas and assignments and the
-[logical type reference](../../../../docs/handbook/reference/sql/types.md) for shared
+[logical type reference](https://github.com/spoke-sh/transit/blob/f769f960618e53ce10ab3f1c016dc9f489b237e3/docs/handbook/reference/sql/types.md) for shared
 semantics.
 
 `Field.maxCharacters` is a nullable `Long`. A declared limit is a positive

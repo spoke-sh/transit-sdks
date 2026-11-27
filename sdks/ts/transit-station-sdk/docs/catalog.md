@@ -89,7 +89,7 @@ constraints, current authority and atomic publication.
 Schema and mutation encoding charge fragments before constructing further
 logical values. Complete saved work and action frames obey generated
 `catalog_intent_bytes` and `catalog_action_bytes` bounds. Bulk requests can exceed
-an actor frame. See the [Table reference](../../../../docs/handbook/reference/tables.md)
+an actor frame. See the [Table reference](https://github.com/spoke-sh/transit/blob/f769f960618e53ce10ab3f1c016dc9f489b237e3/docs/handbook/reference/tables.md)
 for the executable storage and codec profiles.
 
 ## Recovery and retained reads
@@ -130,8 +130,8 @@ explicit saved sources through the same retention boundary.
 Each client owns one host, allows one active operation and joins work on close.
 Saved values and returned data outlive the host. Runtime generated validation and
 exact response-binding checks protect the public typed boundary. The
-[shared caller contract](../../../../packages/zig/transit-station-bindings/docs/catalog.md)
-owns authority and failure semantics; the [proof ledger](../../../../docs/history/qualification/README.md)
+[shared caller contract](https://github.com/spoke-sh/transit/blob/f769f960618e53ce10ab3f1c016dc9f489b237e3/packages/zig/transit-station-bindings/docs/catalog.md)
+owns authority and failure semantics; the [proof ledger](https://github.com/spoke-sh/transit/blob/f769f960618e53ce10ab3f1c016dc9f489b237e3/docs/history/qualification/README.md)
 distinguishes installed execution from decoder tests. Namespace administration,
 policy preparation, dependency and named-resource host actions remain separate
 from the typed Table methods described here.
@@ -182,7 +182,7 @@ catalog and source roots, full-width source count, and `single_partition`,
 `historicalLookup`, `historicalTables` and `historicalSource` to inspect the old
 names, definitions, schema, accepted positions and row counts. Source inspection
 is metadata only; rows use the shared SQL result lifecycle and the
-[SQL snapshot selector](../../../../docs/handbook/reference/sql.md).
+[SQL snapshot selector](https://github.com/spoke-sh/transit/blob/f769f960618e53ce10ab3f1c016dc9f489b237e3/docs/handbook/reference/sql.md).
 
 Pages contain at most eight entries. Continue with `HistoryCursor`, including
 empty pages that still have a continuation. A cursor remains bound to its

@@ -64,7 +64,7 @@ text substitution occur. Compilation checks current source access and budgets
 before and after binding and returns no bundle on failure. It takes no snapshot
 and submits no query. Use the existing upload workflow for the returned bundle;
 recover uncertain work from its original saved bundle and command rather than
-rebinding. See the [parameter contract](../../../../contracts/SQL_PARAMETERS_V1.md).
+rebinding. See the [parameter contract](https://github.com/spoke-sh/transit/blob/f769f960618e53ce10ab3f1c016dc9f489b237e3/contracts/SQL_PARAMETERS_V1.md).
 
 `client.inspectSql(source, name, sql, budgets)` accepts `DESCRIBE name`,
 `SHOW TABLES` and `EXPLAIN SELECT ...`. It returns an `Inspection` with current
@@ -75,7 +75,7 @@ the predicate's column/state or comparison/type, output columns and budgets,
 without literal values. `undefined` means an absent input limit or unfiltered
 plan. Inspection operates on the supplied source alias under current access;
 it acquires no snapshot and submits no query. See the
-[inspection contract](../../../../contracts/SQL_INSPECTION_V1.md).
+[inspection contract](https://github.com/spoke-sh/transit/blob/f769f960618e53ce10ab3f1c016dc9f489b237e3/contracts/SQL_INSPECTION_V1.md).
 `inspectSql` accepts no parameter bindings and does not inspect bound NULL
 comparisons. An unsupported native predicate response raises `IncompatibleNative`.
 

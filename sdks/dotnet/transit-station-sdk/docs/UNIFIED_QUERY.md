@@ -47,7 +47,7 @@ text substitution occur. Compilation checks current source access and budgets
 before and after binding and returns no bundle on failure. It takes no snapshot
 and submits no query. Use the existing upload workflow for the returned bundle;
 recover uncertain work from its original saved bundle and command rather than
-rebinding. See the [parameter contract](../../../../contracts/SQL_PARAMETERS_V1.md).
+rebinding. See the [parameter contract](https://github.com/spoke-sh/transit/blob/f769f960618e53ce10ab3f1c016dc9f489b237e3/contracts/SQL_PARAMETERS_V1.md).
 
 `InspectSqlAsync(source, name, sql, budgets, cancellation)` executes scoped
 `DESCRIBE name`, `SHOW TABLES` or `EXPLAIN SELECT ...` through the shared Zig
@@ -84,7 +84,7 @@ schemas before exposing results.
 
 Use `nix develop .#bindings`, then `just bindings::unified-dotnet` for installed
 NuGet codec and signed KV recovery tests. An optional `table` or `document` source
-argument selects another fixture. The [proof guide](../../../../tests/README.md)
+argument selects another fixture. The [proof guide](https://github.com/spoke-sh/transit/blob/f769f960618e53ce10ab3f1c016dc9f489b237e3/tests/README.md)
 records measured profiles and remaining qualification.
 
 Connections accept an optional selected native role; omission uses the login role.

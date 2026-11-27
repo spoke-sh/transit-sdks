@@ -54,7 +54,7 @@ initializes no catalog. Importing the module starts no work or credential access
 descriptor, nullability, optional default and character bound, plus independent
 `Encoding` and `Collation` descriptors. Returned schemas require all physical
 fields; missing values never acquire defaults. Supported execution profiles and
-conversion failures belong to the [Table interface](../../../../docs/handbook/reference/tables.md).
+conversion failures belong to the [Table interface](https://github.com/spoke-sh/transit/blob/f769f960618e53ce10ab3f1c016dc9f489b237e3/docs/handbook/reference/tables.md).
 
 `prepare(name, Identity(operation, namespace), action)` accepts `Create`, `Alter`,
 `Rename`, `Drop` and `Mutate`. Existing-object actions take the complete
@@ -135,11 +135,11 @@ Cancelling an await leaves its native work owned. `close()` joins outstanding
 work, including when the close await is itself cancelled. Neither local query
 closure nor client destruction releases explicitly acquired durable snapshots.
 
-The [shared catalog caller contract](../../../../packages/zig/transit-station-bindings/docs/catalog.md)
+The [shared catalog caller contract](https://github.com/spoke-sh/transit/blob/f769f960618e53ce10ab3f1c016dc9f489b237e3/packages/zig/transit-station-bindings/docs/catalog.md)
 defines native authority, retention and failure semantics. Namespace
 administration, policy preparation, dependencies and named resources have shared
 native actions; Python's typed catalog methods here cover Table lifecycle and
-inspection plus snapshot retention. The [proof ledger](../../../../docs/history/qualification/README.md)
+inspection plus snapshot retention. The [proof ledger](https://github.com/spoke-sh/transit/blob/f769f960618e53ce10ab3f1c016dc9f489b237e3/docs/history/qualification/README.md)
 records installed qualification separately from source-level decoder tests.
 
 ## Historical catalogs
@@ -187,7 +187,7 @@ catalog/source roots, source count and explicit consistency. Save its opaque
 `historical_tables` and `historical_source` expose retained names, definitions,
 schema, accepted positions and row counts under current rights. Source reads are
 metadata only; row results use the shared SQL lifecycle and
-[SQL snapshot selector](../../../../docs/handbook/reference/sql.md).
+[SQL snapshot selector](https://github.com/spoke-sh/transit/blob/f769f960618e53ce10ab3f1c016dc9f489b237e3/docs/handbook/reference/sql.md).
 
 Pages contain at most eight entries and a snapshot/namespace/directory-bound
 `HistoryCursor`. Empty pages may still have continuations. Returned values are

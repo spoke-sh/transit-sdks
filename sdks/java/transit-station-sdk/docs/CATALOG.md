@@ -72,7 +72,7 @@ constraints and current authorization.
 Schema and mutation conversion charge fragments before constructing further
 values. Schemas are at most 2 MiB; complete saved work and actions obey generated
 `catalog_intent_bytes` and `catalog_action_bytes` limits. Direct catalog frames
-can exceed actor frame limits. The [Table reference](../../../../docs/handbook/reference/tables.md)
+can exceed actor frame limits. The [Table reference](https://github.com/spoke-sh/transit/blob/f769f960618e53ce10ab3f1c016dc9f489b237e3/docs/handbook/reference/tables.md)
 describes executable storage and codec profiles.
 
 `capabilities`, `describe`, `namespace`, `namespaces`, `tables` and `lookup` return

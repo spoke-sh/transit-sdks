@@ -26,7 +26,7 @@ work; unknown outcomes retain their saved canonical request.
 
 - [Raw client API and recovery](transit-client/README.md)
 - [Station API and handler ownership](transit-station-sdk/README.md)
-- [Caller semantics](../../docs/handbook/reference/callers.md)
+- [Caller semantics](https://github.com/spoke-sh/transit/blob/f769f960618e53ce10ab3f1c016dc9f489b237e3/docs/handbook/reference/callers.md)
 - [Complete application examples](../../examples/station-sdk/README.md)
 
 Select credentials and the native profile explicitly. A locally compatible

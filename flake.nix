@@ -29,6 +29,9 @@
           ci-bindings = bindings;
         }
       );
+      packages = nixpkgs.lib.genAttrs systems (system: {
+        inherit (transit.packages.${system}) transit-serving-client transit-release;
+      });
       formatter = nixpkgs.lib.genAttrs systems (system: nixpkgs.legacyPackages.${system}.nixfmt);
     };
 }

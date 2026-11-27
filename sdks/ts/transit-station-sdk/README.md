@@ -45,7 +45,7 @@ labels alone do not establish compatibility with another native build.
 See [runtime and recovery](docs/runtime.md), the
 [HTTP call and replay guide](docs/http.md), the
 [executable examples](../../../examples/station-sdk/typescript/README.md) and
-[proof guide](../../../tests/README.md). Public types own application contracts;
+[proof guide](https://github.com/spoke-sh/transit/blob/f769f960618e53ce10ab3f1c016dc9f489b237e3/tests/README.md). Public types own application contracts;
 generated wire schemas remain internal. Existing M9 low-level usage retains its
 original package and semantics.
 
@@ -72,7 +72,7 @@ reads, resumable creation and saved mutation intents within native turns.
 
 Handler query failures use a typed callback with the authenticated origin,
 correlation, result identity and reason. See
-[negative query outcomes](../../../docs/handbook/reference/sdks.md#handler-query-failures)
+[negative query outcomes](https://github.com/spoke-sh/transit/blob/f769f960618e53ce10ab3f1c016dc9f489b237e3/docs/handbook/reference/sdks.md#handler-query-failures)
 for callback names, write budgets and recovery behavior.
 
 Node package builds compile the canonical schemas into standalone validators

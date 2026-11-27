@@ -36,15 +36,15 @@ wrong-thread/fiber calls and cross-realm identities.
 `just bindings::ruby-sdk-test` includes the installed RPC caller proof: interrupted
 upload recovery, binary/Unicode/full-width messages, duplicate metadata, revoked
 prefixes, replay without secrets, joined interruption, retry refusal and disposal
-before/after cleanup. The [shared contract](../../../../contracts/STATION_GRPC_V1.md)
-and [proof guide](../../../../tests/README.md) separate native, transport and deployment evidence.
+before/after cleanup. The [shared contract](https://github.com/spoke-sh/transit/blob/f769f960618e53ce10ab3f1c016dc9f489b237e3/contracts/STATION_GRPC_V1.md)
+and [proof guide](https://github.com/spoke-sh/transit/blob/f769f960618e53ce10ab3f1c016dc9f489b237e3/tests/README.md) separate native, transport and deployment evidence.
 
 Outcome and rejection values own `diagnostic` after the codec/native buffer is
 released. It retains the exact protocol status, exchange identity and inspection
 guidance. A completed response does not establish business success or permit a
 retry; rejected input does not settle earlier work. Original details absent from
 the reply are explicitly unrecorded. See the
-[shared SDK diagnostic contract](../../../../docs/handbook/reference/sdks.md#structured-failure-details).
+[shared SDK diagnostic contract](https://github.com/spoke-sh/transit/blob/f769f960618e53ce10ab3f1c016dc9f489b237e3/docs/handbook/reference/sdks.md#structured-failure-details).
 
 ## Original diagnostic evidence
 
@@ -57,4 +57,4 @@ They require current capture-resource access; native effect reads additionally
 require inspection of the connector PID. Permission, stale-cut and integrity
 failures remain read errors. These operations do not open a replay cursor,
 resolve credentials, dispatch, resume or retry an effect. See the
-[shared diagnostic semantics](../../../../docs/handbook/reference/sdks.md#structured-failure-details).
+[shared diagnostic semantics](https://github.com/spoke-sh/transit/blob/f769f960618e53ce10ab3f1c016dc9f489b237e3/docs/handbook/reference/sdks.md#structured-failure-details).

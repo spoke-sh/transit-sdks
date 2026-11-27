@@ -75,7 +75,7 @@ jobs:
             zig-v2-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('flake.lock') }}-
             zig-v1-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('flake.lock') }}-
       - name: Build bundled dependency notices
-        run: nix build ./upstream#transit-release.notices --out-link .cache/release-notices -L
+        run: nix build "github:spoke-sh/transit/$SDK_TRANSIT_REVISION#transit-release.notices" --out-link .cache/release-notices -L
       - name: Install locked language dependencies
         run: nix develop .#bindings --command vp install --frozen-lockfile
       - name: Build portable SDK packages

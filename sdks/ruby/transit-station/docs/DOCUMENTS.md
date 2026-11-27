@@ -32,7 +32,7 @@ maintenance and explicit lifecycle policy. Default retention is unlimited; finit
 floors advance only on checkpoint publication. Retirement is permanent, separate
 from physical collection. These APIs do not implicitly route a large change body
 through a mailbox frame; authenticate application routing before writer actions.
-The [shared contract](../../../../contracts/STATION_DOCUMENT_V1.md) owns merge,
+The [shared contract](https://github.com/spoke-sh/transit/blob/f769f960618e53ce10ab3f1c016dc9f489b237e3/contracts/STATION_DOCUMENT_V1.md) owns merge,
 causal identity, conflict and storage rules.
 
 `runner.documents` exposes current-policy reads without execution ownership.

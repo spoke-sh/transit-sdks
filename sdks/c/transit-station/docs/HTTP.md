@@ -5,7 +5,7 @@ publication, call framing and replay validation to the shared Zig implementation
 It requires native capabilities `http_requests` and `http_replay`. The initial
 worker accepts one root call per provisioned connector PID; deployment, exact
 endpoint scope and credential binding belong to the
-[worker](../../../../apps/transit-station-http-worker/README.md).
+[worker](https://github.com/spoke-sh/transit/blob/f769f960618e53ce10ab3f1c016dc9f489b237e3/apps/transit-station-http-worker/README.md).
 
 `transit_station_http_prepare` accepts a method, ordered target pieces, ordered
 headers, binary body and explicit resource/namespace/revision/deadline/attempt
@@ -102,7 +102,7 @@ destruction. Callback contexts and codecs must remain alive until runner close.
 `just bindings::c-sdk-test` compiles the installed HTTP callback fixture as C11
 and drives the direct C APIs through the shared TLS/recovery/replay schedule.
 It also runs the C++ wrapper and existing client/Station regressions. See the
-[proof guide](../../../../docs/history/qualification/runtime.md#m15-connector-work-in-progress) for
+[proof guide](https://github.com/spoke-sh/transit/blob/f769f960618e53ce10ab3f1c016dc9f489b237e3/docs/history/qualification/runtime.md#m15-connector-work-in-progress) for
 executed evidence and remaining M15 limits.
 
 Outcome and rejection values own `diagnostic.json` and `diagnostic.size` after the codec/native buffer is
@@ -110,7 +110,7 @@ released. It retains the exact protocol status, exchange identity and inspection
 guidance. A completed response does not establish business success or permit a
 retry; rejected input does not settle earlier work. Original details absent from
 the reply are explicitly unrecorded. See the
-[shared SDK diagnostic contract](../../../../docs/handbook/reference/sdks.md#structured-failure-details).
+[shared SDK diagnostic contract](https://github.com/spoke-sh/transit/blob/f769f960618e53ce10ab3f1c016dc9f489b237e3/docs/handbook/reference/sdks.md#structured-failure-details).
 
 ## Original diagnostic evidence
 
@@ -123,4 +123,4 @@ They require current capture-resource access; native effect reads additionally
 require inspection of the connector PID. Permission, stale-cut and integrity
 failures remain read errors. These operations do not open a replay cursor,
 resolve credentials, dispatch, resume or retry an effect. See the
-[shared diagnostic semantics](../../../../docs/handbook/reference/sdks.md#structured-failure-details).
+[shared diagnostic semantics](https://github.com/spoke-sh/transit/blob/f769f960618e53ce10ab3f1c016dc9f489b237e3/docs/handbook/reference/sdks.md#structured-failure-details).

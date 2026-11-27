@@ -47,8 +47,8 @@ concurrent assignments to their own C++ wrapper objects.
 
 These local models do not authorize I/O or expand Table/operator support.
 Shared Zig owns type/domain validation and execution. See the
-[logical contract](../../../../contracts/FUZE_TYPES_V1.md) and
-[executed proofs](../../../../tests/README.md).
+[logical contract](https://github.com/spoke-sh/transit/blob/f769f960618e53ce10ab3f1c016dc9f489b237e3/contracts/FUZE_TYPES_V1.md) and
+[executed proofs](https://github.com/spoke-sh/transit/blob/f769f960618e53ce10ab3f1c016dc9f489b237e3/tests/README.md).
 
 `Field.max_characters` is an `std::optional<uint32_t>`. A declared limit is a positive
 32-bit integer and requires a UTF-8 field. It counts Unicode scalar values, not

@@ -25,7 +25,7 @@ and `arrow` delegate to Zig. Cast rounding defaults to `reject`; callers may
 select `toward_zero` or `nearest_even`. Unsupported traits and invalid/foreign
 documents raise native errors. Calls after `close` raise `RuntimeError`.
 
-The [logical JSON contract](../../../../contracts/FUZE_TYPES_V1.md#neutral-logical-json)
+The [logical JSON contract](https://github.com/spoke-sh/transit/blob/f769f960618e53ce10ab3f1c016dc9f489b237e3/contracts/FUZE_TYPES_V1.md#neutral-logical-json)
 represents exact integers and decimal coefficients as strings and floats as bits,
 including inside recursive cells and conflict alternatives. These document APIs
 do not automatically map arbitrary Python objects to logical values. Requests

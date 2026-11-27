@@ -51,7 +51,7 @@ text substitution occur. Compilation checks current source access and budgets
 before and after binding and returns no bundle on failure. It takes no snapshot
 and submits no query. Use the existing upload workflow for the returned bundle;
 recover uncertain work from its original saved bundle and command rather than
-rebinding. See the [parameter contract](../../../../contracts/SQL_PARAMETERS_V1.md).
+rebinding. See the [parameter contract](https://github.com/spoke-sh/transit/blob/f769f960618e53ce10ab3f1c016dc9f489b237e3/contracts/SQL_PARAMETERS_V1.md).
 
 `inspect_sql(&source, name, sql, budgets)` executes scoped `DESCRIBE name`,
 `SHOW TABLES` or `EXPLAIN SELECT ...` through the shared Zig inspection owner.
@@ -97,7 +97,7 @@ foreign representation. Native response conversion rejects unsupported shapes.
 
 `nix develop .#bindings --command just bindings::unified-rust table` builds fresh
 source crates and runs the installed codec/recovery schedule. `kv` and `document`
-select the other sources. [Evidence](../../../../tests/README.md) distinguishes
+select the other sources. [Evidence](https://github.com/spoke-sh/transit/blob/f769f960618e53ce10ab3f1c016dc9f489b237e3/tests/README.md) distinguishes
 completed runs from planned matrix coverage.
 
 Connections accept an optional selected native role; omission uses the login role.

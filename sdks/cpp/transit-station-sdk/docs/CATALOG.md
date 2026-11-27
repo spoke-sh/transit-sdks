@@ -72,6 +72,6 @@ C interoperation. Overlap returns `BUSY`; close and destruction join active call
 Deferred POSIX cancellation waits through receipt publication. Join caller threads
 before destroying their borrowed handles.
 
-The [direct catalog contract](../../../../contracts/DIRECT_TABLE_V1.md) owns
-native semantics. The [proof ledger](../../../../docs/history/qualification/README.md) records installed
+The [direct catalog contract](https://github.com/spoke-sh/transit/blob/f769f960618e53ce10ab3f1c016dc9f489b237e3/contracts/DIRECT_TABLE_V1.md) owns
+native semantics. The [proof ledger](https://github.com/spoke-sh/transit/blob/f769f960618e53ce10ab3f1c016dc9f489b237e3/docs/history/qualification/README.md) records installed
 recovery and boundary evidence.

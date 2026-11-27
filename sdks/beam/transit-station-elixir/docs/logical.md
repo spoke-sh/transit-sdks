@@ -35,7 +35,7 @@ budgets. Host-struct conversion also has a finite 96-level, one-million-term
 budget before codec validation. Values are immutable; codec outputs copy bounded
 binary slices instead of retaining unrelated caller storage. External text never
 becomes a BEAM atom. Type storage and query/operator support remain separate
-capabilities; see the shared guide and [proof ledger](../../../../docs/history/qualification/README.md).
+capabilities; see the shared guide and [proof ledger](https://github.com/spoke-sh/transit/blob/f769f960618e53ce10ab3f1c016dc9f489b237e3/docs/history/qualification/README.md).
 
 `Field.max_characters` is an integer or `nil`. A declared limit is a positive
 32-bit integer and requires a UTF-8 field. It counts Unicode scalar values, not

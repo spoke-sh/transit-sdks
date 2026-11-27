@@ -80,8 +80,8 @@ with 96 physical JSON levels, 1,048,576 nodes and 256 fields per object. These
 codec bounds do not enlarge raw-client frames or native storage values.
 
 Storage, primary keys, predicates, aggregation and transport admission have
-separate capability axes. See [logical types](../../../../contracts/FUZE_TYPES_V1.md)
-and the [proof ledger](../../../../docs/history/qualification/README.md).
+separate capability axes. See [logical types](https://github.com/spoke-sh/transit/blob/f769f960618e53ce10ab3f1c016dc9f489b237e3/contracts/FUZE_TYPES_V1.md)
+and the [proof ledger](https://github.com/spoke-sh/transit/blob/f769f960618e53ce10ab3f1c016dc9f489b237e3/docs/history/qualification/README.md).
 
 `transit_logical_field.max_characters` is a `uint32_t`, with zero meaning unbounded. A declared limit is a positive
 32-bit integer and requires a UTF-8 field. It counts Unicode scalar values, not
