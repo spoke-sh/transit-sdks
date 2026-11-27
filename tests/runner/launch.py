@@ -15,4 +15,12 @@ if __name__ == "__main__":
         raise SystemExit("Run just prepare to obtain the pinned Transit fixtures")
     sys.path[:1] = [str(SDK_TESTS), str(TRANSIT_TESTS), str(ROOT)]
     sys.argv = [str(target), *sys.argv[2:]]
+    if target.is_relative_to(TRANSIT_TESTS):
+        # Extracted Transit schedules take the installed peer explicitly. The
+        # original pinned schedules enter through their standalone CLI.
+        entry = runpy.run_path(str(target)).get("main_with_callers")
+        if entry is not None:
+            from sdk import domain_callers
+            entry(domain_callers)
+            raise SystemExit(0)
     runpy.run_path(str(target), run_name="__main__")
