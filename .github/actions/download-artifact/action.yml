@@ -4,6 +4,10 @@ inputs:
   name:
     description: Exact artifact name from this workflow run.
     required: true
+  runtime-run:
+    description: Optional originating Transit run for previously qualified runtime artifacts.
+    required: false
+    default: ''
   path:
     description: Destination directory.
     required: true
@@ -17,6 +21,9 @@ runs:
       continue-on-error: true
       uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
       with:
+        github-token: ${{ inputs.runtime-run && github.token || '' }}
+        repository: spoke-sh/transit
+        run-id: ${{ inputs.runtime-run || github.run_id }}
         name: ${{ inputs.name }}
         path: ${{ inputs.path }}
     - name: Wait before attempt 2
@@ -29,6 +36,9 @@ runs:
       continue-on-error: true
       uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
       with:
+        github-token: ${{ inputs.runtime-run && github.token || '' }}
+        repository: spoke-sh/transit
+        run-id: ${{ inputs.runtime-run || github.run_id }}
         name: ${{ inputs.name }}
         path: ${{ inputs.path }}
     - name: Wait before attempt 3
@@ -41,5 +51,8 @@ runs:
       if: steps.second.outcome == 'failure'
       uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
       with:
+        github-token: ${{ inputs.runtime-run && github.token || '' }}
+        repository: spoke-sh/transit
+        run-id: ${{ inputs.runtime-run || github.run_id }}
         name: ${{ inputs.name }}
         path: ${{ inputs.path }}

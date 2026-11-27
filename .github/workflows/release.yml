@@ -2,6 +2,10 @@ name: SDK release qualification
 on:
   workflow_call:
     inputs:
+      runtime_run:
+        description: Successful Transit release run supplying the rehearsal inputs
+        type: string
+        required: false
       sdk_revision:
         required: true
         type: string
@@ -12,6 +16,7 @@ on:
         required: true
         type: string
 permissions:
+  actions: read
   contents: read
 env:
   SDK_RELEASE_REVISION: ${{ inputs.sdk_revision }}
@@ -48,6 +53,7 @@ jobs:
       - name: Restore the source-bound release identity
         uses: ./.github/actions/download-artifact
         with:
+          runtime-run: ${{ inputs.runtime_run }}
           name: release-identity
           path: .cache
       - name: Reclaim unused hosted SDKs
@@ -126,6 +132,7 @@ jobs:
       - name: Restore the source-bound release identity
         uses: ./.github/actions/download-artifact
         with:
+          runtime-run: ${{ inputs.runtime_run }}
           name: release-identity
           path: .cache
       - uses: ./.github/actions/download-artifact
@@ -163,6 +170,7 @@ jobs:
       - name: Restore the source-bound release identity
         uses: ./.github/actions/download-artifact
         with:
+          runtime-run: ${{ inputs.runtime_run }}
           name: release-identity
           path: .cache
       - name: Reclaim unused hosted SDKs
@@ -182,6 +190,7 @@ jobs:
             nix-v1-${{ runner.os }}-${{ runner.arch }}-
       - uses: ./.github/actions/download-artifact
         with:
+          runtime-run: ${{ inputs.runtime_run }}
           name: runtime-${{ matrix.artifact }}
           path: dist/release
       - uses: ./.github/actions/download-artifact
@@ -235,6 +244,7 @@ jobs:
       - name: Restore the source-bound release identity
         uses: ./.github/actions/download-artifact
         with:
+          runtime-run: ${{ inputs.runtime_run }}
           name: release-identity
           path: .cache
       - name: Reclaim unused hosted SDKs
@@ -266,6 +276,7 @@ jobs:
             zig-v1-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('flake.lock') }}-
       - uses: ./.github/actions/download-artifact
         with:
+          runtime-run: ${{ inputs.runtime_run }}
           name: runtime-${{ matrix.artifact }}
           path: dist/release
       - uses: ./.github/actions/download-artifact
@@ -275,6 +286,7 @@ jobs:
       - name: Restore the matching private operation fixture
         uses: ./.github/actions/download-artifact
         with:
+          runtime-run: ${{ inputs.runtime_run }}
           name: operation-fixture-${{ matrix.artifact }}
           path: .cache/operation-fixture
       - name: Restore the fixture executable mode
