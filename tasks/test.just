@@ -10,3 +10,11 @@ sdk-performance *args:
 [positional-arguments]
 sdk-import-cost packages *args:
     python3 -B tests/runner/launch.py tests/performance/sdk/imports.py --node-packages "$1" "${@:2}"
+
+# Measure independent Rust SDK and native implementation edits in a scratch clone.
+build-feedback:
+    python3 -B tests/runner/launch.py tests/runner/build_feedback.py
+
+# Run the installed Python and Node external fault profile and retain its receipts.
+fault-profile:
+    python3 -B tests/runner/launch.py tests/sdk/fault_profile.py

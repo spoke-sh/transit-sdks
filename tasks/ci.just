@@ -2,6 +2,7 @@ set working-directory := ".."
 set shell := ["bash", "-euo", "pipefail", "-c"]
 
 checks:
+    python3 -B tests/runner/launch.py tests/sdk/catalog_check.py
     just versions bindings::check bindings::node-check
     python3 -B tests/runner/launch.py tests/sdk/test_feedback.py
     python3 -B tests/runner/launch.py tests/sdk/binding_schema_types.py
