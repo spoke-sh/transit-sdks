@@ -1,5 +1,5 @@
 """Shared installed Document SDK schedule; Zig owns all merge/publication work."""
-from runner.paths import ROOT
+from sdk.paths import ROOT
 import argparse
 from sdk.consumer_registry import RUNNERS
 import json
@@ -23,7 +23,7 @@ def run(node, cli, library, install, label):
         target = Path(temporary)
         consumer = install(target)
         fixtures = target / 'document-fixtures.json'
-        shutil.copyfile(ROOT / 'packages/zig/transit-station-document/src/fixtures/changes.json', fixtures)
+        shutil.copyfile(ROOT / 'upstream/packages/zig/transit-station-document/src/fixtures/changes.json', fixtures)
         native = Native(library)
         admin = native.client(system.url, timeout_ms=15000)
         private = bytes.fromhex(system.seed.read_text().strip())

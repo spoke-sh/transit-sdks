@@ -39,7 +39,7 @@ pub fn build(b: *std.Build) void {
         .runtime_library_path = runtime_library_path,
         .artifacts = names.items,
     }, .{ .whitespace = .indent_2 }) catch @panic("OOM"));
-    const inspect = b.addSystemCommand(&.{ "python3", "-B", "../tests/runner/launch.py", "tests/harness/native_artifacts.py", "inspect" });
+    const inspect = b.addSystemCommand(&.{ "python3", "-B", "../upstream/tests/runner/launch.py", "tests/harness/native_artifacts.py", "inspect" });
     inspect.addDirectoryArg(files.getDirectory());
     inspect.has_side_effects = true;
     inspect.stdio = .inherit;

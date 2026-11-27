@@ -1,5 +1,5 @@
 """Install wheels/tarballs outside the checkout and exercise only public APIs."""
-from runner.paths import ROOT
+from sdk.paths import ROOT
 import json
 import os
 from pathlib import Path

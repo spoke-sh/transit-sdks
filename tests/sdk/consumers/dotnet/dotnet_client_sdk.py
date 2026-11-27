@@ -1,7 +1,7 @@
 """Restore public raw NuGet artifacts outside the checkout and run shared authority proofs."""
 
 from sdk.artifact_versions import package_text
-from runner.paths import ROOT
+from sdk.paths import ROOT
 import json
 import os
 from pathlib import Path
@@ -45,7 +45,7 @@ def run(node, cli, library, artifacts):
         shutil.copy2(library, override / 'libtransit_client.so')
         bad = target / 'bad-native'
         bad.mkdir()
-        contract = json.loads((root / 'packages/zig/transit-client/abi-v1.json').read_text())
+        contract = json.loads((root / 'upstream/packages/zig/transit-client/abi-v1.json').read_text())
         fixture = bad / 'version.c'
         fixture.write_text('#include <stdint.h>\n' + '\n'.join(
             f'uint32_t {function["name"]}(void) {{ return {99 if function["name"] == "transit_client_abi_version" else 0}; }}'

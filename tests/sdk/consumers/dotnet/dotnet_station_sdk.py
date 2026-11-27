@@ -1,7 +1,7 @@
 """Restore public Station NuGet packages and run the shared authority schedule."""
 
 from sdk.artifact_versions import package_text
-from runner.paths import ROOT
+from sdk.paths import ROOT
 import json
 import os
 from pathlib import Path
@@ -54,7 +54,7 @@ def run(node, cli, library, artifacts, http_worker=None, *, execute=None):
         shutil.rmtree(target / 'packages')
         bad = target / 'bad-station-version'
         bad.mkdir()
-        contract = json.loads((root / 'packages/zig/transit-station-bindings/abi-v1.json').read_text())
+        contract = json.loads((root / 'upstream/packages/zig/transit-station-bindings/abi-v1.json').read_text())
         fixture = bad / 'version.c'
         fixture.write_text('#include <stdint.h>\n' + '\n'.join(
             f'uint32_t {function["name"]}(void) {{ return {99 if function["name"] == "station_abi_version" else 0}; }}'
@@ -62,7 +62,7 @@ def run(node, cli, library, artifacts, http_worker=None, *, execute=None):
         subprocess.run(['zig', 'cc', '-shared', '-fPIC', '-o', str(bad / 'libtransit_station.so'), str(fixture)], env=environment, cwd=target, check=True)
         fixture.unlink()
         grpc_fixtures = target / 'grpc-fixtures.json'
-        shutil.copy2(root / 'packages/zig/transit-station-grpc/src/fixtures/service.json', grpc_fixtures)
+        shutil.copy2(root / 'upstream/packages/zig/transit-station-grpc/src/fixtures/service.json', grpc_fixtures)
         golden = target / 'grpc-golden.json'
         golden.write_text(json.dumps({'profile': 'native_v1', 'grpc_fixtures': str(grpc_fixtures)}))
         subprocess.run(['dotnet', str(output / 'Consumer.dll'), 'grpc-golden', str(golden)], env=environment, cwd=target, check=True, timeout=30)

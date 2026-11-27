@@ -1,5 +1,5 @@
 """Growing foreign turns: explicit dispatch, scoped pages and exact recovery."""
-from runner.paths import ROOT
+from sdk.paths import ROOT
 import ctypes as c
 from http.client import HTTPConnection
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -450,7 +450,7 @@ def _run(node, cli, library, raw_library, host, cold):
             position = root_client.call(root_client.prepare(7, system.seed, {
                 'version': 1, 'realm': 72, 'principal': 0, 'kind': {'capabilities': {}}}))['position']
             disposal = next(item for item in query({'outputs': {'after': outgoing['id'], 'position': position}})['outputs']['entries'] if item and item['source'] == caller)
-            release_fixture = json.loads((ROOT / 'packages/zig/transit-station-http/src/release-fixtures.json').read_text())
+            release_fixture = json.loads((ROOT / 'upstream/packages/zig/transit-station-http/src/release-fixtures.json').read_text())
             assert disposal['destination'] == destination
             assert bytes.fromhex(disposal['value'])[13:] == bytes.fromhex(release_fixture['request'])
             command({'send': {'pid': caller, 'value': frame(b'http-followup')}})

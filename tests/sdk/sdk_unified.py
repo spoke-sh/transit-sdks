@@ -1,5 +1,5 @@
 """Installed consumers for the shared signed source/recovery schedule."""
-from runner.paths import ROOT
+from sdk.paths import ROOT
 import base64
 import copy
 import json
@@ -81,13 +81,13 @@ class Consumer:
 def install(root, languages):
     root.mkdir()
     # The independent PyArrow fixture retains the production canonical schema.
-    subprocess.run(['zig', 'build', 'logical-arrow-proof', '-Doptimize=ReleaseSafe', '--prefix', str(root/'producer')], cwd=ROOT, check=True)
+    subprocess.run(['zig', 'build', 'logical-arrow-proof', '-Doptimize=ReleaseSafe', '--prefix', str(root/'producer')], cwd=ROOT / 'upstream', check=True)
     _, rows, _, ipc = arrow_fixture(str(root/'producer/bin/transit-logical-arrow-proof'))
     (root/'arrow.ipc').write_bytes(bytes.fromhex(ipc(rows)))
     (root/'empty.ipc').write_bytes(bytes.fromhex(ipc([])))
     bad = copy.deepcopy(rows); bad[0]['int64']['value'] = 1
     (root/'malformed.ipc').write_bytes(bytes.fromhex(ipc(bad)))
-    shutil.copyfile(ROOT/'packages/zig/transit-query/src/fixtures/bundles.json', root/'bundles.json')
+    shutil.copyfile(ROOT/'upstream/packages/zig/transit-query/src/fixtures/bundles.json', root/'bundles.json')
     fixtures = dict(bundles=str(root/'bundles.json'), arrow=str(root/'arrow.ipc'), empty=str(root/'empty.ipc'), malformed=str(root/'malformed.ipc'))
     (root/'boolean.json').write_text(json.dumps(boolean_bundle_fixtures()))
     fixtures['boolean'] = str(root/'boolean.json')
@@ -361,7 +361,7 @@ def install_dotnet(root, fixtures, packages=ROOT/'.cache/bindings/ReleaseSafe/do
     for package in ('Transit.Client', 'Transit.Native.Client', 'Transit.Station.Sdk', 'Transit.Native.Station'):
         name = f'{package}.0.0.1.nupkg'; shutil.copy2(packages/name, feed/name)
     env = {k: v for k, v in os.environ.items() if k not in ('TRANSIT_LIBRARY_DIR', 'LD_LIBRARY_PATH', 'LIBRARY_PATH')}
-    env.update(NUGET_PACKAGES=str(root/'packages'), DOTNET_CLI_TELEMETRY_OPTOUT='1', DOTNET_NOLOGO='1')
+    env.update(NUGET_PACKAGES=str(root/'upstream/packages'), DOTNET_CLI_TELEMETRY_OPTOUT='1', DOTNET_NOLOGO='1')
     project = source/'Consumer.csproj'
     project.write_text('''<Project Sdk="Microsoft.NET.Sdk">
 <PropertyGroup><TargetFramework>net8.0</TargetFramework><OutputType>Exe</OutputType><ImplicitUsings>enable</ImplicitUsings><Nullable>enable</Nullable><TreatWarningsAsErrors>true</TreatWarningsAsErrors></PropertyGroup>
@@ -373,7 +373,7 @@ def install_dotnet(root, fixtures, packages=ROOT/'.cache/bindings/ReleaseSafe/do
     subprocess.run(['dotnet', 'restore', project.name, '--configfile', 'NuGet.Config'], cwd=source, env=env, check=True)
     app = root/'app'
     subprocess.run(['dotnet', 'build', project.name, '--no-restore', '-c', 'Release', '-o', app], cwd=source, env=env, check=True)
-    shutil.rmtree(source); shutil.rmtree(root/'packages')
+    shutil.rmtree(source); shutil.rmtree(root/'upstream/packages')
     command = ['dotnet', str(app/'Consumer.dll')]
     if direct:
         return lambda endpoint, profile, phase: subprocess.run([*command, endpoint, str(profile), phase], cwd=root, env=env, check=True, timeout=120)

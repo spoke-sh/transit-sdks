@@ -1,5 +1,5 @@
 """Exercise the shared C boundary against real authority and disk storage."""
-from runner.paths import ROOT
+from sdk.paths import ROOT
 import ctypes as c
 from concurrent.futures import ThreadPoolExecutor
 from http.client import HTTPConnection
@@ -16,7 +16,7 @@ from interfaces.inspection.inspection import System
 class Native:
     def __init__(self, library):
         self.lib = c.CDLL(library)
-        contract = json.loads((ROOT / "packages/zig/transit-client/abi-v1.json").read_text())
+        contract = json.loads((ROOT / "upstream/packages/zig/transit-client/abi-v1.json").read_text())
         def ctype(name):
             if name == "void":
                 return None

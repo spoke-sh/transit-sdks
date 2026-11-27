@@ -3,7 +3,7 @@
 The forwarding library injects replies, not durable authority. Installed
 direct service recovery is separately qualified by direct_table_service.py.
 """
-from runner.paths import ROOT
+from sdk.paths import ROOT
 import copy
 import json
 import jsonschema
@@ -20,7 +20,7 @@ def run(target, prefix, flags, environment):
     native = target / 'native'
     native.mkdir()
     shutil.copy2(prefix / 'lib/libtransit_client.so', native / 'libtransit_client.so')
-    contract = json.loads((ROOT / 'packages/zig/transit-station-bindings/abi-v1.json').read_bytes())
+    contract = json.loads((ROOT / 'upstream/packages/zig/transit-station-bindings/abi-v1.json').read_bytes())
     definition = contract['definition']
     # Forward handshake, diagnostic validation and open/close to the installed
     # native library. Only catalog replies and their buffers are substituted.

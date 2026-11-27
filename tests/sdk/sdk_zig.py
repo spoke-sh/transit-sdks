@@ -1,5 +1,5 @@
 """Build a real application outside the checkout through the public Zig SDK."""
-from runner.paths import ROOT
+from sdk.paths import ROOT
 from pathlib import Path
 import json
 import shutil

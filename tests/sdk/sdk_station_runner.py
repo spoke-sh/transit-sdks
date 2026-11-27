@@ -1,5 +1,5 @@
 """Shared real-authority schedule for installed public Station runners."""
-from runner.paths import ROOT
+from sdk.paths import ROOT
 from dataclasses import dataclass
 from http.client import HTTPConnection
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -56,9 +56,9 @@ def _run(node, cli, raw_library, install, label, cold, *, decode_block_repetitio
         table_fixture = target / 'table-codecs.json'
         shutil.copyfile(root / 'tests/sdk/sdk-table-work-v1.json', table_fixture)
         http_fixture = target / 'http-codecs.json'
-        shutil.copyfile(root / 'packages/zig/transit-station-http/src/admission-fixtures.json', http_fixture)
+        shutil.copyfile(root / 'upstream/packages/zig/transit-station-http/src/admission-fixtures.json', http_fixture)
         http_release_fixture = target / 'http-release-codecs.json'
-        shutil.copyfile(root / 'packages/zig/transit-station-http/src/release-fixtures.json', http_release_fixture)
+        shutil.copyfile(root / 'upstream/packages/zig/transit-station-http/src/release-fixtures.json', http_release_fixture)
         native = Native(raw_library)
         admin = native.client(system.url)
         private = bytes.fromhex(system.seed.read_text().strip())

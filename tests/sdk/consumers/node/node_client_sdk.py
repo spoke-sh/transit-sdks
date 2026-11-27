@@ -1,7 +1,7 @@
 """Install built Node raw artifacts outside the checkout, with no Station package."""
 
 from sdk.artifact_versions import package_text
-from runner.paths import ROOT
+from sdk.paths import ROOT
 import json
 import os
 from pathlib import Path

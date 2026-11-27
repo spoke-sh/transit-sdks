@@ -1,7 +1,7 @@
 """Run installed Ruby client gems against the shared raw authority schedule."""
 
 from sdk.artifact_versions import package_text
-from runner.paths import ROOT
+from sdk.paths import ROOT
 import os
 from pathlib import Path
 import shutil

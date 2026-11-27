@@ -16,7 +16,7 @@ from harness.native_artifacts import describe
 from interfaces.installation.server import Fixture
 from performance.console import resources
 from runner.capture import provenance, directory as evidence_directory
-from runner.paths import ROOT
+from sdk.paths import ROOT
 from sdk.consumer_registry import PERFORMANCE_CONSUMERS
 from sdk.sdk_unified import Consumer
 

@@ -13,7 +13,7 @@ import time
 
 from performance.sdk.report import distribution
 from runner.capture import directory, provenance
-from runner.paths import ROOT
+from sdk.paths import ROOT
 from sdk.consumer_registry import PERFORMANCE_CONSUMERS
 
 PROGRAM = '''import assert from 'node:assert/strict';

@@ -3,7 +3,7 @@
 This does not emulate Table storage or prove native authority. Domain steps are
 scripted to use all four writes, exposing queue/continuation/restart mistakes.
 """
-from runner.paths import ROOT
+from sdk.paths import ROOT
 import copy
 from dataclasses import asdict
 import json

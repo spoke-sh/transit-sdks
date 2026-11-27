@@ -1,7 +1,7 @@
 """Compile and run public Rust client artifacts from a clean external consumer."""
 
 from sdk.artifact_versions import package_text
-from runner.paths import ROOT
+from sdk.paths import ROOT
 import os
 from pathlib import Path
 import shutil

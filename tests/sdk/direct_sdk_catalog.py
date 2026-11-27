@@ -1,5 +1,5 @@
 """Installed direct catalog consumers against the shared fault/restart service."""
-from runner.paths import ROOT
+from sdk.paths import ROOT
 import hashlib
 import json
 import os
@@ -48,10 +48,10 @@ def exercise(wheels, root, authority, service, profile, restart, policy):
     script = target / 'consumer.py'
     shutil.copy2(ROOT / 'tests/sdk/consumers/python/python_catalog_sdk.py', script)
     history_fixture = target / 'history-fixture.json'
-    shutil.copy2(ROOT / 'packages/zig/transit-catalog/src/fixtures/direct-history-host-v1.json', history_fixture)
-    shutil.copy2(ROOT / 'packages/zig/transit-catalog/src/fixtures/direct-history-metadata-v1.json', target / 'direct-history-metadata-v1.json')
+    shutil.copy2(ROOT / 'upstream/packages/zig/transit-catalog/src/fixtures/direct-history-host-v1.json', history_fixture)
+    shutil.copy2(ROOT / 'upstream/packages/zig/transit-catalog/src/fixtures/direct-history-metadata-v1.json', target / 'direct-history-metadata-v1.json')
     companion_fixture = target / 'companion-values.json'
-    shutil.copy2(ROOT / 'packages/zig/transit-fuze/src/fixtures/companion-values.json', companion_fixture)
+    shutil.copy2(ROOT / 'upstream/packages/zig/transit-fuze/src/fixtures/companion-values.json', companion_fixture)
     for test in ('python_catalog_values.py', 'python_relational_values.py'):
         shutil.copy2(ROOT / 'tests/sdk/consumers/python' / test, target / test)
         subprocess.run([python, '-B', str(target / test), str(history_fixture if test == 'python_catalog_values.py' else companion_fixture)], cwd=target, env=env, check=True)
@@ -218,7 +218,7 @@ def exercise_java(packages, root, authority, service, profile, restart, policy):
     with zipfile.ZipFile(library / 'transit-native-station-0.0.1.jar') as archive:
         (faults / 'native-host').write_bytes(archive.read('io/transit/nativestation/transit-station-host'))
     (faults / 'native-host').chmod(0o700)
-    shutil.copy2(ROOT / 'tests/catalog/tables/direct_catalog_port_host.py', faults / 'host')
+    shutil.copy2(ROOT / 'upstream/tests/catalog/tables/direct_catalog_port_host.py', faults / 'host')
     (faults / 'host').chmod(0o700)
     subprocess.run(['java', f'-Djava.io.tmpdir={target}', '-cp', classpath, 'io.transit.sdk.station.JavaCatalogValues', str(faults)], cwd=target, env=env, check=True, timeout=90)
     seed = target / 'caller.seed'
@@ -360,7 +360,7 @@ def exercise_beam(packages, root, authority, service, profile, restart, policy):
     faults = target / 'faults'
     faults.mkdir()
     shutil.copy2(library / 'transit_native_station-0.0.1/priv/transit-station-host',faults / 'native-host')
-    shutil.copy2(ROOT / 'tests/catalog/tables/direct_catalog_port_host.py',faults / 'host'); (faults / 'host').chmod(0o700)
+    shutil.copy2(ROOT / 'upstream/tests/catalog/tables/direct_catalog_port_host.py',faults / 'host'); (faults / 'host').chmod(0o700)
     for mode in ('erlang','elixir'):
         subprocess.run([*command(mode,'beam_catalog_values'),str(faults)],cwd=target,env=env,check=True,timeout=150)
     shutil.rmtree(faults)

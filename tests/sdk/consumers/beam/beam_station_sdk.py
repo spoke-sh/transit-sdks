@@ -1,7 +1,7 @@
 """Compile clean OTP consumers and run both public Station authority schedules."""
 
 from sdk.artifact_versions import package_text
-from runner.paths import ROOT
+from sdk.paths import ROOT
 import json
 import os
 from pathlib import Path
@@ -51,11 +51,11 @@ def run(node, cli, library, artifacts, http_worker=None, *, execute=None, langua
                     subprocess.run(['elixirc', '--warnings-as-errors', '-pa', str(classes), '-o', str(classes), str(source)], env=env, cwd=target, check=True)
                     source.unlink()
             fixtures = target / 'http-fixtures.json'
-            http_data = json.loads((root / 'packages/zig/transit-station-http/src/admission-fixtures.json').read_bytes())
-            http_data['released'] = json.loads((root / 'packages/zig/transit-station-http/src/release-fixtures.json').read_bytes())['reply']
+            http_data = json.loads((root / 'upstream/packages/zig/transit-station-http/src/admission-fixtures.json').read_bytes())
+            http_data['released'] = json.loads((root / 'upstream/packages/zig/transit-station-http/src/release-fixtures.json').read_bytes())['reply']
             fixtures.write_text(json.dumps(http_data))
             grpc_fixtures = target / 'grpc-fixtures.json'
-            shutil.copy2(root / 'packages/zig/transit-station-grpc/src/fixtures/service.json', grpc_fixtures)
+            shutil.copy2(root / 'upstream/packages/zig/transit-station-grpc/src/fixtures/service.json', grpc_fixtures)
             fake = target / 'bad-station-version'
             fake.write_text(f'#!{sys.executable}\nimport sys\nsys.stdin.readline()\nprint(\'{{"status":0,"value":{{"host_version":1,"station_version":99,"transit_version":1}}}}\')\n')
             fake.chmod(0o700)

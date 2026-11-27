@@ -1,5 +1,5 @@
 """Growing ABI query capture, owned IPC and completion after worker/store loss."""
-from runner.paths import ROOT
+from sdk.paths import ROOT
 import hashlib
 from http.client import HTTPConnection
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer

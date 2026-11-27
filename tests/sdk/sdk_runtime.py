@@ -1,5 +1,5 @@
 """Build and exercise the Nix runtime without test or SDK source trees."""
-from runner.paths import ROOT
+from sdk.paths import ROOT
 from pathlib import Path
 import json
 import os

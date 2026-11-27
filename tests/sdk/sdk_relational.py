@@ -1,5 +1,5 @@
 """Installed language-native retained relational callers on the direct owner."""
-from runner.paths import ROOT
+from sdk.paths import ROOT
 import hashlib
 import json
 import os

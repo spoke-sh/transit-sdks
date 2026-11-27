@@ -1,7 +1,7 @@
 """Install independent Java JARs and run the shared public raw-client schedule."""
 
 from sdk.artifact_versions import package_text
-from runner.paths import ROOT
+from sdk.paths import ROOT
 import os
 from pathlib import Path
 import shutil

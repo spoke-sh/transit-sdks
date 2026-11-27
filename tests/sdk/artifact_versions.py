@@ -5,7 +5,7 @@ import platform
 import re
 from pathlib import Path
 
-from runner.paths import ROOT
+from sdk.paths import ROOT
 
 
 def package_text(text, language):

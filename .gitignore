@@ -32,3 +32,5 @@ docs/handbook/.generated/
 
 # SDK validator programs are reproduced from checked canonical schemas/digests.
 /sdks/ts/*/src/validators.js
+
+/upstream/

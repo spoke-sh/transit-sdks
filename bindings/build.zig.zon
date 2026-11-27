@@ -8,8 +8,8 @@
         .station = .{ .path = "../sdks/c/transit-station" },
         .examples_c = .{ .path = "../examples/station-sdk/c" },
         .examples_cpp = .{ .path = "../examples/station-sdk/cpp" },
-        .native_client = .{ .path = "../packages/zig/transit-client" },
-        .native_station = .{ .path = "../packages/zig/transit-station-bindings" },
+        .native_client = .{ .path = "../upstream/packages/zig/transit-client" },
+        .native_station = .{ .path = "../upstream/packages/zig/transit-station-bindings" },
     },
     .paths = .{ "build.zig", "build.zig.zon" },
 }

@@ -1,7 +1,7 @@
 """Qualify recursive models through independent installed OTP artifacts."""
 
 from sdk.artifact_versions import package_text
-from runner.paths import ROOT
+from sdk.paths import ROOT
 import hashlib
 import json
 import os

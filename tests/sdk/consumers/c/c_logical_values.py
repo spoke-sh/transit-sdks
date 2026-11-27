@@ -1,7 +1,7 @@
 """Qualify C11/C++17 logical models from independently installed artifacts."""
 
 from sdk.artifact_versions import package_text
-from runner.paths import ROOT
+from sdk.paths import ROOT
 import hashlib
 import json
 import os

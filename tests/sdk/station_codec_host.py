@@ -1,5 +1,5 @@
 """Pure Station codecs need no authority endpoint, handle or signing credential."""
-from runner.paths import ROOT
+from sdk.paths import ROOT
 import json
 from pathlib import Path
 import subprocess
@@ -148,9 +148,9 @@ def run(host, library=None):
         assert responses[1]['value']['gated_dispatch']
         assert responses[2] == {'status': 0, 'value': (b'STN1\x01' + bytes(8) + b'TSC\x01\x02').hex()}
         assert all(response == {'status': 13, 'value': None} for response in responses[3:])
-        fixture = json.loads((ROOT / 'packages/zig/transit-station-http/src/admission-fixtures.json').read_text())
-        release = json.loads((ROOT / 'packages/zig/transit-station-http/src/release-fixtures.json').read_text())
-        followup = json.loads((ROOT / 'packages/zig/transit-station-http/src/followup-fixtures.json').read_text())
+        fixture = json.loads((ROOT / 'upstream/packages/zig/transit-station-http/src/admission-fixtures.json').read_text())
+        release = json.loads((ROOT / 'upstream/packages/zig/transit-station-http/src/release-fixtures.json').read_text())
+        followup = json.loads((ROOT / 'upstream/packages/zig/transit-station-http/src/followup-fixtures.json').read_text())
         request = {key: value for key, value in fixture['request'].items() if key != 'body_bytes'}
         actions = [
             {'prepare': {'resource': 8, 'namespace': str(2**64-1), 'request': request,
@@ -201,7 +201,7 @@ def run(host, library=None):
                 assert actual == expected, (actual, expected)
         # RPC uses independent binary fixtures through the same public native
         # and isolated port boundary, with no authority endpoint or credential.
-        base = ROOT / 'packages/zig/transit-station-grpc/src/fixtures'
+        base = ROOT / 'upstream/packages/zig/transit-station-grpc/src/fixtures'
         request_fixture = json.loads((base / 'request.json').read_text())
         service = json.loads((base / 'service.json').read_text())
         provenance = json.loads(request_fixture['metadata'])
@@ -265,7 +265,7 @@ def run(host, library=None):
         admission_diagnostics(host, config, native if library else None)
         # Document codecs use canonical shared fixtures and preserve binary/float
         # bits separately from host JSON number representation.
-        fixture = json.loads((ROOT / 'packages/zig/transit-station-document/src/fixtures/changes.json').read_text())
+        fixture = json.loads((ROOT / 'upstream/packages/zig/transit-station-document/src/fixtures/changes.json').read_text())
         actions = [{'prepare': row['change']} for row in fixture['changes']]
         actions += [{'decode': row['wire_hex']} for row in fixture['changes']]
         actions += [{'reference': fixture['reference']}, {'inspect_reference': fixture['reference_hex']}]

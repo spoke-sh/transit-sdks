@@ -1,7 +1,7 @@
 """Install Java SDK/example JARs and run the shared Station authority schedule."""
 
 from sdk.artifact_versions import package_text
-from runner.paths import ROOT
+from sdk.paths import ROOT
 import json
 import os
 from pathlib import Path
@@ -75,7 +75,7 @@ public final class StationArtifactCheck {
         fake.chmod(0o700)
         classpath = os.pathsep.join((str(classes), str(lib / '*')))
         grpc_fixtures = target / 'grpc-fixtures.json'
-        shutil.copy2(root / 'packages/zig/transit-station-grpc/src/fixtures/service.json', grpc_fixtures)
+        shutil.copy2(root / 'upstream/packages/zig/transit-station-grpc/src/fixtures/service.json', grpc_fixtures)
         golden = target / 'grpc-golden.json'
         golden.write_text(json.dumps({'profile': 'native_v1', 'grpc_fixtures': str(grpc_fixtures)}))
         subprocess.run(['java', f'-Djava.io.tmpdir={target}', '-cp', classpath, 'JavaStationSdk', 'grpc-golden', str(golden)], env=environment, cwd=target, check=True, timeout=30)

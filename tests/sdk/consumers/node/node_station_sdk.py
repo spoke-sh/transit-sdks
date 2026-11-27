@@ -1,7 +1,7 @@
 """Install the public Node Station packages outside the checkout."""
 
 from sdk.artifact_versions import package_text
-from runner.paths import ROOT
+from sdk.paths import ROOT
 import json
 import os
 from pathlib import Path

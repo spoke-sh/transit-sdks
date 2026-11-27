@@ -1,5 +1,5 @@
 """Installed C callbacks/CLI and typed C++ runner share public authority proofs."""
-from runner.paths import ROOT
+from sdk.paths import ROOT
 import json
 import os
 from pathlib import Path
@@ -70,7 +70,7 @@ def run(node, cli, library, artifacts, http_worker=None, *, execute=None):
                 source.unlink()
             wrong = target / 'wrong-native'; wrong.mkdir()
             shutil.copy2(prefix / 'lib/libtransit_client.so', wrong / 'libtransit_client.so')
-            contract = json.loads((root / 'packages/zig/transit-station-bindings/abi-v1.json').read_bytes())
+            contract = json.loads((root / 'upstream/packages/zig/transit-station-bindings/abi-v1.json').read_bytes())
             lines = ['#include <transit_station.h>']
             for function in contract['functions']:
                 args = ', '.join(f'{kind} arg{i}' for i, kind in enumerate(function['parameters'])) or 'void'
@@ -87,11 +87,11 @@ def run(node, cli, library, artifacts, http_worker=None, *, execute=None):
             with fixtures.open('a') as output:
                 output.write(''.join(f'{category} {item["codec"]} {item["hex"] or "-"} -\n' for category in ('valid', 'invalid') for item in table_data[category]))
             http_fixtures = target / 'http-codecs.txt'
-            data = json.loads((root / 'packages/zig/transit-station-http/src/admission-fixtures.json').read_bytes())
-            release = json.loads((root / 'packages/zig/transit-station-http/src/release-fixtures.json').read_bytes())
+            data = json.loads((root / 'upstream/packages/zig/transit-station-http/src/admission-fixtures.json').read_bytes())
+            release = json.loads((root / 'upstream/packages/zig/transit-station-http/src/release-fixtures.json').read_bytes())
             http_fixtures.write_text('\n'.join([data['body'], data['reference'], data['metadata'].encode().hex(), data['outcome'], data['rejection'], release['reply']]) + '\n')
             grpc_fixtures = target / 'grpc-codecs.txt'
-            data = json.loads((root / 'packages/zig/transit-station-grpc/src/fixtures/service.json').read_bytes())
+            data = json.loads((root / 'upstream/packages/zig/transit-station-grpc/src/fixtures/service.json').read_bytes())
             grpc_fixtures.write_text('\n'.join(data[key] for key in ('outcome_ok_hex','outcome_unknown_hex','rejection_hex','released_hex')) + '\n')
             def command(mode, config):
                 cfg = json.loads(config.read_bytes())

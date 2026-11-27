@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """Qualify recursive host declarations with the pinned TypeScript compiler."""
-from runner.paths import ROOT
+from sdk.paths import ROOT
 import json
 from pathlib import Path
 import subprocess

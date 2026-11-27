@@ -1,5 +1,5 @@
 """The shared raw ABI must retain native v1 identities, uncertainty and exact retry."""
-from runner.paths import ROOT
+from sdk.paths import ROOT
 import ctypes as c
 import hashlib
 from http.client import HTTPConnection

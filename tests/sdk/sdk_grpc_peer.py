@@ -1,13 +1,13 @@
 """Independent finite bidi peer used by installed foreign RPC callers."""
 from concurrent.futures import ThreadPoolExecutor
-from runner.paths import ROOT
+from sdk.paths import ROOT
 import grpc
 
 
 def payload(blob):
     from google.protobuf import descriptor_pb2, descriptor_pool, message_factory
     pool = descriptor_pool.DescriptorPool()
-    data = (ROOT / 'tests/fixtures/grpc/peer.pb').read_bytes()
+    data = (ROOT / 'upstream/tests/fixtures/grpc/peer.pb').read_bytes()
     for file in descriptor_pb2.FileDescriptorSet.FromString(data).file: pool.Add(file)
     Message = message_factory.GetMessageClass(pool.FindMessageTypeByName('test.Payload'))
     return Message(text='café 🌐', blob=blob, sequence=2**64-1).SerializeToString(deterministic=True)
@@ -15,7 +15,7 @@ def payload(blob):
 
 class Peer:
     def __init__(self, key, cert, request, response, requests, failures):
-        self.descriptor = (ROOT / 'tests/fixtures/grpc/peer.pb').read_bytes()
+        self.descriptor = (ROOT / 'upstream/tests/fixtures/grpc/peer.pb').read_bytes()
         self.pool = ThreadPoolExecutor(max_workers=2)
         self.server = grpc.server(self.pool)
         def bidi(messages, context):

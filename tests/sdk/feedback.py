@@ -5,7 +5,7 @@ import subprocess
 from harness.native_artifacts import prepare
 from harness.phases import phase, recorder
 from runner.capture import run
-from runner.paths import ROOT
+from sdk.paths import ROOT
 from sdk.consumer_registry import RAW_RUNNERS, RUNNERS
 from sdk.sdk_station_runner import run as station_schedule
 

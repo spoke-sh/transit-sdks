@@ -1,7 +1,7 @@
 """Installed C/C++ clients share authority scenarios, independently of Station."""
 
 from sdk.artifact_versions import package_text
-from runner.paths import ROOT
+from sdk.paths import ROOT
 import json
 import os
 from pathlib import Path
@@ -41,7 +41,7 @@ def run(node, cli, library, artifacts):
             foreign.unlink()
             # Every reflected export exists; only the ABI version is incompatible.
             wrong = target / 'wrong-native'; wrong.mkdir()
-            contract = json.loads((root / 'packages/zig/transit-client/abi-v1.json').read_bytes())
+            contract = json.loads((root / 'upstream/packages/zig/transit-client/abi-v1.json').read_bytes())
             lines = ['#include <transit_client.h>']
             for function in contract['functions']:
                 args = ', '.join(f'{kind} arg{i}' for i, kind in enumerate(function['parameters'])) or 'void'

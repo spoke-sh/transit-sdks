@@ -1,7 +1,7 @@
 """Exercise installed Go artifacts through the shared real-authority schedule."""
 
 from sdk.artifact_versions import package_text
-from runner.paths import ROOT
+from sdk.paths import ROOT
 import os
 import json
 import re

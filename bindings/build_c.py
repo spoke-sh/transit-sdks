@@ -50,11 +50,11 @@ def build(output, native_prefix, sdk_prefix):
         raise SystemExit('Run just bindings::c-build to compile both SDK and native dependency')
     packages = {
         'transit-native-client-c': {'lib/libtransit_client.so': native.read_bytes(),
-            'include/transit_client.h': (ROOT / 'packages/zig/transit-client/include/transit_client.h').read_bytes()},
+            'include/transit_client.h': (ROOT / 'upstream/packages/zig/transit-client/include/transit_client.h').read_bytes()},
         'transit-client-c': {'lib/libtransit_sdk_client.so': installed_binary(sdk, sdk_build['runtime_library_path'])},
         'transit-client-cpp': {},
         'transit-native-station-c': {'lib/libtransit_station.so': (native_prefix / 'lib/libtransit_station.so').read_bytes(),
-            'include/transit_station.h': (ROOT / 'packages/zig/transit-station-bindings/include/transit_station.h').read_bytes()},
+            'include/transit_station.h': (ROOT / 'upstream/packages/zig/transit-station-bindings/include/transit_station.h').read_bytes()},
         'transit-station-c': {'lib/libtransit_sdk_station.so': installed_binary(sdk_prefix / 'lib/libtransit_sdk_station.so', sdk_build['runtime_library_path'])},
         'transit-station-cpp': {},
         'transit-sdk-examples-c': {'lib/libtransit_sdk_examples_c.a': (sdk_prefix / 'lib/libtransit_sdk_examples_c.a').read_bytes(),

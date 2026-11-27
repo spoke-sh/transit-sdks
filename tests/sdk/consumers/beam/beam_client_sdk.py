@@ -1,7 +1,7 @@
 """Install independent OTP artifacts and run both public language schedules."""
 
 from sdk.artifact_versions import package_text
-from runner.paths import ROOT
+from sdk.paths import ROOT
 import os
 from pathlib import Path
 import shutil

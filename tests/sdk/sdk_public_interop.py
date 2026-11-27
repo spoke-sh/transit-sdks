@@ -1,5 +1,5 @@
 """A public-SDK ring: every target is service and requester for a foreign peer."""
-from runner.paths import ROOT
+from sdk.paths import ROOT
 from harness.phases import phase
 from contextlib import ExitStack
 from datetime import datetime, timezone
