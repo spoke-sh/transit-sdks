@@ -12,10 +12,13 @@ def stage_sources(stage, identity=None):
         (ROOT, stage, ("sdks/zig", "VERSION", "LICENSE", "flake.lock")),
         (runtime, stage / "upstream", ("packages/zig", "third_party")),
         (runtime, stage, ("examples/work-items",)),
+        (ROOT, stage, ("examples/work-items/build.zig", "examples/work-items/build.zig.zon")),
     ]
     for source, directory, paths in inputs:
         files = subprocess.check_output(["git", "ls-files", "-z", "--", *paths], cwd=source)
         for name in files.decode().split("\0"):
+            if source == runtime and name in ("examples/work-items/build.zig", "examples/work-items/build.zig.zon"):
+                continue
             if not name:
                 continue
             destination = directory / name

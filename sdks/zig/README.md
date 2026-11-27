@@ -6,13 +6,13 @@ protocol and framework implementation remains in `packages/zig/`.
 
 ## Installation
 
-Use the repository's [pinned Zig compiler](https://github.com/spoke-sh/transit/blob/f769f960618e53ce10ab3f1c016dc9f489b237e3/nix/README.md) and a matching
-Transit checkout. Add a path dependency on its `sdks/zig` directory in your
+Use the repository's [pinned Zig compiler](https://github.com/spoke-sh/transit/blob/f769f960618e53ce10ab3f1c016dc9f489b237e3/nix/README.md) and a prepared
+transit-sdks checkout. Run `just prepare` in its Nix development shell, then add a path dependency on its `sdks/zig` directory in your
 application's `build.zig.zon`:
 
 ```zig
 .dependencies = .{
-    .transit_sdk = .{ .path = "../transit/sdks/zig" },
+    .transit_sdk = .{ .path = "../transit-sdks/sdks/zig" },
 },
 ```
 
