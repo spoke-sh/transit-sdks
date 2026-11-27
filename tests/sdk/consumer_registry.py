@@ -21,7 +21,7 @@ from sdk.direct_sdk_catalog import install_python, install_node
 # The programs themselves import installed SDKs only in their isolated process.
 # Keep their source and installer ownership explicit for the shared benchmark.
 PERFORMANCE_CONSUMERS = {
-    "zig": ("tests/sdk/consumers/zig/performance.zig", None),
+    "zig": ("tests/performance/sdk/performance.zig", None),
     "python-sync": ("tests/sdk/consumers/python/python_performance_sdk.py", install_python),
     "python-async": ("tests/sdk/consumers/python/python_performance_sdk.py", install_python),
     "node": ("tests/sdk/consumers/node/node_performance_sdk.mjs", install_node),

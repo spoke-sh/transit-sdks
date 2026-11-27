@@ -1,0 +1,21 @@
+set working-directory := ".."
+set shell := ["bash", "-euo", "pipefail", "-c"]
+
+checks:
+    just versions bindings::check bindings::node-check
+    python3 -B tests/runner/launch.py tests/sdk/test_feedback.py
+    python3 -B tests/runner/launch.py tests/sdk/binding_schema_types.py
+    python3 -B tests/runner/launch.py tests/performance/sdk/test_report.py
+
+sdks-conformance:
+    just bindings::native bindings::logical-test bindings::sdk-interop bindings::grpc-faults bindings::connector-preparation
+    just bindings::zig-test
+
+sdks-scripting:
+    just bindings::python-test bindings::node-sdk-test bindings::ruby-sdk-test
+
+sdks-systems:
+    just bindings::rust-sdk-test bindings::go-sdk-test bindings::c-sdk-test
+
+sdks-managed:
+    just bindings::java-sdk-test bindings::dotnet-sdk-test bindings::beam-sdk-test

@@ -2,6 +2,8 @@
 import argparse
 import fcntl
 import json
+import os
+import re
 from pathlib import Path
 import subprocess
 import tempfile
@@ -14,7 +16,11 @@ URL = "https://github.com/spoke-sh/transit.git"
 def revision():
     lock = json.loads((ROOT / "flake.lock").read_text())
     nodes = lock["nodes"]
-    return nodes[nodes[lock["root"]]["inputs"]["transit"]]["locked"]["rev"]
+    locked = nodes[nodes[lock["root"]]["inputs"]["transit"]]["locked"]["rev"]
+    selected = os.environ.get("SDK_TRANSIT_REVISION") or locked
+    if not re.fullmatch("[0-9a-f]{40}", selected):
+        raise ValueError("SDK_TRANSIT_REVISION must be a full immutable Git commit")
+    return selected
 
 
 def git(root, *args):

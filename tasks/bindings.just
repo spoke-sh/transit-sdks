@@ -59,7 +59,7 @@ go-build:
     #!/usr/bin/env bash
     set -euo pipefail
     native_prefix=$(python3 -B upstream/tests/runner/launch.py tests/harness/native_artifacts.py prepare clients --optimize ReleaseSafe)
-    python3 -B tests/runner/launch.py upstream/tests/harness/phases.py packaging go -- python3 -B bindings/build_go.py .cache/bindings/ReleaseSafe/go --native-prefix "$native_prefix"
+    python3 -B tests/runner/launch.py tests/sdk/package_phase.py go python3 -B bindings/build_go.py .cache/bindings/ReleaseSafe/go --native-prefix "$native_prefix"
 
 # Run Go ownership, recovery and race checks against the actual native library.
 go-check:
@@ -112,7 +112,7 @@ python-build:
     #!/usr/bin/env bash
     set -euo pipefail
     native_prefix=$(python3 -B upstream/tests/runner/launch.py tests/harness/native_artifacts.py prepare clients --optimize ReleaseSafe)
-    python3 -B tests/runner/launch.py upstream/tests/harness/phases.py packaging python -- python3 -B bindings/build_python.py .cache/bindings/ReleaseSafe/wheels --native-prefix "$native_prefix"
+    python3 -B tests/runner/launch.py tests/sdk/package_phase.py python python3 -B bindings/build_python.py .cache/bindings/ReleaseSafe/wheels --native-prefix "$native_prefix"
 
 # Type-check public APIs and run a clean wheel consumer outside the checkout.
 python-test: python-build
@@ -138,7 +138,7 @@ node-build:
     #!/usr/bin/env bash
     set -euo pipefail
     native_prefix=$(python3 -B upstream/tests/runner/launch.py tests/harness/native_artifacts.py prepare clients --optimize ReleaseSafe)
-    python3 -B tests/runner/launch.py upstream/tests/harness/phases.py packaging node -- python3 -B bindings/build_node.py .cache/bindings/ReleaseSafe/node --native-prefix "$native_prefix"
+    python3 -B tests/runner/launch.py tests/sdk/package_phase.py node python3 -B bindings/build_node.py .cache/bindings/ReleaseSafe/node --native-prefix "$native_prefix"
 
 # Qualify installed relational SQL callers through the shared Zig owner.
 relational-node: node-build node-check
@@ -183,7 +183,7 @@ rust-build:
     cargo fetch --locked --manifest-path sdks/rust/transit-client/Cargo.toml
     cargo fetch --locked --manifest-path sdks/rust/transit-station-sdk/Cargo.toml
     cargo fetch --locked --manifest-path examples/station-sdk/rust/Cargo.toml
-    python3 -B tests/runner/launch.py upstream/tests/harness/phases.py packaging rust -- python3 -B bindings/build_rust.py .cache/bindings/ReleaseSafe/rust --native-prefix "$native_prefix"
+    python3 -B tests/runner/launch.py tests/sdk/package_phase.py rust python3 -B bindings/build_rust.py .cache/bindings/ReleaseSafe/rust --native-prefix "$native_prefix"
 
 # Stress installed Rust runner destruction on fresh malformed inputs.
 rust-lifetime cases="128": rust-build
@@ -214,7 +214,7 @@ ruby-build:
     #!/usr/bin/env bash
     set -euo pipefail
     native_prefix=$(python3 -B upstream/tests/runner/launch.py tests/harness/native_artifacts.py prepare clients --optimize ReleaseSafe)
-    python3 -B tests/runner/launch.py upstream/tests/harness/phases.py packaging ruby -- python3 -B bindings/build_ruby.py .cache/bindings/ReleaseSafe/ruby --native-prefix "$native_prefix"
+    python3 -B tests/runner/launch.py tests/sdk/package_phase.py ruby python3 -B bindings/build_ruby.py .cache/bindings/ReleaseSafe/ruby --native-prefix "$native_prefix"
 
 # Syntax checks and installed public Ruby client/authority schedules.
 ruby-sdk-test: ruby-build
@@ -255,7 +255,7 @@ c-build:
     sdk_prefix=$(python3 -B tasks/c_prefix.py)
     (cd sdks/cpp/transit-client && zig build check -Doptimize=ReleaseSafe)
     (cd sdks/cpp/transit-station-sdk && zig build check -Doptimize=ReleaseSafe)
-    python3 -B tests/runner/launch.py upstream/tests/harness/phases.py packaging c -- python3 -B bindings/build_c.py .cache/bindings/ReleaseSafe/c --native-prefix "$native_prefix" --sdk-prefix "$sdk_prefix"
+    python3 -B tests/runner/launch.py tests/sdk/package_phase.py c python3 -B bindings/build_c.py .cache/bindings/ReleaseSafe/c --native-prefix "$native_prefix" --sdk-prefix "$sdk_prefix"
 
 # Compile installed public C and C++ consumers and run the shared raw schedule.
 c-sdk-test: c-build
@@ -280,7 +280,7 @@ java-build:
     #!/usr/bin/env bash
     set -euo pipefail
     native_prefix=$(python3 -B upstream/tests/runner/launch.py tests/harness/native_artifacts.py prepare clients --optimize ReleaseSafe)
-    python3 -B tests/runner/launch.py upstream/tests/harness/phases.py packaging java -- python3 -B bindings/build_java.py .cache/bindings/ReleaseSafe/java --native-prefix "$native_prefix"
+    python3 -B tests/runner/launch.py tests/sdk/package_phase.py java python3 -B bindings/build_java.py .cache/bindings/ReleaseSafe/java --native-prefix "$native_prefix"
 
 # Compile installed public Java consumers outside the checkout.
 java-sdk-test: java-build
@@ -299,7 +299,7 @@ dotnet-build:
     #!/usr/bin/env bash
     set -euo pipefail
     native_prefix=$(python3 -B upstream/tests/runner/launch.py tests/harness/native_artifacts.py prepare clients --optimize ReleaseSafe)
-    python3 -B tests/runner/launch.py upstream/tests/harness/phases.py packaging dotnet -- python3 -B bindings/build_dotnet.py .cache/bindings/ReleaseSafe/dotnet --native-prefix "$native_prefix"
+    python3 -B tests/runner/launch.py tests/sdk/package_phase.py dotnet python3 -B bindings/build_dotnet.py .cache/bindings/ReleaseSafe/dotnet --native-prefix "$native_prefix"
 
 # Qualify owned recursive .NET logical models in an isolated package consumer.
 logical-dotnet: dotnet-build
@@ -323,7 +323,7 @@ beam-build:
     #!/usr/bin/env bash
     set -euo pipefail
     native_prefix=$(python3 -B upstream/tests/runner/launch.py tests/harness/native_artifacts.py prepare clients --optimize ReleaseSafe)
-    python3 -B tests/runner/launch.py upstream/tests/harness/phases.py packaging beam -- python3 -B bindings/build_beam.py .cache/bindings/ReleaseSafe/beam --native-prefix "$native_prefix"
+    python3 -B tests/runner/launch.py tests/sdk/package_phase.py beam python3 -B bindings/build_beam.py .cache/bindings/ReleaseSafe/beam --native-prefix "$native_prefix"
 
 # Qualify recursive logical models from installed Erlang and Elixir artifacts.
 logical-beam: beam-build
@@ -545,7 +545,7 @@ direct-catalog-python:
     set -euo pipefail
     native_prefix=$(python3 -B upstream/tests/runner/launch.py tests/harness/native_artifacts.py prepare clients --optimize ReleaseSafe)
     if [ "${TRANSIT_SDK_BUILT:-0}" != "1" ]; then
-        python3 -B tests/runner/launch.py upstream/tests/harness/phases.py packaging python -- python3 -B bindings/build_python.py .cache/bindings/ReleaseSafe/wheels transit-native-client transit-native-station transit-client transit-station --native-prefix "$native_prefix"
+        python3 -B tests/runner/launch.py tests/sdk/package_phase.py python python3 -B bindings/build_python.py .cache/bindings/ReleaseSafe/wheels transit-native-client transit-native-station transit-client transit-station --native-prefix "$native_prefix"
     fi
     python3 -B tests/runner/launch.py tests/sdk/domain.py catalog sdk-python .cache/bindings/ReleaseSafe/wheels
 
@@ -555,7 +555,7 @@ direct-catalog-node:
     set -euo pipefail
     native_prefix=$(python3 -B upstream/tests/runner/launch.py tests/harness/native_artifacts.py prepare clients --optimize ReleaseSafe)
     if [ "${TRANSIT_SDK_BUILT:-0}" != "1" ]; then
-        python3 -B tests/runner/launch.py upstream/tests/harness/phases.py packaging node -- python3 -B bindings/build_node.py .cache/bindings/ReleaseSafe/node transit-native-client transit-client transit-native-station transit-station-sdk --native-prefix "$native_prefix"
+        python3 -B tests/runner/launch.py tests/sdk/package_phase.py node python3 -B bindings/build_node.py .cache/bindings/ReleaseSafe/node transit-native-client transit-client transit-native-station transit-station-sdk --native-prefix "$native_prefix"
     fi
     python3 -B tests/runner/launch.py tests/sdk/domain.py catalog sdk-node .cache/bindings/ReleaseSafe/node
 
@@ -572,7 +572,7 @@ direct-catalog-rust:
     set -euo pipefail
     native_prefix=$(python3 -B upstream/tests/runner/launch.py tests/harness/native_artifacts.py prepare clients --optimize ReleaseSafe)
     if [ "${TRANSIT_SDK_BUILT:-0}" != "1" ]; then
-        python3 -B tests/runner/launch.py upstream/tests/harness/phases.py packaging rust -- python3 -B bindings/build_rust.py .cache/bindings/ReleaseSafe/rust transit-native-client transit-client transit-native-station transit-station-sdk --native-prefix "$native_prefix"
+        python3 -B tests/runner/launch.py tests/sdk/package_phase.py rust python3 -B bindings/build_rust.py .cache/bindings/ReleaseSafe/rust transit-native-client transit-client transit-native-station transit-station-sdk --native-prefix "$native_prefix"
     fi
     python3 -B tests/runner/launch.py tests/sdk/domain.py catalog sdk-rust .cache/bindings/ReleaseSafe/rust
 
@@ -586,7 +586,7 @@ direct-catalog-ruby:
     set -euo pipefail
     native_prefix=$(python3 -B upstream/tests/runner/launch.py tests/harness/native_artifacts.py prepare clients --optimize ReleaseSafe)
     if [ "${TRANSIT_SDK_BUILT:-0}" != "1" ]; then
-        python3 -B tests/runner/launch.py upstream/tests/harness/phases.py packaging ruby -- python3 -B bindings/build_ruby.py .cache/bindings/ReleaseSafe/ruby transit-native-client transit-client transit-native-station transit-station --native-prefix "$native_prefix"
+        python3 -B tests/runner/launch.py tests/sdk/package_phase.py ruby python3 -B bindings/build_ruby.py .cache/bindings/ReleaseSafe/ruby transit-native-client transit-client transit-native-station transit-station --native-prefix "$native_prefix"
     fi
     python3 -B tests/runner/launch.py tests/sdk/domain.py catalog sdk-ruby .cache/bindings/ReleaseSafe/ruby
 
@@ -604,7 +604,7 @@ direct-catalog-c:
     if [ "${TRANSIT_SDK_BUILT:-0}" != "1" ]; then
         sdk_prefix=$(python3 -B tasks/c_prefix.py)
         (cd sdks/cpp/transit-station-sdk && zig build check -Doptimize=ReleaseSafe)
-        python3 -B tests/runner/launch.py upstream/tests/harness/phases.py packaging c -- python3 -B bindings/build_c.py .cache/bindings/ReleaseSafe/c --native-prefix "$native_prefix" --sdk-prefix "$sdk_prefix"
+        python3 -B tests/runner/launch.py tests/sdk/package_phase.py c python3 -B bindings/build_c.py .cache/bindings/ReleaseSafe/c --native-prefix "$native_prefix" --sdk-prefix "$sdk_prefix"
     fi
     python3 -B tests/runner/launch.py tests/sdk/domain.py catalog sdk-c .cache/bindings/ReleaseSafe/c
 
@@ -617,7 +617,7 @@ direct-catalog-java:
     set -euo pipefail
     native_prefix=$(python3 -B upstream/tests/runner/launch.py tests/harness/native_artifacts.py prepare clients --optimize ReleaseSafe)
     if [ "${TRANSIT_SDK_BUILT:-0}" != "1" ]; then
-        python3 -B tests/runner/launch.py upstream/tests/harness/phases.py packaging java -- python3 -B bindings/build_java.py .cache/bindings/ReleaseSafe/java transit-native-client transit-client transit-native-station transit-station-sdk --native-prefix "$native_prefix"
+        python3 -B tests/runner/launch.py tests/sdk/package_phase.py java python3 -B bindings/build_java.py .cache/bindings/ReleaseSafe/java transit-native-client transit-client transit-native-station transit-station-sdk --native-prefix "$native_prefix"
     fi
     python3 -B tests/runner/launch.py tests/sdk/domain.py catalog sdk-java .cache/bindings/ReleaseSafe/java
 
@@ -630,7 +630,7 @@ direct-catalog-dotnet:
     set -euo pipefail
     native_prefix=$(python3 -B upstream/tests/runner/launch.py tests/harness/native_artifacts.py prepare clients --optimize ReleaseSafe)
     if [ "${TRANSIT_SDK_BUILT:-0}" != "1" ]; then
-        python3 -B tests/runner/launch.py upstream/tests/harness/phases.py packaging dotnet -- python3 -B bindings/build_dotnet.py .cache/bindings/ReleaseSafe/dotnet transit-native-client transit-client transit-native-station transit-station-sdk --native-prefix "$native_prefix"
+        python3 -B tests/runner/launch.py tests/sdk/package_phase.py dotnet python3 -B bindings/build_dotnet.py .cache/bindings/ReleaseSafe/dotnet transit-native-client transit-client transit-native-station transit-station-sdk --native-prefix "$native_prefix"
     fi
     python3 -B tests/runner/launch.py tests/sdk/domain.py catalog sdk-dotnet .cache/bindings/ReleaseSafe/dotnet
 
@@ -643,7 +643,7 @@ direct-catalog-beam:
     set -euo pipefail
     native_prefix=$(python3 -B upstream/tests/runner/launch.py tests/harness/native_artifacts.py prepare clients --optimize ReleaseSafe)
     if [ "${TRANSIT_SDK_BUILT:-0}" != "1" ]; then
-        python3 -B tests/runner/launch.py upstream/tests/harness/phases.py packaging beam -- python3 -B bindings/build_beam.py .cache/bindings/ReleaseSafe/beam transit-native-client transit-client transit-client-elixir transit-native-station transit-station-sdk transit-station-elixir --native-prefix "$native_prefix"
+        python3 -B tests/runner/launch.py tests/sdk/package_phase.py beam python3 -B bindings/build_beam.py .cache/bindings/ReleaseSafe/beam transit-native-client transit-client transit-client-elixir transit-native-station transit-station-sdk transit-station-elixir --native-prefix "$native_prefix"
     fi
     python3 -B tests/runner/launch.py tests/sdk/domain.py catalog sdk-beam .cache/bindings/ReleaseSafe/beam
 
@@ -655,9 +655,3 @@ catalog-beam: direct-catalog-beam
 zig-test:
     cd sdks/zig && zig build test
     python3 -B tests/runner/launch.py tests/sdk/sdk_zig.py
-
-# Build the runtime without tests/SDKs and reject disabled or missing checks.
-runtime-boundary:
-    python3 -B tests/runner/test_nix_inputs.py
-    python3 -B tests/runner/test_nix_evaluation.py
-    python3 -B tests/runner/launch.py tests/sdk/sdk_runtime.py

@@ -1,0 +1,89 @@
+name: SDK qualification
+on:
+  pull_request:
+  push:
+    branches: [main]
+  workflow_dispatch:
+  workflow_call:
+    inputs:
+      sdk_revision:
+        required: true
+        type: string
+      transit_revision:
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+jobs:
+  native:
+    strategy:
+      fail-fast: false
+      matrix:
+        family: [clients, authority]
+        optimize: [Debug, ReleaseSafe]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    env:
+      SDK_TRANSIT_REVISION: ${{ inputs.transit_revision }}
+      FAMILY: ${{ matrix.family }}
+      OPTIMIZE: ${{ matrix.optimize }}
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          repository: spoke-sh/transit-sdks
+          ref: ${{ inputs.sdk_revision || github.sha }}
+          persist-credentials: false
+      - uses: cachix/install-nix-action@b85815f71a6de0ddee80b8a80a98d43f4bcc66c7
+      - run: python3 -B tasks/prepare.py
+      - name: Build native fixtures
+        run: nix develop --command python3 -B upstream/tests/runner/launch.py tests/harness/native_artifacts.py export "$FAMILY" --optimize "$OPTIMIZE" --output "$PWD/.cache/native/$FAMILY-$OPTIMIZE.tar.gz"
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: native-${{ matrix.family }}-${{ matrix.optimize }}
+          path: .cache/native/*.tar.gz
+          if-no-files-found: error
+          include-hidden-files: true
+  installed:
+    needs: native
+    strategy:
+      fail-fast: false
+      matrix:
+        lane: [checks, sdks-conformance, sdks-scripting, sdks-systems, sdks-managed]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 240
+    env:
+      SDK_TRANSIT_REVISION: ${{ inputs.transit_revision }}
+      LANE: ${{ matrix.lane }}
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          repository: spoke-sh/transit-sdks
+          ref: ${{ inputs.sdk_revision || github.sha }}
+          persist-credentials: false
+      - uses: cachix/install-nix-action@b85815f71a6de0ddee80b8a80a98d43f4bcc66c7
+      - run: nix develop --command just prepare
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          pattern: native-*
+          path: .cache/archives
+          merge-multiple: true
+      - name: Verify and use the selected fixtures
+        run: |
+          export CI_NATIVE_BUNDLE_DIR="$PWD/.cache/native"
+          for archive in .cache/archives/*.tar.gz; do
+            python3 -B upstream/tests/runner/launch.py tests/harness/native_artifacts.py unpack "$archive" "$CI_NATIVE_BUNDLE_DIR"
+          done
+          nix develop --command bash -ec 'cd upstream && zig build test-operation-fixture -Doptimize=ReleaseSafe -Dsdk-examples=false'
+          nix develop --command just "ci::$LANE"
+      - name: Retain source and phase evidence
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: evidence-${{ matrix.lane }}
+          path: |
+            .cache/checks/phases/**/*.json
+            upstream/.cache/checks/phases/**/*.json
+            upstream/.cache/native-artifacts/*/record.json
+          include-hidden-files: true

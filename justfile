@@ -1,6 +1,8 @@
 set shell := ["bash", "-euo", "pipefail", "-c"]
 
 mod bindings 'tasks/bindings.just'
+mod test 'tasks/test.just'
+mod ci 'tasks/ci.just'
 
 [default]
 default:
