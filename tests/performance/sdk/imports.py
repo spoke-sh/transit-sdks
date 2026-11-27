@@ -13,7 +13,7 @@ import time
 
 from performance.sdk.report import distribution
 from runner.capture import directory, provenance
-from sdk.paths import ROOT
+from sdk.paths import ROOT, TRANSIT
 from sdk.consumer_registry import PERFORMANCE_CONSUMERS
 
 PROGRAM = '''import assert from 'node:assert/strict';
@@ -93,7 +93,7 @@ def main():
                 config.chmod(0o600)
             else:
                 script.write_text(PROGRAM)
-            emit(dict(phase='manifest', source=provenance(ROOT), repeat=args.repeat,
+            emit(dict(phase='manifest', source=provenance(ROOT), transit_source=provenance(TRANSIT), repeat=args.repeat,
                       artifacts=artifacts, driver_sha256=hashlib.sha256(Path(__file__).read_bytes()).hexdigest(),
                       installer_sha256=hashlib.sha256((ROOT/'tests/sdk/direct_sdk_catalog.py').read_bytes()).hexdigest(),
                       program_sha256=hashlib.sha256(script.read_bytes()).hexdigest(),

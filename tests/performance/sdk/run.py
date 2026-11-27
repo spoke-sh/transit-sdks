@@ -16,7 +16,7 @@ from harness.native_artifacts import describe
 from interfaces.installation.server import Fixture
 from performance.console import resources
 from runner.capture import provenance, directory as evidence_directory
-from sdk.paths import ROOT
+from sdk.paths import ROOT, TRANSIT
 from sdk.consumer_registry import PERFORMANCE_CONSUMERS
 from sdk.sdk_unified import Consumer
 
@@ -204,7 +204,7 @@ def main():
                       connection=fixture.record()['default_table']['connection'])
         if native['definition'] != fixture.record()['definition']:
             raise ValueError('SDK and service definitions differ')
-        emit(dict(phase='manifest', version=1, source=provenance(ROOT), definition=fixture.record()['definition'],
+        emit(dict(phase='manifest', version=1, source=provenance(ROOT), transit_source=provenance(TRANSIT), definition=fixture.record()['definition'],
             cli_version=subprocess.check_output([fixture.cli, '--version'], text=True).strip(),
             native_build=native, native_provenance=native_provenance,
             drivers={path: file_digest(ROOT / path) for path in DRIVERS},
