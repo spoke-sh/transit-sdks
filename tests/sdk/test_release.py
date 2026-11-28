@@ -108,6 +108,31 @@ class SdkRelease(unittest.TestCase):
             self.assertIn('name = "external"\nversion = "0.0.1"', changed)
             self.assertIn('name = "transit-client"\nversion = "' + identity['release'] + '"', changed)
 
+    def test_c_packages_reject_mixed_profiles_and_changed_definitions(self):
+        with patch.object(sys, "path", [str(ROOT / "bindings"), *sys.path]):
+            build = runpy.run_path(str(ROOT / "bindings/build_c.py"))["build"]
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            def prefix(family):
+                output = root / family
+                (output / "contracts").mkdir(parents=True)
+                for name in ("client", "station"):
+                    (output / "contracts" / (name + ".json")).write_text('{"definition":"current"}')
+                (output / "build.json").write_text(json.dumps(dict(
+                    set=family, optimize="safe", target="x86_64-linux-gnu", cpu="baseline",
+                    resolved_cpu="x86_64", compiler="fixture", runtime_library_path=None)))
+                return output
+            client, sdk = prefix("clients"), prefix("c-sdk")
+            metadata = sdk / "build.json"
+            original = metadata.read_text()
+            metadata.write_text(original.replace('"safe"', '"debug"'))
+            with self.assertRaisesRegex(SystemExit, "build input: optimize"):
+                build(root / "output", client, sdk)
+            metadata.write_text(original)
+            (sdk / "contracts/client.json").write_text('{"definition":"foreign"}')
+            with self.assertRaisesRegex(SystemExit, "contract definition"):
+                build(root / "output", client, sdk)
+
     def elf(self, path, *, load=True, dynamic=False, interpreter=None, needed=(), runpath=None):
         strings = bytearray(b'\x00')
         offsets = {}

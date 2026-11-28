@@ -1,7 +1,10 @@
 """Installed callers supplied to Transit's public-boundary domain schedules."""
 from sdk import direct_sdk_catalog, sdk_unified as unified
 from sdk.consumers.python.python_direct_capture import run as python_capture
+from sdk.paths import ROOT
 from sdk.sdk_relational import exercise as relational
+
+ruby_capture = ROOT / "tests/sdk/consumers/ruby/ruby_direct_capture.rb"
 
 catalog = {
     "sdk-python": direct_sdk_catalog.exercise,
