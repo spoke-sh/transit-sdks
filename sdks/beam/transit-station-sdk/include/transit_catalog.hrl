@@ -1,0 +1,43 @@
+-ifndef(TRANSIT_CATALOG_HRL).
+-define(TRANSIT_CATALOG_HRL, true).
+-include("transit_station_sdk.hrl").
+-include("transit_logical.hrl").
+-record(transit_catalog_scope, {resource :: #transit_resource{}, catalog :: pos_integer()}).
+-record(transit_catalog_limits, {record_bytes :: pos_integer(), staging_bytes :: pos_integer(), staging_records :: pos_integer()}).
+-record(transit_catalog_authority, {database_domain, schema_domain, table_domain, stream_domain, queue_domain, kv_domain, connection_domain, source_domain, sink_domain, database, initial_schema_authority, initial_schema}).
+-record(transit_catalog_subject, {principal, login_role, role, credential_epoch, audience, context}).
+-record(transit_catalog_column, {id :: pos_integer(), name :: binary(), type, nullable=true, default=undefined, max_characters=undefined, encoding=plain, collation=none}).
+-record(transit_catalog_schema, {object :: pos_integer(), revision :: pos_integer(), next_column :: pos_integer(), columns=[], primary_key=[]}).
+-record(transit_catalog_counts, {matched :: non_neg_integer(), changed :: non_neg_integer()}).
+-record(transit_catalog_assignment, {column :: pos_integer(), value}).
+-record(transit_catalog_connection, {scope :: #transit_catalog_scope{}, audience :: pos_integer(), branch=1 :: pos_integer(), role=undefined :: undefined | non_neg_integer()}).
+-record(transit_catalog_configuration, {scope,branch,partition,audience,authority,database_name,initial_schema_name}).
+-record(transit_catalog_identity, {operation :: pos_integer(), namespace=1 :: pos_integer()}).
+-record(transit_catalog_position, {partition,next_lsn}).
+-record(transit_catalog_object, {scope,branch,object}).
+-record(transit_catalog_interpretation, {object,revision,digest}).
+-record(transit_catalog_content, {bytes,sha256}).
+-record(transit_catalog_stored, {interpretation,content,schema_fingerprint,retired}).
+-record(transit_catalog_basis, {definition,connection,principal,namespace,name,interpretation}).
+-record(transit_catalog_metadata, {basis,authorization,position,changed_lsn,row_count,schema}).
+-record(transit_catalog_namespace, {scope,id,authorization,name,revision,retired}).
+-record(transit_catalog_entry, {interpretation,namespace,name,position,changed_lsn}).
+-record(transit_catalog_cursor, {data :: binary()}).
+-record(transit_catalog_page, {position,entries=[],next=undefined,consistency=undefined}).
+-record(transit_catalog_reference, {data :: binary()}).
+-record(transit_catalog_saved_intent, {data :: binary()}).
+-record(transit_catalog_intent, {id,binding,kind,identity,saved}).
+-record(transit_catalog_compiled, {intent,saved}).
+-record(transit_catalog_commit, {definition,position,matched,affected,live_rows}).
+-record(transit_catalog_observation, {kind,state,reference,commit=undefined,phase=undefined,reason=undefined,position=undefined}).
+-record(transit_catalog_current, {definition,position,changed_lsn,row_count}).
+-record(transit_catalog_preview, {kind,intent,position,current=undefined,reason=undefined,work=undefined,rebuild_key=undefined,schema_fingerprint=undefined,matches=undefined}).
+-record(transit_catalog_read_authority, {database,schema,table}).
+-record(transit_catalog_snapshot_owner, {definition,connection,principal,object,operation}).
+-record(transit_catalog_snapshot_acquisition, {owner,expected}).
+-record(transit_catalog_snapshot, {owner,content}).
+-record(transit_catalog_snapshot_status, {owner,current_interpretation,current_position,retired,snapshot=undefined,released,authority}).
+-record(transit_catalog_snapshot_metadata, {snapshot,interpretation,accepted,changed_lsn,row_count,schema,authority}).
+-record(transit_catalog_capabilities, {version,definition,max_columns,max_rows,max_sql_bytes,max_intent_bytes,max_action_bytes,metadata_page_entries,resident_intents}).
+-record(transit_catalog_description, {configuration,subject,policy_revision}).
+-endif.

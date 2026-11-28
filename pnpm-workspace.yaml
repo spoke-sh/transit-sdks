@@ -1,0 +1,5 @@
+packages:
+  - sdks/ts/*
+  - examples/station-sdk/typescript
+onlyBuiltDependencies:
+  - esbuild

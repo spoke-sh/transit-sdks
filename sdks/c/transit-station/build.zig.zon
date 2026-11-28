@@ -1,0 +1,12 @@
+.{
+    .name = .transit_sdk_station,
+    .fingerprint = 0x843327e6cd7e54d7,
+    .version = "0.0.1",
+    .minimum_zig_version = "0.17.0-dev.2267+48abf1a34",
+    .dependencies = .{
+        .transit_sdk_client = .{ .path = "../transit-client" },
+        .transit_client = .{ .path = "../../../upstream/packages/zig/transit-client" },
+        .transit_station_bindings = .{ .path = "../../../upstream/packages/zig/transit-station-bindings" },
+    },
+    .paths = .{ "build.zig", "build.zig.zon", "include", "src", "README.md", "docs" },
+}

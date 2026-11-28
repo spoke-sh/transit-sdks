@@ -1,0 +1,307 @@
+name: SDK release qualification
+on:
+  workflow_call:
+    inputs:
+      runtime_run:
+        description: Successful Transit release run supplying the rehearsal inputs
+        type: string
+        required: false
+      sdk_revision:
+        required: true
+        type: string
+      transit_revision:
+        required: true
+        type: string
+      version:
+        required: true
+        type: string
+permissions:
+  actions: read
+  contents: read
+env:
+  SDK_RELEASE_REVISION: ${{ inputs.sdk_revision }}
+  SDK_RELEASE_VERSION: ${{ inputs.version }}
+  SDK_TRANSIT_REVISION: ${{ inputs.transit_revision }}
+  TRANSIT_RELEASE_IDENTITY: ${{ github.workspace }}/.cache/release-identity.json
+jobs:
+  sdk-build:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - architecture: x86_64
+            runner: ubuntu-24.04
+            artifact: release-artifacts
+          - architecture: aarch64
+            runner: ubuntu-24.04-arm
+            artifact: release-arm64-artifacts
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 60
+    env:
+      ZIG_GLOBAL_CACHE_DIR: ${{ github.workspace }}/.cache/ci-zig
+      ZIG_LOCAL_PKG_DIR: .cache/ci-zig/p
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          repository: spoke-sh/transit-sdks
+          ref: ${{ inputs.sdk_revision }}
+          persist-credentials: false
+      - name: Prepare exact runtime inputs
+        run: |
+          test "$(git rev-parse HEAD)" = "$SDK_RELEASE_REVISION"
+          python3 -B tasks/prepare.py
+      - name: Restore the source-bound release identity
+        uses: ./.github/actions/download-artifact
+        with:
+          runtime-run: ${{ inputs.runtime_run }}
+          name: release-identity
+          path: .cache
+      - name: Reclaim unused hosted SDKs
+        if: runner.environment == 'github-hosted'
+        # Consumed language runtimes come from Nix; leave user-managed runners alone.
+        run: |
+          df -h /
+          sudo rm -rf -- /usr/local/lib/android /usr/share/dotnet
+          df -h /
+      - uses: cachix/install-nix-action@b85815f71a6de0ddee80b8a80a98d43f4bcc66c7 # v31
+      - name: Restore Nix store
+        uses: nix-community/cache-nix-action/restore@7df957e333c1e5da7721f60227dbba6d06080569 # v7.0.2
+        with:
+          primary-key: nix-v2-bindings-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('flake.lock', 'flake.nix', 'nix/*.nix') }}
+          restore-prefixes-first-match: |
+            nix-v2-bindings-${{ runner.os }}-${{ runner.arch }}-
+            nix-v1-${{ runner.os }}-${{ runner.arch }}-
+      - name: Restore Zig standard libraries and fetched packages
+        uses: actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
+        with:
+          path: |
+            .cache/ci-zig/o
+            .cache/ci-zig/h
+            .cache/ci-zig/p
+          key: zig-v3-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('flake.lock') }}-${{ hashFiles('**/build.zig.zon') }}
+          restore-keys: |
+            zig-v3-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('flake.lock') }}-
+            zig-v2-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('flake.lock') }}-
+            zig-v1-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('flake.lock') }}-
+      - name: Build bundled dependency notices
+        run: nix build "github:spoke-sh/transit/$SDK_TRANSIT_REVISION#transit-release.notices" --out-link .cache/release-notices -L
+      - name: Install locked language dependencies
+        run: nix develop .#bindings --command vp install --frozen-lockfile
+      - name: Build portable SDK packages
+        run: nix develop .#bindings --command just bindings::release-build .cache/sdk-release
+      - name: Package SDK archives and dependency closure
+        run: python3 -B tasks/package_sdks.py .cache/sdk-release dist/sdks --notices .cache/release-notices
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: external-sdk-consumer-inputs-${{ matrix.architecture }}
+          path: .cache/sdk-release/
+          include-hidden-files: true
+          if-no-files-found: error
+          retention-days: 14
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: external-sdk-release-artifacts-${{ matrix.architecture }}
+          path: dist/sdks/
+          compression-level: 0
+          if-no-files-found: error
+          retention-days: 14
+  sdk-loaders:
+    needs: sdk-build
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - architecture: x86_64
+            runner: ubuntu-24.04
+            artifact: release-artifacts
+          - architecture: aarch64
+            runner: ubuntu-24.04-arm
+            artifact: release-arm64-artifacts
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          repository: spoke-sh/transit-sdks
+          ref: ${{ inputs.sdk_revision }}
+          persist-credentials: false
+      - name: Prepare exact runtime inputs
+        run: |
+          test "$(git rev-parse HEAD)" = "$SDK_RELEASE_REVISION"
+          python3 -B tasks/prepare.py
+      - name: Restore the source-bound release identity
+        uses: ./.github/actions/download-artifact
+        with:
+          runtime-run: ${{ inputs.runtime_run }}
+          name: release-identity
+          path: .cache
+      - uses: ./.github/actions/download-artifact
+        with:
+          name: external-sdk-consumer-inputs-${{ matrix.architecture }}
+          path: .cache/sdk-release
+      - name: Load shipped SDK libraries and hosts without Nix
+        run: python3 -B tests/runner/launch.py tests/sdk/release_loader.py .cache/sdk-release
+  sdk-consumers:
+    needs: sdk-build
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 120
+    strategy:
+      fail-fast: false
+      matrix:
+        architecture: [x86_64, aarch64]
+        include:
+          - architecture: x86_64
+            runner: ubuntu-24.04
+            artifact: release-artifacts
+          - architecture: aarch64
+            runner: ubuntu-24.04-arm
+            artifact: release-arm64-artifacts
+        language: [python, node, rust, ruby, c, java, dotnet, beam, go]
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          repository: spoke-sh/transit-sdks
+          ref: ${{ inputs.sdk_revision }}
+          persist-credentials: false
+      - name: Prepare exact runtime inputs
+        run: |
+          test "$(git rev-parse HEAD)" = "$SDK_RELEASE_REVISION"
+          python3 -B tasks/prepare.py
+      - name: Restore the source-bound release identity
+        uses: ./.github/actions/download-artifact
+        with:
+          runtime-run: ${{ inputs.runtime_run }}
+          name: release-identity
+          path: .cache
+      - name: Reclaim unused hosted SDKs
+        if: runner.environment == 'github-hosted'
+        # Consumed language runtimes come from Nix; leave user-managed runners alone.
+        run: |
+          df -h /
+          sudo rm -rf -- /usr/local/lib/android /usr/share/dotnet
+          df -h /
+      - uses: cachix/install-nix-action@b85815f71a6de0ddee80b8a80a98d43f4bcc66c7 # v31
+      - name: Restore Nix store
+        uses: nix-community/cache-nix-action/restore@7df957e333c1e5da7721f60227dbba6d06080569 # v7.0.2
+        with:
+          primary-key: nix-v2-bindings-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('flake.lock', 'flake.nix', 'nix/*.nix') }}
+          restore-prefixes-first-match: |
+            nix-v2-bindings-${{ runner.os }}-${{ runner.arch }}-
+            nix-v1-${{ runner.os }}-${{ runner.arch }}-
+      - uses: ./.github/actions/download-artifact
+        with:
+          runtime-run: ${{ inputs.runtime_run }}
+          name: runtime-${{ matrix.artifact }}
+          path: dist/release
+      - uses: ./.github/actions/download-artifact
+        with:
+          name: external-sdk-consumer-inputs-${{ matrix.architecture }}
+          path: .cache/sdk-release
+      - uses: ./.github/actions/download-artifact
+        with:
+          runtime-run: ${{ inputs.runtime_run }}
+          name: operation-fixture-${{ matrix.artifact }}
+          path: .cache/operation-fixture
+      - name: Restore executable modes and unpack runtime
+        run: |
+          chmod +x .cache/operation-fixture/operation-fixture
+          chmod +x .cache/sdk-release/native/bin/* .cache/sdk-release/native/tests/* .cache/sdk-release/c-sdk/bin/*
+          mkdir -p .cache/runtime
+          tar -xf "dist/release/transit-$SDK_RELEASE_VERSION-linux-${{ matrix.architecture }}.tar.gz" --strip-components=1 -C .cache/runtime
+      - name: Fetch locked Rust registry dependencies
+        if: matrix.language == 'rust'
+        # The consumer job has a fresh Cargo cache. Preparation may download
+        # locked third-party crates; installed consumer builds remain offline.
+        run: |
+          nix develop .#bindings --command cargo fetch --locked --manifest-path sdks/rust/transit-client/Cargo.toml
+          nix develop .#bindings --command cargo fetch --locked --manifest-path sdks/rust/transit-station-sdk/Cargo.toml
+          nix develop .#bindings --command cargo fetch --locked --manifest-path examples/station-sdk/rust/Cargo.toml
+      - name: Qualify installed raw client and available Station adapter
+        env:
+          TEST_TRANSIT_OPERATIONS: ${{ github.workspace }}/.cache/operation-fixture/operation-fixture
+          LANGUAGE: ${{ matrix.language }}
+        run: nix develop .#bindings --command just bindings::release-test .cache/sdk-release .cache/runtime --language "$LANGUAGE"
+  sdk-zig:
+    needs: sdk-build
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - architecture: x86_64
+            runner: ubuntu-24.04
+            artifact: release-artifacts
+          - architecture: aarch64
+            runner: ubuntu-24.04-arm
+            artifact: release-arm64-artifacts
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 60
+    env:
+      ZIG_GLOBAL_CACHE_DIR: ${{ github.workspace }}/.cache/ci-zig
+      ZIG_LOCAL_PKG_DIR: .cache/ci-zig/p
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          repository: spoke-sh/transit-sdks
+          ref: ${{ inputs.sdk_revision }}
+          persist-credentials: false
+      - name: Prepare exact runtime inputs
+        run: |
+          test "$(git rev-parse HEAD)" = "$SDK_RELEASE_REVISION"
+          python3 -B tasks/prepare.py
+      - name: Restore the source-bound release identity
+        uses: ./.github/actions/download-artifact
+        with:
+          runtime-run: ${{ inputs.runtime_run }}
+          name: release-identity
+          path: .cache
+      - name: Reclaim unused hosted SDKs
+        if: runner.environment == 'github-hosted'
+        # Consumed language runtimes come from Nix; leave user-managed runners alone.
+        run: |
+          df -h /
+          sudo rm -rf -- /usr/local/lib/android /usr/share/dotnet
+          df -h /
+      - uses: cachix/install-nix-action@b85815f71a6de0ddee80b8a80a98d43f4bcc66c7 # v31
+      - name: Restore Nix store
+        uses: nix-community/cache-nix-action/restore@7df957e333c1e5da7721f60227dbba6d06080569 # v7.0.2
+        with:
+          primary-key: nix-v2-bindings-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('flake.lock', 'flake.nix', 'nix/*.nix') }}
+          restore-prefixes-first-match: |
+            nix-v2-bindings-${{ runner.os }}-${{ runner.arch }}-
+            nix-v1-${{ runner.os }}-${{ runner.arch }}-
+      - name: Restore Zig standard libraries and fetched packages
+        uses: actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
+        with:
+          path: |
+            .cache/ci-zig/o
+            .cache/ci-zig/h
+            .cache/ci-zig/p
+          key: zig-v3-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('flake.lock') }}-${{ hashFiles('**/build.zig.zon') }}
+          restore-keys: |
+            zig-v3-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('flake.lock') }}-
+            zig-v2-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('flake.lock') }}-
+            zig-v1-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('flake.lock') }}-
+      - uses: ./.github/actions/download-artifact
+        with:
+          runtime-run: ${{ inputs.runtime_run }}
+          name: runtime-${{ matrix.artifact }}
+          path: dist/release
+      - uses: ./.github/actions/download-artifact
+        with:
+          name: external-sdk-release-artifacts-${{ matrix.architecture }}
+          path: dist/sdks
+      - name: Restore the matching private operation fixture
+        uses: ./.github/actions/download-artifact
+        with:
+          runtime-run: ${{ inputs.runtime_run }}
+          name: operation-fixture-${{ matrix.artifact }}
+          path: .cache/operation-fixture
+      - name: Restore the fixture executable mode
+        run: chmod 755 .cache/operation-fixture/operation-fixture
+      - name: Build the public application and qualify installation and replacement
+        env:
+          TEST_TRANSIT_OPERATIONS: ${{ github.workspace }}/.cache/operation-fixture/operation-fixture
+        run: |
+          mkdir -p .cache/runtime
+          tar -xf "dist/release/transit-$SDK_RELEASE_VERSION-linux-${{ matrix.architecture }}.tar.gz" --strip-components=1 -C .cache/runtime
+          nix develop .#bindings --command just bindings::release-zig "dist/sdks/transit-sdk-zig-$SDK_RELEASE_VERSION-source.tar.gz" .cache/runtime
