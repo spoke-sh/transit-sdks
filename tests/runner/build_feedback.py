@@ -37,6 +37,7 @@ def main():
         subprocess.run(['git', 'checkout', '--quiet', '--detach', identity['revision']], cwd=checkout, check=True)
         environment = {key: value for key, value in os.environ.items()
                        if not key.startswith('TRANSIT_') and key not in {'CI_NATIVE_BUNDLE_DIR', 'CI_FEEDBACK_TASK', 'ZIG_GLOBAL_CACHE_DIR', 'ZIG_LOCAL_PKG_DIR'}}
+        environment["SDK_TRANSIT_REVISION"] = runtime["revision"]
         shell = ['nix', 'develop', '.#ci-bindings', '--command', 'env', f'TMPDIR={scratch}',
                  f'ZIG_GLOBAL_CACHE_DIR={root / "zig"}', 'ZIG_LOCAL_PKG_DIR=zig-pkg']
         preparation = {}

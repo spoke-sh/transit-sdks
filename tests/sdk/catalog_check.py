@@ -24,14 +24,25 @@ def validate(scenarios):
     return len(identifiers)
 
 
-if __name__ == "__main__":
-    count = validate(CATALOG["scenarios"])
-    schema = json.loads((TRANSIT / "contracts/transit-v1.schema.json").read_text())
-    recipes = read_recipes(ROOT)
+def validate_catalog_tasks(recipes):
     for language in ("python", "node", "rust", "ruby", "c", "java", "dotnet", "beam"):
         parent = "bindings::python-test" if language == "python" else f"bindings::{language}-sdk-test"
         child = f"bindings::direct-catalog-{language}"
-        assert recipe_call_count(parent, child, recipes[parent]) == 1, (parent, child)
+        for owner in (parent, "bindings::authorization"):
+            count = recipe_call_count(owner, child, recipes[owner])
+            assert count == 1, f"{owner} must invoke {child} exactly once; found {count}"
+
+
+if __name__ == "__main__":
+    count = validate(CATALOG["scenarios"])
+    invariants = json.loads((TRANSIT / "tests/verification/invariants.json").read_text())
+    for item in invariants["invariants"]:
+        for source in [item["owner"], *item["implementation"]]:
+            path = source.removeprefix("transit-sdks/")
+            if source != path or path.startswith(("sdks/", "bindings/", "tests/sdk/")):
+                assert (ROOT / path).is_file(), (item["id"], source)
+    schema = json.loads((TRANSIT / "contracts/transit-v1.schema.json").read_text())
+    validate_catalog_tasks(read_recipes(ROOT))
     broken = copy.deepcopy(CATALOG["scenarios"])
     broken[0]["proofs"][0]["anchor"] = "missing SDK scenario implementation"
     try:

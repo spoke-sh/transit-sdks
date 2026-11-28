@@ -4,10 +4,12 @@ set shell := ["bash", "-euo", "pipefail", "-c"]
 checks:
     python3 -B tests/sdk/workflow_check.py
     python3 -B tests/runner/launch.py tests/sdk/catalog_check.py
+    python3 -B tests/runner/launch.py tests/sdk/test_catalog_tasks.py
     nixfmt --check flake.nix nix/*.nix
     git ls-files -z '*.zig' '*.zon' | xargs -0 zig fmt --check
     just versions bindings::check bindings::node-check
     python3 -B tests/runner/launch.py tests/sdk/test_release.py
+    python3 -B tests/runner/launch.py tests/sdk/test_build_feedback.py
     python3 -B tests/runner/launch.py tests/sdk/test_feedback.py
     python3 -B tests/runner/launch.py tests/sdk/binding_schema_types.py
     python3 -B tests/runner/launch.py tests/performance/sdk/test_report.py
