@@ -21,6 +21,7 @@ defmodule Transit.Station.Sdk.Catalog.Authority do
     :connection_domain,
     :source_domain,
     :sink_domain,
+    :document_domain,
     :database,
     :initial_schema_authority,
     :initial_schema
@@ -36,6 +37,7 @@ defmodule Transit.Station.Sdk.Catalog.Authority do
     :connection_domain,
     :source_domain,
     :sink_domain,
+    :document_domain,
     :database,
     :initial_schema_authority,
     :initial_schema
@@ -391,6 +393,7 @@ defmodule Transit.Station.Sdk.Catalog do
          :connection_domain,
          :source_domain,
          :sink_domain,
+         :document_domain,
          :database,
          :initial_schema_authority,
          :initial_schema

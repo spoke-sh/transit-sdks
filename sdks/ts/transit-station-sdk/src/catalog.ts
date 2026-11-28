@@ -1795,6 +1795,7 @@ export interface AuthorityProfile {
   readonly connectionDomain: number;
   readonly sourceDomain: number;
   readonly sinkDomain: number;
+  readonly documentDomain: number;
   readonly database: number;
   readonly initialSchema: number;
   readonly initialSchemaAuthority: number;
@@ -1967,6 +1968,7 @@ export class Client {
       authority.connection_domain,
       authority.source_domain,
       authority.sink_domain,
+      authority.document_domain,
     ];
     if (
       new Set(domains).size !== domains.length ||
@@ -1993,6 +1995,7 @@ export class Client {
           connectionDomain: authority.connection_domain,
           sourceDomain: authority.source_domain,
           sinkDomain: authority.sink_domain,
+          documentDomain: authority.document_domain,
           database: authority.database,
           initialSchema: authority.initial_schema,
           initialSchemaAuthority: authority.initial_schema_authority,
