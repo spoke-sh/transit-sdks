@@ -2,6 +2,7 @@ set working-directory := ".."
 set shell := ["bash", "-euo", "pipefail", "-c"]
 
 checks:
+    python3 -B tests/sdk/workflow_check.py
     python3 -B tests/runner/launch.py tests/sdk/catalog_check.py
     nixfmt --check flake.nix nix/*.nix
     git ls-files -z '*.zig' '*.zon' | xargs -0 zig fmt --check
