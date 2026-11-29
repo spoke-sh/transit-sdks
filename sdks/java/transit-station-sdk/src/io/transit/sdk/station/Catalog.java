@@ -403,7 +403,17 @@ public final class Catalog {
         public static Client open(ClientConfig config, Credential credential, Connection connection) { return new Client(config, credential, connection, null); }
         public static Client open(ClientConfig config, Credential credential, Connection connection, String serviceUrl) { return new Client(config, credential, connection, serviceUrl); }
         public Connection connection() { return connection; }
+        void checkBlockingClose() { worker.checkBlockingClose(); }
         <T> CompletableFuture<T> behaviorWork(Function<Bridge,T> action) { return worker.submit(action); }
+        public CompletableFuture<Void> createCapture(Capture.Declaration capture) { return Capture.control(this, "create", capture); }
+        public CompletableFuture<Void> abandonCapture(Capture.Declaration capture) { return Capture.control(this, "abandon", capture); }
+        public CompletableFuture<Void> retireCapture(Capture.Declaration capture) { return Capture.control(this, "retire", capture); }
+        public CompletableFuture<Capture.Receipt> prepareCaptureMember(Capture.Request request, long ordinal) {
+            return Capture.prepare(this, request, ordinal);
+        }
+        public CompletableFuture<Replay.Reader> openReplay(Replay.Reference reference, Replay.Policy policy) {
+            return behaviorWork(bridge -> new Replay.Reader(this, bridge, reference, policy));
+        }
         public CompletableFuture<Behavior.Session> bindBehavior(Behavior.Binding binding) {
             owner(binding.connection(), binding.principal());
             return behaviorWork(bridge -> new Behavior.Session(this, bridge, binding));

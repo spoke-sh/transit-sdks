@@ -631,6 +631,7 @@ direct-catalog-java:
     fi
     python3 -B tests/runner/launch.py tests/sdk/domain.py catalog sdk-java .cache/bindings/ReleaseSafe/java
     python3 -B tests/runner/launch.py tests/sdk/domain.py behavior java .cache/bindings/ReleaseSafe/java
+    python3 -B tests/runner/launch.py tests/sdk/domain.py capture java .cache/bindings/ReleaseSafe/java
 
 # Installed Java catalog futures, generated port validation and owned recovery.
 catalog-java: direct-catalog-java

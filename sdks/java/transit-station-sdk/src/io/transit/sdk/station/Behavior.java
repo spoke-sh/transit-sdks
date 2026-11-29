@@ -229,6 +229,10 @@ public final class Behavior {
         public void put(Bytes key, Bytes value) { done(work("put", obj("key", binary(key), "value", binary(value)))); }
         public void delete(Bytes key) { done(work("delete", binary(key))); }
         public void journal(Bytes bytes) { done(work("journal", binary(bytes))); }
+        public void freezeRequest(Capture.Declaration capture) { done(work("freeze_request", capture.wire())); }
+        public Capture.Outcome completeCaller(Capture.Declaration capture) {
+            return Capture.Outcome.decode(work("complete_caller", capture.wire()));
+        }
         public void emit(Bytes bytes) { done(work("emit", binary(bytes))); }
         public void table(String sql, List<Optional<Parameter>> parameters) {
             if (parameters.size() > 128) throw new IllegalArgumentException("Too many Table parameters");

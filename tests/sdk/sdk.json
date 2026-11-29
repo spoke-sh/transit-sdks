@@ -799,6 +799,11 @@
       },
       "proofs": [
         {
+          "task": "bindings::direct-catalog-java",
+          "source": "tests/sdk/station_capture.py",
+          "anchor": "consumer=consumer"
+        },
+        {
           "task": "bindings::direct-catalog-c",
           "source": "tests/sdk/station_capture.py",
           "anchor": "consumer=consumer"
