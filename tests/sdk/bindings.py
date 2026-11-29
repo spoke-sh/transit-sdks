@@ -13,7 +13,7 @@ def run(node, cli, library, raw_library, host):
     try:
         if affinity:
             os.sched_setaffinity(0, {min(affinity)})
-        from sdk.station_codec_host import run as codecs
+        from interfaces.native.station_codec_host import run as codecs
         from sdk.station_growing_abi import run as turns
         from sdk.station_query_abi import run as capture
         codecs(host, library)
