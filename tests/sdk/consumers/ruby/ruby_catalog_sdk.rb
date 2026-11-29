@@ -4,6 +4,7 @@ require 'fileutils'
 require 'transit/station'
 $stdout.sync = true
 M = Transit::Station::Catalog
+D = M::Documents
 L = Transit::Station::Logical
 raise 'Catalog caller did not load installed gem' unless Gem.loaded_specs.fetch('transit-station').full_gem_path.start_with?(ENV.fetch('GEM_HOME'))
 def check(value)
@@ -24,6 +25,15 @@ def complete(client, work, directory)
   end
   check(observed.state == :committed)
   observed
+end
+def settle_document(client, original)
+  op = client.document_operation(original, :admit)
+  16.times do
+    return op.resulting if op.phase == :complete
+    check(%i[admitted initializing].include?(op.phase))
+    op = client.document_operation(original, :execute, steps: 1)
+  end
+  raise 'Document declaration did not settle'
 end
 def uncertain(original)
   begin
@@ -57,6 +67,18 @@ begin
       complete(client, compile.call("CREATE TABLE #{name} (id BIGINT PRIMARY KEY, payload BINARY)", 1, object), directory)
       current = client.lookup(name)
       check(current.row_count == 0 && current.basis.object == object)
+      schema = current.schema.with(object: object-400, primary_key: [])
+      policy = D::Policy.new(partitions: 1, key_column: schema.columns.first.id, profile: :versioned,
+                             frequent_path_threshold: 8, max_shredded_columns: 4, default_collation: :utf8_binary)
+      limits = D::Limits.new(change_bytes: 65536, operations_per_change: 32, path_depth: 16, read_steps: 4096,
+                             read_bytes: 262144, unresolved_conflicts: 16)
+      doc = client.prepare_document('ruby_docs', M::Identity.new(operation: object-1000),
+                                    D::Create.new(owner: c.fetch('role'), schema: schema, policy: policy, limits: limits))
+      check(client.document_operation(doc, :inspect).nil? && client.preview_document(doc).reason == :none)
+      persist(File.join(directory, 'document.json'), doc.save)
+      entry = settle_document(client, doc)
+      check(client.lookup_document('ruby_docs') == D::Metadata.new(declaration: entry, schema: schema))
+      check(entry.policy == policy && entry.limits == limits)
       rows = 9.times.map do |i|
         [M::Assignment.new(column: 1, value: atom(:signed, i)), M::Assignment.new(column: 2, value: atom(:binary, i.chr * 32768))]
       end
@@ -75,6 +97,20 @@ begin
       check(observed.state == :committed && [observed.commit.matched,observed.commit.affected,observed.commit.live_rows] == [9,9,9])
       check(client.execute(original, steps: 32) == observed)
       current = client.lookup(name)
+      doc = D::Original.restore(File.read(File.join(directory, 'document.json')))
+      observed_doc = client.document_operation(doc, :inspect)
+      entry = client.lookup_document('ruby_docs').declaration
+      check(observed_doc.phase == :complete && observed_doc.initialized == 1 && observed_doc.resulting == entry)
+      successor = entry.policy.with(frequent_path_threshold: 16)
+      altered = settle_document(client, client.prepare_document(entry.name, M::Identity.new(operation: object-1001),
+        D::Alter.new(expected: entry.interpretation, policy: successor, limits: entry.limits)))
+      check(altered.policy == successor && altered.interpretation.revision == 2)
+      renamed = settle_document(client, client.prepare_document(altered.name, M::Identity.new(operation: object-1002),
+        D::Rename.new(expected: altered.interpretation, name: 'ruby_docs_old')))
+      check(renamed.interpretation.object == entry.interpretation.object && client.lookup_document(entry.name).nil?)
+      retired = settle_document(client, client.prepare_document(renamed.name, M::Identity.new(operation: object-1003),
+        D::Drop.new(expected: renamed.interpretation)))
+      check(retired.retired && client.lookup_document(renamed.name).nil? && client.document_operation(doc, :execute) == observed_doc)
       acquisition = client.prepare_snapshot(current.basis, current.position, 90000)
       persist(File.join(directory, 'basis.json'), current.basis.save)
       persist(File.join(directory, 'acquisition.json'), acquisition.save)

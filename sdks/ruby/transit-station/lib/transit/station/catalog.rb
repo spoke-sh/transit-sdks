@@ -1,5 +1,5 @@
 # frozen_string_literal: true
-require_relative 'catalog_values'
+require_relative 'catalog_documents'
 module Transit
   module Station
     # Owned language values and scheduling; Zig owns publication and recovery.

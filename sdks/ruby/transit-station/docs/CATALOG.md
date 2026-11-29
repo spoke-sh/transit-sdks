@@ -141,3 +141,23 @@ an automatic expiry, and applications retain cleanup responsibility.
 The worker admits one operation at a time. Cancelling a waiting Ruby thread does
 not cancel or disown admitted work. `close` joins the active operation and child
 cleanup before returning. `Client.open` ensures that cleanup around a block.
+
+## Document collections
+
+`Catalog::Documents` defines the collection policy, limits and four declaration
+changes. Supply a `Schema` with an explicit Document partitioning policy.
+`prepare_document(name, identity, change)` returns a frozen `Documents::Original`.
+Persist its `save` value before submitting it. `preview_document(original)`
+returns the catalog position, current declaration and refusal reason.
+`document_operation(original, :admit)` submits the declaration. While the phase
+is `:admitted` or `:initializing`, advance that same original with
+`document_operation(original, :execute, steps: 1)`. Progress includes the
+partition count and initialized count. A completed operation retains its
+original result across subsequent changes to the name or definition.
+
+After a process restart, restore the saved bytes with
+`Documents::Original.restore(bytes)` and inspect the original on the same
+connection. Inspection returns `nil` when the original is absent.
+`lookup_document(name, namespace: 1)` reads the current declaration and schema.
+Use its interpretation as the expected definition for `Alter`, `Rename` or
+`Drop`. An uncertain mutation carries the original in `Catalog::Uncertain`.
