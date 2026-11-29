@@ -76,8 +76,7 @@ class Input:
             if (head.partition != self.partition or head.document != self.document or head.interpretation != declaration.interpretation or
                 head.deleted_revision is not None):
                 raise ValueError('Foreign or deleted Document head')
-            expected = dict(target=target, merge_epoch=str(v._wide(head.merge_epoch)), retained_from=str(v._wide(head.retained_from)),
-                            accepted_revision=str(v._wide(head.revision)), state=_content(head.state), accepted=head.accepted._wire())
+            expected = head._live_cut()
         return dict(definition=v.DEFINITION, namespace=declaration.namespace, target=target, operation=str(v._wide(self.operation)),
                     account=collection._nonzero(self.account.hex(), 32).hex(), token=v._hex(self.token.hex(), 16, True).hex(),
                     kind='replace' if expected is not None else 'create', expected=expected, format=v._one_of(self.format, ('json','xml','mime')),

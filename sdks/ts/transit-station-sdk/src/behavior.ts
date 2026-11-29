@@ -67,6 +67,7 @@ export interface Declaration {
   readonly state: Interpretation;
   readonly table: Interpretation;
   readonly tableName: string;
+  readonly document?: Partition;
   readonly inbox: Partition;
   readonly journal: Partition;
   readonly outbox: Partition;
@@ -146,6 +147,7 @@ export class Binding {
       control: expected(a.control),
       state: expected(a.state),
       table: expected(a.table),
+      document: a.document === undefined ? null : partition(a.document),
       table_name: name(a.tableName),
       inbox: partition(a.inbox),
       journal: partition(a.journal),
@@ -330,7 +332,7 @@ export class BehaviorSession {
       result.ready.scope.principal !== this.#bound.activation.principal
     )
       throw new IncompatibleNative("Foreign Station input or callback scope");
-    return new Turn(this.#call, result.ready);
+    return new Turn(this.#call, result.ready, this.#bound.actor.document);
   }
   async step(
     handler: (turn: Turn) => void | Promise<void>,
@@ -348,13 +350,239 @@ export class BehaviorSession {
   }
 }
 
+type WireDocumentHead = NonNullable<
+  Extract<BehaviorResult, { document_head: unknown }>["document_head"]
+>;
+type WireDocumentCut = Extract<Action, { document_delete: unknown }>["document_delete"];
+type WireLineage = Extract<Action, { document_mutation: unknown }>["document_mutation"]["lineage"];
+
+export interface DocumentDot {
+  readonly sequence: bigint;
+  readonly replica: Uint8Array;
+  readonly ordinal: number;
+}
+export type DocumentScalar =
+  | { kind: "map" | "null_value" }
+  | { kind: "signed" | "unsigned"; value: bigint }
+  | { kind: "boolean"; value: boolean }
+  | { kind: "float"; value: number }
+  | { kind: "string"; value: string }
+  | { kind: "binary"; value: Uint8Array };
+type Change = Extract<Action, { document_change: unknown }>["document_change"]["change"];
+type OrderedKind = Extract<Change, { ordered: unknown }>["ordered"]["nodes"][number]["kind"];
+export type DocumentChange =
+  | {
+      kind: "causal";
+      replica: Uint8Array;
+      sequence: bigint;
+      edits: readonly {
+        object?: DocumentDot;
+        observed?: readonly DocumentDot[];
+        field: string;
+        value?: DocumentScalar;
+      }[];
+    }
+  | {
+      kind: "ordered";
+      nodes: readonly {
+        depth: number;
+        kind: OrderedKind;
+        name?: string;
+        value?: Uint8Array;
+        span?: { part: bigint; start: bigint; end: bigint };
+      }[];
+      path?: readonly number[];
+      parts?: readonly { id: bigint; content: Uint8Array }[];
+    };
+function dot(value?: DocumentDot) {
+  if (value === undefined) return { sequence: "0", replica: "0".repeat(32), ordinal: 0 };
+  if (!(value.replica instanceof Uint8Array) || value.replica.length !== 16)
+    throw new TypeError("Invalid Document dot");
+  return {
+    sequence: wide(value.sequence).toString(),
+    replica: Buffer.from(value.replica).toString("hex"),
+    ordinal: integer(value.ordinal, "ordinal", 0, 65535),
+  };
+}
+function scalar(
+  value: DocumentScalar,
+): NonNullable<Extract<Change, { causal: unknown }>["causal"]["edits"][number]["value"]> {
+  switch (value.kind) {
+    case "map":
+      return { map: {} };
+    case "null_value":
+      return { null_value: {} };
+    case "boolean":
+      return { boolean: value.value };
+    case "string":
+      return { string: value.value };
+    case "float":
+      if (!Number.isFinite(value.value)) throw new TypeError("Invalid Document float");
+      return { float: value.value };
+    case "signed":
+      return { signed: wide(value.value, true).toString() };
+    case "unsigned":
+      return { unsigned: wide(value.value).toString() };
+    case "binary":
+      return { binary: bytes(value.value) };
+  }
+}
+function encodeChange(change: DocumentChange): Change {
+  if (change.kind === "causal")
+    return {
+      causal: {
+        replica: documentId(change.replica),
+        sequence: positive(change.sequence).toString(),
+        edits: change.edits.map((e) => ({
+          object: dot(e.object),
+          field: e.field,
+          observed: (e.observed ?? []).map((d) => dot(d)),
+          value: e.value === undefined ? null : scalar(e.value),
+        })),
+      },
+    };
+  return {
+    ordered: {
+      path: (change.path ?? []).map((i) => integer(i, "child", 0, 0xffffffff)),
+      parts: (change.parts ?? []).map((p) => ({
+        id: positive(p.id).toString(),
+        content: bytes(p.content),
+      })),
+      nodes: change.nodes.map((n) => ({
+        depth: integer(n.depth, "depth", 0, 0xffffffff),
+        kind: n.kind,
+        name: n.name ?? "",
+        value: bytes(n.value ?? new Uint8Array()),
+        span:
+          n.span === undefined
+            ? null
+            : {
+                part: positive(n.span.part).toString(),
+                start: wide(n.span.start).toString(),
+                end: wide(n.span.end).toString(),
+              },
+      })),
+    },
+  };
+}
+
+export interface DocumentLineage {
+  readonly profile: "causal_crdt" | "versioned";
+  readonly mergeEpoch: bigint;
+  readonly baseRevision: bigint;
+  readonly parentRevision?: bigint;
+  readonly replica?: { readonly identity: Uint8Array; readonly sequence: bigint };
+  readonly rawSpan?: { readonly part: number; readonly start: number; readonly end: number };
+}
+function documentId(value: Uint8Array): string {
+  if (!(value instanceof Uint8Array) || value.length !== 16 || !value.some((byte) => byte !== 0))
+    throw new TypeError("Invalid Document identity");
+  return Buffer.from(value).toString("hex");
+}
+function lineage(value: DocumentLineage): WireLineage {
+  const epoch = positive(value.mergeEpoch).toString();
+  const base = wide(value.baseRevision);
+  const parent = value.parentRevision === undefined ? null : positive(value.parentRevision);
+  if (
+    (value.profile === "causal_crdt" && (parent !== null || !value.replica)) ||
+    (parent !== null && (base === 0n || parent === base))
+  )
+    throw new TypeError("Invalid Document lineage");
+  const replica = value.replica;
+  const span = value.rawSpan;
+  return {
+    profile: value.profile,
+    merge_epoch: epoch,
+    base_revision: base.toString(),
+    parent_revision: parent?.toString() ?? null,
+    replica:
+      replica === undefined
+        ? null
+        : {
+            id: documentId(replica.identity),
+            epoch,
+            sequence: positive(replica.sequence).toString(),
+            preceding_sequence: (replica.sequence - 1n).toString(),
+          },
+    raw_span:
+      span === undefined
+        ? null
+        : {
+            part_id: integer(span.part, "part", 1, 0xffffffff),
+            byte_start: integer(span.start, "span start", 0, 0xffffffff),
+            byte_end: integer(span.end, "span end", span.start, 0xffffffff),
+          },
+  };
+}
+
+const liveCuts = new WeakMap<DocumentHead, string>();
+export class DocumentHead {
+  readonly document: string;
+  readonly partition: Partition;
+  readonly mergeEpoch: bigint;
+  readonly retainedFrom: bigint;
+  readonly revision: bigint;
+  readonly state;
+  readonly accepted;
+  readonly conflicts?: number;
+  readonly deletedRevision?: bigint;
+  readonly deletion?: ReturnType<typeof position>;
+
+  constructor(raw: WireDocumentHead, declared: Actor["inbox"], document: string) {
+    const live = "live" in raw;
+    const cut = live ? raw.live.cut : raw.deleted.previous;
+    this.document = cut.target.document;
+    this.partition = fromPartition(cut.target.partition);
+    const selected = fromPartition(declared);
+    if (
+      document !== this.document ||
+      selected.index !== this.partition.index ||
+      !isDeepStrictEqual(selected.interpretation.object, this.partition.interpretation.object) ||
+      selected.interpretation.revision < this.partition.interpretation.revision ||
+      (selected.interpretation.revision === this.partition.interpretation.revision &&
+        selected.interpretation.digest !== this.partition.interpretation.digest)
+    )
+      throw new IncompatibleNative("Foreign Document head");
+    this.mergeEpoch = positive(nativeWide(cut.merge_epoch));
+    this.revision = positive(nativeWide(cut.accepted_revision));
+    this.retainedFrom = positive(nativeWide(cut.retained_from));
+    this.accepted = position(cut.accepted);
+    this.state = Object.freeze({
+      bytes: positive(nativeWide(cut.state.bytes)),
+      digest: digest(cut.state.sha256),
+    });
+    if (
+      this.retainedFrom > this.revision ||
+      this.accepted.nextLsn === 0n ||
+      this.accepted.partition === 0n
+    )
+      throw new IncompatibleNative("Invalid Document revision");
+    if (live) {
+      this.conflicts = integer(raw.live.unresolved_conflicts, "conflicts", 0, 65535);
+      liveCuts.set(this, JSON.stringify(cut));
+    } else {
+      this.deletedRevision = nativeWide(raw.deleted.deleted_revision);
+      this.deletion = position(raw.deleted.accepted);
+      if (
+        this.deletedRevision !== this.revision + 1n ||
+        this.deletion.partition !== this.accepted.partition ||
+        this.deletion.nextLsn <= this.accepted.nextLsn
+      )
+        throw new IncompatibleNative("Invalid Document tombstone");
+    }
+    Object.freeze(this);
+  }
+}
+
 export class Turn {
   readonly #call: Invoke;
   readonly #scope: Ready["scope"];
   #closed = false;
   readonly input;
   readonly turn: bigint;
-  constructor(call: Invoke, event: Ready) {
+  readonly #document: Actor["document"];
+  constructor(call: Invoke, event: Ready, document: Actor["document"]) {
+    this.#document = document;
     this.#call = call;
     this.#scope = event.scope;
     this.turn = nativeWide(event.scope.turn);
@@ -392,6 +620,58 @@ export class Turn {
   }
   async emit(value: Uint8Array): Promise<void> {
     done(await this.#work({ emit: bytes(value) }));
+  }
+  async documentHead(document: Uint8Array): Promise<DocumentHead | undefined> {
+    const identity = documentId(document);
+    const result = await this.#work({ document_head: identity });
+    if (!("document_head" in result) || this.#document === null)
+      throw new IncompatibleNative("Unexpected Document head");
+    return result.document_head === null
+      ? undefined
+      : new DocumentHead(result.document_head, this.#document, identity);
+  }
+  async changeDocument(
+    document: Uint8Array,
+    mergeEpoch: bigint,
+    baseRevision: bigint,
+    change: DocumentChange,
+    byteLimit = 65536,
+  ): Promise<void> {
+    done(
+      await this.#work({
+        document_change: {
+          definition,
+          document: documentId(document),
+          merge_epoch: positive(mergeEpoch).toString(),
+          base_revision: wide(baseRevision).toString(),
+          change: encodeChange(change),
+          byte_limit: integer(byteLimit, "encoded change bytes", 1, 65536),
+        },
+      }),
+    );
+  }
+  async writeDocument(
+    document: Uint8Array,
+    basis: DocumentLineage,
+    operations: number,
+    payload: Uint8Array,
+  ): Promise<void> {
+    done(
+      await this.#work({
+        document_mutation: {
+          definition,
+          document: documentId(document),
+          lineage: lineage(basis),
+          operations: integer(operations, "operations", 1, 65535),
+          payload: bytes(payload),
+        },
+      }),
+    );
+  }
+  async deleteDocument(expected: DocumentHead): Promise<void> {
+    const cut = liveCuts.get(expected);
+    if (cut === undefined) throw new TypeError("Expected a live Document head");
+    done(await this.#work({ document_delete: JSON.parse(cut) as WireDocumentCut }));
   }
   async readTable(
     key: readonly { field: Field; cell: Cell }[],

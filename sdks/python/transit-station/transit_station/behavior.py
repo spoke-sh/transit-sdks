@@ -5,13 +5,14 @@ import base64
 from dataclasses import dataclass
 from enum import Enum
 import inspect
+import math
 from typing import Any, Callable, Literal
 
 from transit_client._native import encode
 from transit_client.errors import HandlerError, IncompatibleNative, TurnExpired, UncertainOperation
 from transit_client.types import integer, owned_bytes
 
-from . import catalog_values as v, logical_values as logical
+from . import catalog_values as v, logical_values as logical, document_collection as documents
 from .document_catalog import _basis
 
 
@@ -102,12 +103,14 @@ class Declaration:
     mailboxes: tuple[Partition, ...] = ()
     timers: Partition | None = None
     max_conflict_retries: int = 8
+    document: Partition | None = None
 
     def _wire(self) -> dict[str, object]:
         if len(self.mailboxes) > 4: raise ValueError('Too many declared mailboxes')
         return dict(definition=v.DEFINITION, connection=self.connection._wire(self.principal),
                     namespace=_wide(self.namespace), pid=_wide(self.pid), code=integer(self.code, 'code', maximum=0xffffffff),
                     workload=None if self.workload is None else v._digest(self.workload), behavior=v._digest(self.behavior),
+                    document=None if self.document is None else self.document._wire(),
                     control=_basis(self.control), state=_basis(self.state), table=_basis(self.table),
                     table_name=v._name(self.table_name), inbox=self.inbox._wire(), journal=self.journal._wire(),
                     outbox=self.outbox._wire(), lease_ms=_wide(self.lease_ms), limits=self.limits._wire(),
@@ -135,7 +138,7 @@ class Binding:
     @classmethod
     def restore(cls, saved: str) -> Binding:
         raw = v._object(v._saved(v._text(saved, 65536)), 'actor activation')
-        a = v._object(raw['actor'], 'definition connection namespace pid code workload behavior control state table table_name inbox journal outbox lease_ms limits transaction protocol mailboxes timers max_conflict_retries')
+        a = v._object(raw['actor'], 'definition connection namespace pid code workload behavior control state table document table_name inbox journal outbox lease_ms limits transaction protocol mailboxes timers max_conflict_retries')
         conn, principal = v._connection(a['connection'])
         t = v._object(a['limits'], 'bytes reads writes outputs')
         tx = v._object(a['transaction'], 'resident_bytes workspace_bytes participants statements savepoints')
@@ -148,7 +151,8 @@ class Binding:
                             TransactionLimits(v._decimal(tx['resident_bytes']), v._decimal(tx['workspace_bytes']),
                                               v._decimal(tx['participants']), v._decimal(tx['statements']), tx['savepoints']),
                             a['protocol'], a['workload'], tuple(Partition._decode(m) for m in a['mailboxes']),
-                            None if a['timers'] is None else Partition._decode(a['timers']), a['max_conflict_retries'])
+                            None if a['timers'] is None else Partition._decode(a['timers']), a['max_conflict_retries'],
+                            None if a['document'] is None else Partition._decode(a['document']))
         result = cls(actor, v._decimal(activation['principal'], 0), v._decimal(activation['generation']))
         if result._wire() != raw: raise ValueError('Invalid or foreign Station binding')
         return result
@@ -301,6 +305,121 @@ class Session:
         return turn.finish()
 
 
+@dataclass(frozen=True, slots=True)
+class DocumentDot:
+    replica: bytes = bytes(16)
+    sequence: int = 0
+    ordinal: int = 0
+
+    def _wire(self) -> dict[str, object]:
+        return dict(replica=v._hex(owned_bytes(self.replica, 16).hex(), 16, True).hex(),
+                    sequence=_wide(self.sequence, 0), ordinal=integer(self.ordinal, 'operation ordinal', minimum=0, maximum=65535))
+
+
+@dataclass(frozen=True, slots=True)
+class DocumentScalar:
+    kind: Literal['null_value', 'map', 'boolean', 'signed', 'unsigned', 'float', 'string', 'binary']
+    value: None | int | bool | float | str | bytes = None
+
+    def _wire(self) -> dict[str, object]:
+        value = self.value
+        if self.kind in ('null_value', 'map') and value is None: encoded = {}
+        elif self.kind == 'boolean' and type(value) is bool: encoded = value
+        elif self.kind == 'unsigned': encoded = str(v._wide(value, minimum=0))
+        elif self.kind == 'signed': encoded = str(integer(value, 'signed scalar', minimum=-(1 << 63), maximum=(1 << 63)-1))
+        elif self.kind == 'float' and type(value) is float and math.isfinite(value): encoded = value
+        elif self.kind == 'string' and isinstance(value, str): encoded = value
+        elif self.kind == 'binary' and isinstance(value, bytes): encoded = _binary(value)
+        else: raise ValueError('Invalid causal Document scalar')
+        return {self.kind: encoded}
+
+
+@dataclass(frozen=True, slots=True)
+class MapEdit:
+    field: str
+    value: DocumentScalar | None
+    object: DocumentDot = DocumentDot()
+    observed: tuple[DocumentDot, ...] = ()
+
+    def _wire(self) -> dict[str, object]:
+        return dict(field=self.field, object=self.object._wire(), observed=[dot._wire() for dot in self.observed],
+                    value=None if self.value is None else self.value._wire())
+
+
+@dataclass(frozen=True, slots=True)
+class CausalChange:
+    replica: bytes
+    sequence: int
+    edits: tuple[MapEdit, ...]
+
+    def _wire(self) -> dict[str, object]:
+        return dict(causal=dict(replica=documents._nonzero(owned_bytes(self.replica, 16).hex(), 16).hex(),
+                                sequence=_wide(self.sequence), edits=[edit._wire() for edit in self.edits]))
+
+
+@dataclass(frozen=True, slots=True)
+class OrderedNode:
+    depth: int
+    kind: Literal['map', 'list', 'element', 'attribute', 'string', 'binary', 'number', 'boolean',
+                  'signed', 'unsigned', 'float', 'null_value', 'missing', 'type_error', 'conflict',
+                  'text', 'comment', 'processing_instruction']
+    name: str = ''
+    value: bytes = b''
+    span: tuple[int, int, int] | None = None
+
+    def _wire(self) -> dict[str, object]:
+        span = self.span
+        return dict(depth=documents._u32(self.depth, 0), kind=self.kind, name=self.name, value=_binary(self.value),
+                    span=None if span is None else dict(part=_wide(span[0]), start=_wide(span[1], 0), end=_wide(span[2], 0)))
+
+
+@dataclass(frozen=True, slots=True)
+class OrderedChange:
+    nodes: tuple[OrderedNode, ...]
+    path: tuple[int, ...] = ()
+    parts: tuple[tuple[int, bytes], ...] = ()
+
+    def _wire(self) -> dict[str, object]:
+        return dict(ordered=dict(path=[documents._u32(child, 0) for child in self.path],
+                                 parts=[dict(id=_wide(part), content=_binary(data)) for part, data in self.parts],
+                                 nodes=[node._wire() for node in self.nodes]))
+
+
+@dataclass(frozen=True, slots=True)
+class DocumentReplica:
+    identity: bytes
+    sequence: int
+
+
+@dataclass(frozen=True, slots=True)
+class DocumentLineage:
+    profile: Literal['causal_crdt', 'versioned']
+    merge_epoch: int
+    base_revision: int
+    replica: DocumentReplica | None = None
+    parent_revision: int | None = None
+    raw_span: tuple[int, int, int] | None = None
+
+    def _wire(self) -> dict[str, object]:
+        profile = v._one_of(self.profile, ('causal_crdt', 'versioned'))
+        epoch, base = _wide(self.merge_epoch), _wide(self.base_revision, 0)
+        parent = None if self.parent_revision is None else _wide(self.parent_revision)
+        if profile == 'causal_crdt' and (parent is not None or self.replica is None):
+            raise ValueError('A causal change requires a replica and sequence')
+        if parent is not None and (self.base_revision == 0 or parent == base): raise ValueError('Invalid Document parent')
+        replica = None
+        if self.replica is not None:
+            sequence = v._wide(self.replica.sequence)
+            replica = dict(id=documents._nonzero(self.replica.identity.hex(), 16).hex(), epoch=epoch,
+                           sequence=str(sequence), preceding_sequence=str(sequence - 1))
+        span = None
+        if self.raw_span is not None:
+            part, start, end = self.raw_span
+            if end < start: raise ValueError('Invalid Document byte span')
+            span = dict(part_id=documents._u32(part), byte_start=documents._u32(start, 0), byte_end=documents._u32(end, 0))
+        return dict(profile=profile, merge_epoch=epoch, base_revision=base, parent_revision=parent, replica=replica, raw_span=span)
+
+
 class Turn:
     """Borrowed callback scope. Its input and returned values are owned Python data."""
     def __init__(self, call: Call, binding: Binding, raw: object):
@@ -335,6 +454,28 @@ class Turn:
     def delete(self, key: bytes) -> None: _done(self._work('delete', _binary(key)))
     def journal(self, value: bytes) -> None: _done(self._work('journal', _binary(value)))
     def emit(self, value: bytes) -> None: _done(self._work('emit', _binary(value)))
+
+    def document_head(self, document: bytes) -> documents.Head | None:
+        identity = documents._nonzero(document.hex(), 16)
+        raw = v._object(self._work('document_head', identity.hex()), 'document_head')['document_head']
+        partition = self._binding.actor.document
+        if partition is None: raise ValueError('Undeclared Station Document')
+        if raw is None: return None
+        head = documents.Head._for_partition(raw, partition._wire())
+        if head.document != identity: raise ValueError('Foreign Document head')
+        return head
+
+    def change_document(self, document: bytes, merge_epoch: int, base_revision: int, change: CausalChange | OrderedChange, *, byte_limit: int = 65536) -> None:
+        _done(self._work('document_change', dict(definition=v.DEFINITION, document=documents._nonzero(owned_bytes(document, 16).hex(), 16).hex(),
+                         merge_epoch=_wide(merge_epoch), base_revision=_wide(base_revision, 0), change=change._wire(),
+                         byte_limit=integer(byte_limit, 'encoded change bytes', maximum=65536))))
+
+    def write_document(self, document: bytes, lineage: DocumentLineage, operations: int, payload: bytes) -> None:
+        _done(self._work('document_mutation', dict(definition=v.DEFINITION, document=documents._nonzero(document.hex(), 16).hex(),
+                         lineage=lineage._wire(), operations=integer(operations, 'operations', maximum=65535), payload=_binary(payload))))
+
+    def delete_document(self, expected: documents.Head) -> None:
+        _done(self._work('document_delete', expected._live_cut()))
 
     def read_table(self, key: tuple[tuple[logical.Field, logical.Cell], ...]) -> tuple[tuple[logical.Field, logical.Cell], ...] | None:
         if len(key) > 128: raise ValueError('Too many Table key columns')

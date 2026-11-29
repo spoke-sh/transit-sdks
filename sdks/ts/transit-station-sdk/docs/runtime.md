@@ -75,3 +75,10 @@ implicitly. To decode one segment, install exactly `apache-arrow@21.2.0` and use
 [IPC reader](https://arrow.apache.org/js/current/) with copied input buffers and
 checks the native row count. It preserves int64 as `bigint`; converting it to
 `number` is an application decision. The core package loads without Arrow.
+
+Declare a Document partition on the behavior to use `turn.documentHead(id)`,
+`turn.changeDocument(id, mergeEpoch, baseRevision, change)` and
+`turn.deleteDocument(head)`. A read returns a live head, a tombstone, or
+`undefined` for an absent ID. Causal map edits and ordered tree changes use
+the shared Zig codec. Later reads in the same callback see the staged revision.
+The transaction decides those changes together with the input, state and outputs.

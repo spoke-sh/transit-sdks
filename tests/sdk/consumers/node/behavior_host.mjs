@@ -34,6 +34,21 @@ try {
     assert.equal(row.length,1);
     assert.deepEqual(row[0].cell,cell);
     assert.deepEqual(row[0].field.type,field.type);
+    if (caseName === 'decision') {
+      for (const byte of [13,14]) {
+        const id = new Uint8Array(16).fill(byte);
+        assert.equal(await turn.documentHead(id), undefined);
+        await turn.changeDocument(id, 1n, 0n, {kind:'causal', replica:new Uint8Array(16).fill(42),
+          sequence:1n, edits:[{field:'status',value:{kind:'string',value:'handled'}}]});
+        const head = await turn.documentHead(id);
+        assert.equal(head.revision, 1n);
+        assert.equal(head.deletedRevision, undefined);
+        if (byte === 14) {
+          await turn.deleteDocument(head);
+          assert.equal((await turn.documentHead(id)).deletedRevision, 2n);
+        }
+      }
+    }
     await turn.journal(encoder.encode('handled'));
     await turn.emit(expected);
   }

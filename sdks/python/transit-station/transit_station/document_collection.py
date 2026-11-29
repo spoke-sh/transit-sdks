@@ -208,6 +208,14 @@ class Head:
 
     @classmethod
     def _decode(cls, raw: object, receipt: dict[str, Any]) -> Head:
+        head = cls._for_partition(raw, receipt['cut']['target'])
+        observed = v._position(receipt['cut']['observed'])
+        if head.accepted.partition != observed.partition or (head.deletion or head.accepted).next_lsn > v._decimal(receipt['cut']['changed_next_lsn']):
+            raise ValueError('Document head outside the retained cut')
+        return head
+
+    @classmethod
+    def _for_partition(cls, raw: object, selected_partition: object) -> Head:
         kind, item = v._variant(raw)
         if kind == 'live':
             obj = v._object(item, 'cut unresolved_conflicts')
@@ -222,18 +230,25 @@ class Head:
         cut = v._object(cut, 'target merge_epoch retained_from accepted_revision state accepted')
         target = v._object(cut['target'], 'partition document')
         basis, partition = _partition(target['partition'])
-        selected, ordinal = _partition(receipt['cut']['target'])
+        selected, ordinal = _partition(selected_partition)
         pos = v._position(cut['accepted'])
-        observed = v._position(receipt['cut']['observed'])
         revision, retained = v._decimal(cut['accepted_revision']), v._decimal(cut['retained_from'])
         if (partition != ordinal or basis.object != selected.object or basis.revision > selected.revision or
-            (basis.revision == selected.revision and basis != selected) or pos.partition != observed.partition or
-            not pos.next_lsn or retained > revision or (deletion or pos).next_lsn > v._decimal(receipt['cut']['changed_next_lsn'])):
+            (basis.revision == selected.revision and basis != selected) or
+            not pos.next_lsn or retained > revision):
             raise ValueError('Document head outside the retained cut')
         if deletion and (deletion.partition != pos.partition or deletion.next_lsn <= pos.next_lsn or deleted != revision + 1):
             raise ValueError('Invalid Document tombstone')
         return cls(partition, _nonzero(target['document'], 16), basis, v._decimal(cut['merge_epoch']), retained, revision,
                    v._content(cut['state']), pos, conflicts, deleted, deletion)
+
+    def _live_cut(self) -> dict[str, object]:
+        if self.deleted_revision is not None: raise ValueError('Expected a live Document head')
+        partition = dict(definition=v.DEFINITION, interpretation=d._basis(self.interpretation), partition=_u32(self.partition, 0))
+        return dict(target=dict(partition=partition, document=_nonzero(self.document.hex(), 16).hex()),
+                    merge_epoch=str(v._wide(self.merge_epoch)), retained_from=str(v._wide(self.retained_from)),
+                    accepted_revision=str(v._wide(self.revision)), state=dict(bytes=str(v._wide(self.state.bytes)), sha256=v._digest(self.state.sha256)),
+                    accepted=self.accepted._wire())
 
 
 @dataclass(frozen=True, slots=True)

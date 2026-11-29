@@ -27,7 +27,7 @@ def exercise(language, packages, caller, profile, url, restart):
     with seed.open('x') as out:
         os.fchmod(out.fileno(), 0o600)
         out.write('1d' * 32)
-    for case in ('small', 'large', 'dispatch'):
+    for case in ('small', 'large', 'decision', 'dispatch'):
         def phase(name):
             subprocess.run([caller, url, 'station-transaction-' + name + '-' + case, profile], check=True, timeout=180)
         phase('setup')

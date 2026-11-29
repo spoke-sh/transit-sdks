@@ -30,6 +30,17 @@ with catalog.Client(endpoint, binding.principal, Path(seed), actor.connection, t
         assert turn.read_table(key) is None
         turn.table(f'INSERT INTO {actor.table_name} (id) VALUES ($1)', ((field.type, atom),))
         assert turn.read_table(key) == key
+        if case == 'decision':
+            for byte in (13, 14):
+                identity = bytes([byte]) * 16
+                assert turn.document_head(identity) is None
+                change = behavior.CausalChange(bytes([42])*16, 1, (behavior.MapEdit('status', behavior.DocumentScalar('string', 'handled')),))
+                turn.change_document(identity, 1, 0, change)
+                head = turn.document_head(identity)
+                assert head.document == identity and head.revision == 1 and head.deleted_revision is None
+                if byte == 14:
+                    turn.delete_document(head)
+                    assert turn.document_head(identity).deleted_revision == 2
         turn.journal(b'handled')
         turn.emit(expected)
 

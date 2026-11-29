@@ -130,3 +130,11 @@ Copied bytes/decoded batches neither extend a result's lifetime nor grant access
 to fetch more segments. External effects performed by a result callback still
 need their own recorded intent/idempotency policy; the enclosing turn is private
 until its receipt is confirmed.
+
+A behavior may declare one direct Document partition. In a callback,
+`turn.document_head(document)` reads a live head, a tombstone, or absence.
+`turn.change_document(document, merge_epoch, base_revision, change)` prepares
+a causal map edit or ordered tree change with the shared Zig codec. A
+successful call makes its revision visible to later reads in the same turn.
+Pass a live head to `turn.delete_document(head)` for conditional deletion.
+The transaction decides the Document changes with the input, state and outputs.
