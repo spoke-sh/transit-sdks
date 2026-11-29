@@ -29,8 +29,11 @@ public static partial class Catalog
             Principal = Zero(activation["principal"]);
             Generation = Wide(activation["generation"]);
             TableName = V.String(actor["table_name"]);
+            bool matchesWorkload = V.String(actor["workload_policy"]) == "fixed"
+                ? JsonNode.DeepEquals(actor["workload"], activation["workload"])
+                : actor["workload"] is null && activation["workload"] is not null;
             if (Wide(activation["realm"]) != Connection.Scope.Resource.Realm || V.Number(actor["connection"]!["principal"], 0) != Principal || Wide(activation["pid"]) != Pid ||
-                !JsonNode.DeepEquals(actor["workload"], activation["workload"]) ||
+                !matchesWorkload ||
                 !JsonNode.DeepEquals(actor["code"], activation["code"]) || activation["input"] != null)
                 throw new ArgumentException("Activation does not match the actor");
         }

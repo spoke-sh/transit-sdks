@@ -80,6 +80,7 @@ export interface Declaration {
   readonly pid: bigint;
   readonly code: number;
   readonly workload?: string;
+  readonly workloadPolicy?: "fixed" | "provider_activation";
   readonly behavior: string;
   readonly control: Interpretation;
   readonly state: Interpretation;
@@ -119,7 +120,10 @@ function requireBind(raw: unknown): Bind {
     x.realm !== String(a.connection.scope.realm) ||
     x.pid !== a.pid ||
     x.code !== a.code ||
-    x.workload !== a.workload ||
+    nativeWide(x.principal) !== BigInt(a.connection.principal) ||
+    (a.workload_policy === "fixed"
+      ? x.workload !== a.workload
+      : a.workload !== null || x.workload === null) ||
     nativeWide(x.generation) === 0n
   )
     throw new TypeError("Foreign Station activation");
@@ -149,7 +153,12 @@ export class Binding {
     this.#saved = JSON.stringify(b);
     Object.freeze(this);
   }
-  static declare(a: Declaration, principal: bigint, generation: bigint): Binding {
+  static declare(
+    a: Declaration,
+    principal: bigint,
+    generation: bigint,
+    activationWorkload?: string,
+  ): Binding {
     const tx = a.transaction;
     if (a.mailboxes.length > 4) throw new RangeError("Too many Station mailboxes");
     const actor: Actor = {
@@ -165,6 +174,7 @@ export class Binding {
       pid: positive(a.pid).toString(),
       code: integer(a.code, "code"),
       workload: a.workload === undefined ? null : digest(a.workload),
+      workload_policy: a.workloadPolicy ?? "fixed",
       behavior: digest(a.behavior),
       control: expected(a.control),
       state: expected(a.state),
@@ -201,7 +211,7 @@ export class Binding {
         principal: wide(principal).toString(),
         generation: positive(generation).toString(),
         code: actor.code,
-        workload: actor.workload,
+        workload: activationWorkload === undefined ? actor.workload : digest(activationWorkload),
         input: null,
       },
     });

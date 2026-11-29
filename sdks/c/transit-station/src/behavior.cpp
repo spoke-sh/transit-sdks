@@ -191,10 +191,13 @@ transit_sdk_error transit_station_binding_restore(transit_sdk_bytes saved, trans
         require(!table_name.empty() && table_name.find('\0') == std::string::npos, "station-table-name");
         const auto realm = connection.at("scope").at("realm").number(TRANSIT_CLIENT_MAX_COUNTER, false);
         const auto principal = connection.at("principal").number(TRANSIT_CLIENT_MAX_COUNTER);
+        const bool matches_workload = actor.at("workload_policy").string() == "fixed"
+                                          ? equal(actor.at("workload"), activation.at("workload"))
+                                          : actor.at("workload").is_null() && !activation.at("workload").is_null();
         require(ld::wide(activation.at("realm"), false) == realm && ld::wide(activation.at("principal")) == principal &&
                     ld::wide(activation.at("generation"), false) > 0 && equal(actor.at("pid"), activation.at("pid")) &&
                     equal(actor.at("code"), activation.at("code")) &&
-                    equal(actor.at("workload"), activation.at("workload")) && activation.at("input").is_null(),
+                    matches_workload && activation.at("input").is_null(),
                 "station-binding-identity");
         *out = binding.release();
     });

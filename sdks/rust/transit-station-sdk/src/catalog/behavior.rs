@@ -24,11 +24,18 @@ impl Binding {
         let pid = w(&actor["pid"], false)?;
         let principal = w(&activation["principal"], true)?;
         let generation = w(&activation["generation"], false)?;
+        let matches_workload = match actor["workload_policy"].as_str() {
+            Some("fixed") => activation["workload"] == actor["workload"],
+            Some("provider_activation") => {
+                actor["workload"].is_null() && !activation["workload"].is_null()
+            }
+            _ => false,
+        };
         if w(&activation["realm"], false)? != connection.scope().resource().realm()
             || principal != n(&actor["connection"]["principal"], true)?
             || activation["pid"] != actor["pid"]
             || activation["code"] != actor["code"]
-            || activation["workload"] != actor["workload"]
+            || !matches_workload
             || !activation["input"].is_null()
         {
             return Err(invalid());

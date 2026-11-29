@@ -21,8 +21,13 @@ module Transit
             @principal = Values.decimal(activation.fetch('principal'), min: 0)
             @pid = Values.decimal(actor.fetch('pid'))
             @table_name = Values.name(actor.fetch('table_name')).freeze
+            matches_workload = if actor.fetch('workload_policy') == 'fixed'
+                                 activation['workload'] == actor['workload']
+                               else
+                                 actor['workload'].nil? && !activation['workload'].nil?
+                               end
             unless activation['realm'] == connection.scope.resource.realm.to_s && @principal == conn.fetch('principal') && activation['pid'] == actor['pid'] &&
-                   activation['input'].nil? && activation['code'] == actor['code'] && activation['workload'] == actor['workload']
+                   activation['input'].nil? && activation['code'] == actor['code'] && matches_workload
               raise ArgumentError, 'Foreign Station activation'
             end
             Values.decimal(activation.fetch('generation'))

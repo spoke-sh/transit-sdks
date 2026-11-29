@@ -94,11 +94,13 @@ class Declaration:
     timers: Partition | None = None
     max_conflict_retries: int = 8
     document: Partition | None = None
+    workload_policy: Literal['fixed', 'provider_activation'] = 'fixed'
 
     def _wire(self) -> dict[str, object]:
         if len(self.mailboxes) > 4: raise ValueError('Too many declared mailboxes')
         return dict(definition=v.DEFINITION, connection=self.connection._wire(self.principal),
                     namespace=_wide(self.namespace), pid=_wide(self.pid), code=integer(self.code, 'code', maximum=0xffffffff),
+                    workload_policy=v._one_of(self.workload_policy, ('fixed', 'provider_activation')),
                     workload=None if self.workload is None else v._digest(self.workload), behavior=v._digest(self.behavior),
                     document=None if self.document is None else self.document._wire(),
                     control=_basis(self.control), state=_basis(self.state), table=_basis(self.table),
@@ -114,12 +116,19 @@ class Binding:
     actor: Declaration
     principal: int
     generation: int
+    activation_workload: str | None = None
 
     def _wire(self) -> dict[str, object]:
         actor = self.actor._wire()
+        workload = actor['workload'] if self.activation_workload is None else v._digest(self.activation_workload)
+        if self.actor.workload_policy == 'fixed':
+            if workload != actor['workload']: raise ValueError('Activation differs from fixed workload')
+        elif actor['workload'] is not None or workload is None:
+            raise ValueError('Provider activation requires a workload')
+        if self.actor.principal != self.principal: raise ValueError('Activation differs from actor principal')
         activation = dict(realm=_wide(self.actor.connection.scope.resource.realm), pid=actor['pid'],
                           principal=_wide(self.principal, 0), generation=_wide(self.generation), code=actor['code'],
-                          workload=actor['workload'], input=None)
+                          workload=workload, input=None)
         return dict(actor=actor, activation=activation)
 
     def save(self) -> str:
@@ -128,7 +137,7 @@ class Binding:
     @classmethod
     def restore(cls, saved: str) -> Binding:
         raw = v._object(v._saved(v._text(saved, 65536)), 'actor activation')
-        a = v._object(raw['actor'], 'definition connection namespace pid code workload behavior control state table document table_name inbox journal outbox lease_ms limits transaction protocol mailboxes timers max_conflict_retries')
+        a = v._object(raw['actor'], 'definition connection namespace pid code workload workload_policy behavior control state table document table_name inbox journal outbox lease_ms limits transaction protocol mailboxes timers max_conflict_retries')
         conn, principal = v._connection(a['connection'])
         t = v._object(a['limits'], 'bytes reads writes outputs')
         tx = v._object(a['transaction'], 'resident_bytes workspace_bytes participants statements savepoints')
@@ -142,8 +151,9 @@ class Binding:
                                               v._decimal(tx['participants']), v._decimal(tx['statements']), tx['savepoints']),
                             a['protocol'], a['workload'], tuple(Partition._decode(m) for m in a['mailboxes']),
                             None if a['timers'] is None else Partition._decode(a['timers']), a['max_conflict_retries'],
-                            None if a['document'] is None else Partition._decode(a['document']))
-        result = cls(actor, v._decimal(activation['principal'], 0), v._decimal(activation['generation']))
+                            None if a['document'] is None else Partition._decode(a['document']), a['workload_policy'])
+        result = cls(actor, v._decimal(activation['principal'], 0), v._decimal(activation['generation']),
+                     activation['workload'] if actor.workload_policy == 'provider_activation' else None)
         if result._wire() != raw: raise ValueError('Invalid or foreign Station binding')
         return result
 

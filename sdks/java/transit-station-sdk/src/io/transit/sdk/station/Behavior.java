@@ -63,10 +63,13 @@ public final class Behavior {
             pid = wide(actor.get("pid"));
             generation = wide(activation.get("generation"));
             table = Catalog.name(string(actor.get("table_name")));
+            boolean matchesWorkload = string(actor.get("workload_policy")).equals("fixed")
+                    ? actor.get("workload").equals(activation.get("workload"))
+                    : actor.get("workload").isJsonNull() && !activation.get("workload").isJsonNull();
             if (!wide(activation.get("realm")).equals(BigInteger.valueOf(connection.scope().resource().realm()))
                     || !zero(activation.get("principal")).equals(BigInteger.valueOf(principal))
                     || !pid.equals(wide(activation.get("pid"))) || !actor.get("code").equals(activation.get("code"))
-                    || !actor.get("workload").equals(activation.get("workload")) || !activation.get("input").isJsonNull())
+                    || !matchesWorkload || !activation.get("input").isJsonNull())
                 throw new IllegalArgumentException("Activation differs from its actor declaration");
             this.original = original;
         }

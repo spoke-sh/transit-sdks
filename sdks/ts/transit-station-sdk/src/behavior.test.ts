@@ -42,6 +42,18 @@ const binding = Binding.declare(
   1n,
 );
 const bind = JSON.parse(binding.save());
+test("provider activations carry their exact executable across binding recovery", () => {
+  const provider = structuredClone(bind);
+  provider.actor.workload_policy = "provider_activation";
+  assert.throws(() => Binding.restore(JSON.stringify(provider)), /activation/);
+  provider.activation.workload = "ab".repeat(32);
+  assert.deepEqual(JSON.parse(Binding.restore(JSON.stringify(provider)).save()), provider);
+  provider.actor.workload = provider.activation.workload;
+  assert.throws(() => Binding.restore(JSON.stringify(provider)), /activation/);
+  provider.actor.workload_policy = "fixed";
+  provider.activation.workload = "cd".repeat(32);
+  assert.throws(() => Binding.restore(JSON.stringify(provider)), /activation/);
+});
 const ready = {
   scope: { handle: "1", declaration: "cd".repeat(32), principal: "5", generation: "1", turn: "2" },
   claim_turn: "1",

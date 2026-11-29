@@ -22,12 +22,16 @@ restore(Saved) ->
             transit_catalog_value:validate(<<"BehaviorAction">>,#{<<"bind">> => Binding}),
             #{<<"actor">> := Actor, <<"activation">> := Activation} = Binding,
             #{<<"connection">> := Conn, <<"definition">> := Definition, <<"pid">> := Pid,
-              <<"workload">> := Workload, <<"code">> := Code} = Actor,
+              <<"workload">> := Workload, <<"workload_policy">> := Policy, <<"code">> := Code} = Actor,
             Definition = transit_catalog_value:definition(),
             Connection = transit_catalog_value:parse_connection(Conn),
             #{<<"scope">> := #{<<"realm">> := Realm}, <<"principal">> := Principal} = Conn,
             #{<<"realm">> := R, <<"principal">> := P, <<"generation">> := G, <<"input">> := null,
-              <<"pid">> := Pid, <<"code">> := Code, <<"workload">> := Workload} = Activation,
+              <<"pid">> := Pid, <<"code">> := Code, <<"workload">> := ActiveWorkload} = Activation,
+            true = case Policy of
+                <<"fixed">> -> Workload =:= ActiveWorkload;
+                <<"provider_activation">> -> Workload =:= null andalso ActiveWorkload =/= null
+            end,
             Realm = positive(R), Principal = transit_sdk_value:wide(P), positive(G), positive(Pid),
             #binding{saved=Data,connection=Connection,principal=Principal,actor=Actor,activation=Activation}
         catch _:_ -> transit_sdk_value:fail(invalid_argument,behavior_binding) end
