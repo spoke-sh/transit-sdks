@@ -1,18 +1,18 @@
 """Owned interactive Table relations; shared Zig code owns query semantics."""
 from __future__ import annotations
-import ctypes as c
 from dataclasses import dataclass, field
 import json
 from pathlib import Path
 import secrets
 from types import TracebackType
 from typing import Any, Callable, Literal, TypeVar, cast
-from transit_client._native import Library, encode, seed
-from transit_client._worker import Worker, owned_await
-from transit_client.errors import IncompatibleNative, UnsupportedCapability, native_error
+from transit_client._native import encode
+from transit_client._worker import owned_await
+from transit_client.errors import IncompatibleNative, UnsupportedCapability
 from transit_client.types import integer, owned_bytes
 from .catalog_values import Connection, Basis, Snapshot, Position, ObjectIdentity
 from . import catalog_values as v
+from ._query_handle import QueryHandle
 from .logical_values import Descriptor, ScalarType, DecimalType, TimestampType, field_from_wire, atom_from_wire
 
 T = TypeVar('T')
@@ -285,7 +285,7 @@ def _decode(parser: Callable[..., T], *args: object) -> T:
 def _closed(value: object) -> None: v._object(value, '')
 
 
-class Client:
+class Client(QueryHandle):
     """One active query and one owned native worker; close joins in-flight work."""
     def __init__(self, url: str, principal: int, seed_file: Path, catalogs: tuple[Connection, ...], options: Options, *,
                  timeout_ms: int = 5000, native_directory: Path | None = None, service_url: str | None = None) -> None:
@@ -299,18 +299,8 @@ class Client:
             definition=v.DEFINITION, catalogs=[item._wire(principal) for item in catalogs], options=options._wire(),
             service_url=None if service_url is None else v._text(service_url, 2048),
             spill_directory=v._text(str(options.spill_directory), 4096))))
-        endpoint = v._text(url, 2048).encode()
-        self._api = Library('station', Path(__file__).with_name('station-abi.json'), native_directory)
-        self._worker = Worker(self._api.contract['minimum_stack_bytes'])
-        self._handle = c.c_void_p()
-        def create() -> None:
-            key = seed(seed_file)
-            try:
-                status = self._api.lib.station_unified_query_create(1, endpoint, len(endpoint), key, config, len(config), c.byref(self._handle))
-                if status: raise native_error(status, phase='open_relational')
-            finally: c.memset(key, 0, 32)
+        super().__init__(url, seed_file, config, native_directory, 'open_relational')
         try:
-            self._worker.call(create)
             caps = v._object(self._call({'capabilities': {}}, 'capabilities'), 'definition sources active_queries page_rows interactive captured maintained consistency')
             v._definition(caps['definition'])
             if caps['interactive'] is not True or caps['page_rows'] != 1 or caps['active_queries'] != 1 or caps['consistency'] != 'independent_table_snapshots':
@@ -358,11 +348,6 @@ class Client:
     def close_query(self, reference: Reference) -> None:
         _decode(_closed, self._call({'close': reference._wire()}, 'closed'))
 
-    def _destroy(self) -> None:
-        self._api.lib.station_unified_query_destroy(self._handle)
-        self._handle = c.c_void_p()
-
-    def close(self) -> None: self._worker.close(self._destroy)
     def __enter__(self) -> Client: return self
     def __exit__(self, kind: type[BaseException] | None, value: BaseException | None, traceback: TracebackType | None) -> None: self.close()
 

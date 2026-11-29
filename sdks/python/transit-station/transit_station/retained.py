@@ -1,0 +1,156 @@
+"""Signed, resumable reads and cancellation for a finite retained query."""
+from __future__ import annotations
+
+import base64
+from dataclasses import dataclass
+from pathlib import Path
+from types import TracebackType
+from typing import Literal
+from transit_client._native import encode
+from transit_client.errors import IncompatibleNative
+from transit_client.types import integer, owned_bytes
+from . import catalog_values as v
+from ._query_handle import QueryHandle
+
+
+@dataclass(frozen=True, slots=True)
+class Reference:
+    """Saved language-neutral job slot and the original source policy objects."""
+    slot: str
+    database: int
+    schema: int
+    object_id: int
+    kind: Literal['table', 'kv', 'document']
+
+    def __post_init__(self) -> None:
+        slot = v._object(v._saved(self.slot), 'definition store upload job source request')
+        v._definition(slot['definition'])
+        store = v._interpretation(slot['store']).object
+        if slot['upload'] is not None:
+            upload = v._interpretation(slot['upload']).object
+            if upload.scope != store.scope or upload.branch != store.branch or upload == store:
+                raise ValueError('Upload and result stores must be distinct objects on the same branch')
+        job = v._object(slot['job'], 'scope principal operation')
+        if v._scope(job['scope']) != store.scope:
+            raise ValueError('Job and result store require the same catalog')
+        integer(job['principal'], 'principal', minimum=0)
+        integer(slot['source'], 'source', minimum=0, maximum=0xffffffff)
+        v._decimal(job['operation'])
+        v._content(slot['request'])
+        if self.kind not in ('table', 'kv', 'document'):
+            raise ValueError('Unknown retained source kind')
+        for native in (self.database, self.schema, self.object_id):
+            v._wide(native)
+        if len({self.database, self.schema, self.object_id}) != 3:
+            raise ValueError('Expected distinct policy objects')
+
+
+@dataclass(frozen=True, slots=True)
+class Cursor:
+    index: int = 0
+    rows: int = 0
+    previous: bytes = bytes(32)
+    done: bool = False
+    basis: bytes | None = None
+    schema: bytes | None = None
+
+    def __post_init__(self) -> None:
+        v._wide(self.index, 'index', 0)
+        v._wide(self.rows, 'rows', 0)
+        v._boolean(self.done)
+        for name in ('previous', 'basis', 'schema'):
+            value = getattr(self, name)
+            if value is None and name != 'previous':
+                continue
+            digest = owned_bytes(value, 32)
+            if len(digest) != 32:
+                raise ValueError('Expected a 32-byte retained query digest')
+            object.__setattr__(self, name, digest)
+        if self.index == 0:
+            if self.rows or self.done or any(self.previous) or self.basis is not None or self.schema is not None:
+                raise ValueError('Invalid start cursor')
+        elif self.basis is None or self.schema is None:
+            raise ValueError('Resuming requires the original basis and schema')
+
+    def _wire(self) -> dict[str, object]:
+        source = None
+        if self.basis is not None and self.schema is not None:
+            source = {'basis': self.basis.hex(), 'schema': self.schema.hex()}
+        return dict(index=str(self.index), rows=str(self.rows), previous=self.previous.hex(), done=self.done, source=source)
+
+    @classmethod
+    def _read(cls, data: object) -> Cursor:
+        fields = v._object(data, 'index rows previous done source')
+        source = v._object(fields['source'], 'basis schema')
+        return cls(v._decimal(fields['index']), v._decimal(fields['rows'], 0), v._hex(fields['previous'], 32, True),
+                   v._boolean(fields['done']), v._hex(source['basis'], 32, True), v._hex(source['schema'], 32, True))
+
+
+@dataclass(frozen=True, slots=True)
+class Page:
+    arrow: bytes
+    rows: int
+    total: int | None
+    cursor: Cursor
+
+
+@dataclass(frozen=True, slots=True)
+class Prepared:
+    """Save the original bytes before sending a cancellation."""
+    data: str
+
+    def __post_init__(self) -> None:
+        v._text(self.data, 16384)
+
+
+class Client(QueryHandle):
+    def __init__(self, url: str, principal: int, seed_file: Path, connection: v.Connection, result_url: str, *,
+                 timeout_ms: int = 5000, native_directory: Path | None = None) -> None:
+        config = encode(dict(timeout_ms=timeout_ms, retained=dict(url=v._text(result_url, 2048),
+                             connection=connection._wire(principal))))
+        super().__init__(url, seed_file, config, native_directory, 'open_retained_result')
+
+    def _call(self, action: object, recovery: bytes = b'') -> dict[str, object]:
+        message = encode({'retained': action})
+        def send() -> dict[str, object]:
+            received = self._api.call('station_unified_query_call', self._handle, message, len(message), recovery=recovery)
+            result = v._object(received, 'retained')['retained']
+            if not isinstance(result, dict) or len(result) != 1:
+                raise IncompatibleNative('Invalid retained query response')
+            return result
+        return self._worker.call(send)
+
+    def _prepare(self, action: object) -> Prepared:
+        return Prepared(v._text(v._object(self._call(action), 'prepared')['prepared'], 16384))
+
+    def prepare_read(self, reference: Reference, cursor: Cursor = Cursor()) -> Prepared:
+        authority = dict(database=str(reference.database), schema=str(reference.schema), table=str(reference.object_id))
+        return self._prepare({'read': dict(slot=v._saved(reference.slot), cursor=cursor._wire(),
+                             authority=authority, kind=reference.kind)})
+
+    def prepare_cancel(self, reference: Reference) -> Prepared:
+        return self._prepare({'cancel': dict(slot=v._saved(reference.slot), database=str(reference.database))})
+
+    def send(self, work: Prepared) -> Page | Literal['complete', 'cancelled']:
+        result = self._call({'send': work.data}, work.data.encode())
+        if 'phase' in result:
+            phase = result['phase']
+            if phase == 'complete': return 'complete'
+            if phase == 'cancelled': return 'cancelled'
+            raise IncompatibleNative('Invalid retained cancellation receipt')
+        value = v._object(v._object(result, 'page')['page'], 'cursor basis schema rows total arrow')
+        cursor = Cursor._read(value['cursor'])
+        if cursor.basis != v._hex(value['basis'], 32, True) or cursor.schema != v._hex(value['schema'], 32, True):
+            raise IncompatibleNative('Retained page source changed')
+        total = None if value['total'] is None else v._decimal(value['total'], 0)
+        if cursor.done != (total is not None) or (total is not None and total != cursor.rows):
+            raise IncompatibleNative('Invalid retained terminal count')
+        encoded = v._object(value['arrow'], 'base64')['base64']
+        if not isinstance(encoded, str) or len(encoded) > 87384:
+            raise IncompatibleNative('Invalid retained Arrow length')
+        arrow = base64.b64decode(encoded, validate=True)
+        return Page(owned_bytes(arrow, 65536), integer(value['rows'], 'rows', minimum=0, maximum=255), total, cursor)
+
+    def __enter__(self) -> Client: return self
+    def __exit__(self, kind: type[BaseException] | None, value: BaseException | None, traceback: TracebackType | None) -> None:
+        self.close()

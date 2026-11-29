@@ -80,3 +80,29 @@ release. Client destruction has the same retention boundary.
 one owned worker; cancelling an await does not release native operation ownership.
 Overlapping calls raise `Busy`, and `close()` joins outstanding work. An optional
 `service_url` selects the direct service separately from the authority URL.
+
+## Reading a retained query result
+
+A service-managed finite query supplies its original job slot, source kind and
+database, schema and source policy object IDs. Construct a `retained.Reference`
+from those values and open the requester with its current credential and the
+registered result endpoint. Start with an empty `retained.Cursor`. Each verified
+page returns Arrow IPC and the cursor for its successor. The cursor records the
+original schema, source basis, page commitment and cumulative row count.
+
+```python
+from transit_station import retained
+
+with retained.Client(url, principal, seed_file, connection, result_url) as requester:
+    work = requester.prepare_read(reference, cursor)
+    page = requester.send(work)
+    if isinstance(page, retained.Page):
+        consume_arrow(page.arrow, page.rows)
+        save_cursor(page.cursor)
+```
+
+Check the terminal count even when the last page contains zero rows. Presenting
+the terminal cursor again rechecks access and returns the same count with an
+empty byte buffer. Save a prepared cancellation before sending it. If the
+reply is lost, send the same signed bytes again to resolve the original outcome.
+A completed query reports `complete` when cancellation arrives after completion.

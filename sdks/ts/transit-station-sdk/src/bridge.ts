@@ -137,7 +137,7 @@ export class QueryBridge {
           !value.capabilities.document
         )
           throw new UnsupportedCapability("Native query caller lacks v1 capabilities");
-      } else {
+      } else if (config.relational) {
         const value = await bridge.call({ relational: { capabilities: {} } });
         if (
           !("relational" in value) ||
@@ -156,12 +156,15 @@ export class QueryBridge {
       throw error;
     }
   }
-  async call(action: UnifiedQueryAction): Promise<UnifiedQueryResult> {
+  async call(
+    action: UnifiedQueryAction,
+    mutation = "submit" in action,
+  ): Promise<UnifiedQueryResult> {
     return (await this.port.request(
       { unified_query: action },
       {
         phase: "unified-query",
-        mutation: "submit" in action,
+        mutation,
         validator: validation.UnifiedQueryResult,
       },
     )) as UnifiedQueryResult;

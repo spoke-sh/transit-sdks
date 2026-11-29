@@ -93,7 +93,34 @@ query scheduling.
 
 `Reference.save()` and `Reference.restore()` preserve the mandatory contract
 definition, query ID, plan and basis. The reference belongs to its live host;
-host replacement rejects it instead of rerunning the statement. Interactive
-references are not durable captured jobs or maintained result revisions. This
-SDK surface exposes interactive queries only; the typed Zig owner separately
-provides captured and maintained lifetimes.
+host replacement rejects it instead of rerunning the statement. For a service-managed finite result, open a requester using the original saved job slot.
+
+## Reading a retained query result
+
+A service-managed finite query supplies its original job slot, source kind and
+database, schema and source policy object IDs. Construct a `retained.Reference`
+from those values and open the requester with its current credential and the
+registered result endpoint. Start with an empty `retained.Cursor`. Each verified
+page returns Arrow IPC and the cursor for its successor. The cursor records the
+original schema, source basis, page commitment and cumulative row count.
+
+```ts
+import { retained } from "@transit/station";
+
+const requester = await retained.Client.open(config, credential, connection, resultUrl);
+try {
+  const page = await requester.send(await requester.prepareRead(reference, cursor));
+  if (typeof page !== "string") {
+    consumeArrow(page.arrow, page.rows);
+    saveCursor(page.cursor);
+  }
+} finally {
+  await requester.close();
+}
+```
+
+Check the terminal count even when the last page contains zero rows. Presenting
+the terminal cursor again rechecks access and returns the same count with an
+empty byte buffer. Save a prepared cancellation before sending it. If the
+reply is lost, send the same signed bytes again to resolve the original outcome.
+A completed query reports `complete` when cancellation arrives after completion.
