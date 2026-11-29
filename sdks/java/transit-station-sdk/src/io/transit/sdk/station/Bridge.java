@@ -14,6 +14,12 @@ final class Bridge implements Worker.State<Void> {
         return new Bridge(obj("url", client.endpoint().toString(), "seed_file", credential.seedFile().toString(), "timeout_ms", client.timeoutMillis(),
             "query_client", obj("connection", connection.wire(credential), "timeout_ms", client.timeoutMillis(), "tables", tables == null ? null : tables.wire(credential,connection))), client.nativeHost());
     }
+    static Bridge retained(ClientConfig client, Credential credential, Catalog.Connection connection, java.net.URI endpoint) {
+        ClientConfig result = new ClientConfig(endpoint, client.profile(), client.timeoutMillis(), client.nativeHost());
+        return new Bridge(obj("url", client.endpoint().toString(), "seed_file", credential.seedFile().toString(),
+            "query_client", obj("timeout_ms", client.timeoutMillis(), "retained", obj("connection", connection.wire(credential),
+            "url", result.endpoint().toString()))), client.nativeHost());
+    }
     static Bridge catalog(ClientConfig client, Credential credential, Catalog.Connection connection, String serviceUrl) {
         return new Bridge(obj("url", client.endpoint().toString(), "seed_file", credential.seedFile().toString(), "timeout_ms", client.timeoutMillis(),
             "catalog_client", obj("definition", Catalog.DEFINITION, "connection", connection.wire(credential), "timeout_ms", client.timeoutMillis(), "service_url", serviceUrl)), client.nativeHost());

@@ -1,0 +1,38 @@
+using System.Globalization;
+using System.Text.Json.Nodes;
+using Transit.Client;
+using Transit.Station.Sdk;
+using C = Transit.Station.Sdk.Catalog;
+
+static ulong Decimal(JsonNode? n) => ulong.Parse(n!.GetValue<string>(),CultureInfo.InvariantCulture);
+static string Text(JsonNode? n) => n!.GetValue<string>();
+static Bytes Digest(JsonNode? n) => new(Convert.FromHexString(Text(n)));
+static string Hex(Bytes b) => Convert.ToHexString(b.Copy()).ToLowerInvariant();
+static string Number(ulong n) => n.ToString(CultureInfo.InvariantCulture);
+var input=JsonNode.Parse(await Console.In.ReadToEndAsync())!;
+var config=input["config"]!;
+var c=config["connection"]!;
+var scope=c["scope"]!;
+var realm=scope["realm"]!.GetValue<ulong>();
+var connection=new C.Connection(new C.Scope(new ResourceRef(realm,scope["resource"]!.GetValue<ulong>()),Decimal(scope["catalog"])),c["audience"]!.GetValue<ulong>(),Decimal(c["branch"]),c["role"]?.GetValue<ulong>());
+var credential=new Credential(realm,c["principal"]!.GetValue<ulong>(),Text(config["seed"]));
+await using var client=await C.RetainedClient.OpenAsync(new ClientConfig(new Uri(Text(config["url"])),Profile.NativeV1,30000),credential,connection,new Uri(Text(config["result"])));
+var output=new JsonObject();
+if(input["signed"] is {} signed){
+    var reply=await client.SendAsync(C.RetainedWork.Restore(Text(signed)));
+    if(reply is C.RetainedDecision decision) output["phase"]=decision.Phase.ToString().ToLowerInvariant();
+    else if(reply is C.RetainedPage page) {
+        var cursor=page.Cursor;
+        output["cursor"]=new JsonObject{["index"]=Number(cursor.Index),["rows"]=Number(cursor.Rows),["done"]=cursor.Done,
+            ["previous"]=Hex(cursor.Previous),["basis"]=Hex(cursor.Source!.Basis),["schema"]=Hex(cursor.Source.Schema)};
+        output["count"]=page.Rows; output["total"]=page.Total is {} t ? Number(t):null;
+        output["arrow"]=Convert.ToBase64String(page.Arrow.Copy());
+    } else throw new InvalidOperationException("Unexpected query response");
+}else{
+    var r=input["reference"]!; var a=r["authority"]!;
+    var reference=new C.RetainedReference(r["slot"]!.ToJsonString(),Decimal(a["database"]),Decimal(a["schema"]),Decimal(a["table"]),C.RetainedKind.Table);
+    var cursor=input["cursor"] is {} prev ? new C.RetainedCursor(Decimal(prev["index"]),Decimal(prev["rows"]),Digest(prev["previous"]),prev["done"]!.GetValue<bool>(),new(Digest(prev["basis"]),Digest(prev["schema"]))):C.RetainedCursor.Start();
+    var work=Text(input["action"])=="cancel"?await client.PrepareCancelAsync(reference):await client.PrepareReadAsync(reference,cursor);
+    output["signed"]=work.Data;
+}
+Console.WriteLine(output.ToJsonString());

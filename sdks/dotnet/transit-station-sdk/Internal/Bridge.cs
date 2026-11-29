@@ -30,19 +30,33 @@ internal sealed class Bridge : IWorkerState<object?>
     }
     internal static Bridge OpenQuery(ClientConfig config, Credential identity, UnifiedQuery.Connection connection, UnifiedQuery.Tables? tables)
     {
+        var value = Value.Obj(("connection", connection.Wire(identity)), ("timeout_ms", config.TimeoutMillis), ("tables", tables?.Wire(identity, connection)));
+        var bridge = ConfiguredQuery(config, identity, value);
+        try {
+            var caps = Value.Object(bridge.UnifiedQuery(Value.Obj(("capabilities", Value.Obj())))["capabilities"]);
+            if (Value.Number(caps["version"], 1) != 1) throw Value.Incompatible("query-version");
+            foreach (string kind in new[] { "kv", "table", "document" }) if (!Value.Boolean(caps[kind])) throw Value.Incompatible("query-source");
+            return bridge;
+        } catch (Exception) { bridge.Dispose(); throw; }
+    }
+    internal static Bridge OpenRetained(ClientConfig config, Credential identity, Catalog.Connection connection, Uri resultUrl)
+    {
+        var result = new ClientConfig(resultUrl, config.Profile, config.TimeoutMillis, config.NativeDirectory);
+        return ConfiguredQuery(config, identity, Value.Obj(("timeout_ms",config.TimeoutMillis),
+            ("retained",Value.Obj(("connection",connection.Wire(identity)),("url",result.NativeEndpoint)))));
+    }
+    private static Bridge ConfiguredQuery(ClientConfig config, Credential identity, JsonObject value)
+    {
         Bridge bridge = new(config.NativeDirectory);
         try {
             byte[] endpoint = Value.Utf8.GetBytes(config.NativeEndpoint);
-            byte[] document = Value.Json(Value.Obj(("connection", connection.Wire(identity)), ("timeout_ms", config.TimeoutMillis), ("tables", tables?.Wire(identity, connection))));
+            byte[] document = Value.Json(value);
             byte[] seed = RawBridge.Seed(identity.SeedFile);
             try {
                 uint status = bridge.Api.station_unified_query_create(NativeApi.Version, endpoint, (nuint)endpoint.Length, seed, document, (nuint)document.Length, out bridge.queryClient);
                 if (status != 0) throw Value.NativeError(status, null, "query-create");
                 if (bridge.queryClient == IntPtr.Zero) throw Value.Incompatible("query-create");
             } finally { CryptographicOperations.ZeroMemory(seed); }
-            var caps = Value.Object(bridge.UnifiedQuery(Value.Obj(("capabilities", Value.Obj())))["capabilities"]);
-            if (Value.Number(caps["version"], 1) != 1) throw Value.Incompatible("query-version");
-            foreach (string kind in new[] { "kv", "table", "document" }) if (!Value.Boolean(caps[kind])) throw Value.Incompatible("query-source");
             return bridge;
         } catch (Exception) { bridge.Dispose(); throw; }
     }
