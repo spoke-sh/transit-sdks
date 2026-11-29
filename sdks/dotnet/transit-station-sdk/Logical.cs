@@ -265,7 +265,7 @@ public static class Logical
         budget.Enter(depth);
         return value switch {
             Missing => V.Obj(("missing", V.Obj())), Null => V.Obj(("null", V.Obj())), SourceTypeError error => V.Obj(("type_error", EnumName(error.Actual))),
-            Conflict conflict => V.Obj(("conflict", new JsonArray(conflict.Alternatives.Select(a => (JsonNode?)V.Obj(("counter", Exact(a.Counter)), ("replica", Exact(a.Replica)), ("ordinal", (uint)a.Ordinal), ("value", CellWire(a.Value, budget, depth)))).ToArray()))),
+            Conflict conflict => V.Obj(("conflict", new JsonArray(conflict.Alternatives.Select(a => (JsonNode?)V.Obj(("counter", Exact(a.Counter)), ("replica", Exact(a.Replica)), ("ordinal", (ulong)a.Ordinal), ("value", CellWire(a.Value, budget, depth)))).ToArray()))),
             Present present => V.Obj(("value", ValueWire(present.Value, budget, depth))), _ => throw Invalid("cell")
         };
     }
