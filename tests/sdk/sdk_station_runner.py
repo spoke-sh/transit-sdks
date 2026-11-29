@@ -195,7 +195,10 @@ def _run(node, cli, raw_library, install, label, cold, *, decode_block_repetitio
             for _ in range(8):
                 if observed['event'] in events:
                     return
-                transient = observed.get('code') in ('AuthorityTimeout', 'AuthorityUnavailable', 'HttpCapacity')
+                # The native client classifies a connection that closes before
+                # its reply as transport unavailability. Dispatch recovery below
+                # still requires the exact original signed bytes and receipt.
+                transient = observed.get('code') in ('AuthorityTimeout', 'AuthorityUnavailable', 'HttpCapacity', 'HttpConnectionClosing')
                 if observed['event'] == 'ReadUnavailable' and transient:
                     observed = one(child, deadline=deadline)
                     repeated_reads += 1
