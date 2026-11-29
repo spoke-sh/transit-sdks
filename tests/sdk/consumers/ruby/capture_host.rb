@@ -34,6 +34,20 @@ config = Transit::ClientConfig.new(url: url, profile: :native_v1, timeout_ms: 10
 credential = Transit::Credential.new(realm: resource.realm, principal: principal, seed_file: "#{base}.#{replay ? 'c-reader-seed' : 'seed'}")
 status = Integer(read.call('status'))
 C::Client.open(config, credential, binding.connection) do |client|
+  if phase == 'attempts'
+    client.create_capture(original)
+    client.configure_capture_attempts(original, 2)
+    next
+  elsif phase == 'followup'
+    request = ->(declaration) { C::Capture::Request.new(declaration: declaration, route: read.call('c-route'),
+        trust_digest: read.call('c-trust').unpack1('H*'), metadata: read.call('metadata'), data: read.call('batch')) }
+    parent = request.call(original)
+    child = request.call(C::Capture::Declaration.restore(read.call('child')))
+    link = client.followup_capture(parent, :retry, child)
+    check(link.ordinal == 2 && link.root == link.parent && link.root != link.child)
+    check(client.followup_capture(parent, :retry, child) == link)
+    next
+  end
   if replay
     rejected { client.open_replay(original.replay('00' * 32)) }
     reference = C::Replay::Reference.restore(original.replay(read.call('c-chain').unpack1('H*')).save)

@@ -42,7 +42,24 @@ proposal = json.loads(file('proposal').read_text())
 original = capture.Declaration.restore(json.dumps(proposal['capture']))
 protocol = original.protocol
 connection = binding.actor.connection
-if phase == 'replay':
+if phase in ('attempts', 'followup'):
+    with catalog.Client(endpoint, binding.principal, file('seed'), connection, timeout_ms=30000) as client:
+        if phase == 'attempts':
+            client.create_capture(original)
+            client.configure_capture_attempts(original, 2)
+        else:
+            child = capture.Declaration.restore(file('child').read_text())
+            call = proposal['request']['grpc']
+            parent = capture.Request(original, json.dumps(call['route']), proposal['trust_digest'],
+                                     b64decode(call['metadata']['base64']), b64decode(call['batch']['base64']))
+            next_request = replace(parent, declaration=child)
+            link = client.followup_capture(parent, 'retry', next_request)
+            assert link.root == link.parent != link.child and link.ordinal == 2 and link.policy == 11
+            async def recover():
+                async with catalog.AsyncClient(endpoint, binding.principal, file('seed'), connection, timeout_ms=30000) as replacement:
+                    assert await replacement.followup_capture(parent, 'retry', next_request) == link
+            asyncio.run(recover())
+elif phase == 'replay':
     observed = json.loads(file('replay').read_text())
     principal = observed['connection']['principal']
     assert principal != binding.principal and observed['capture'] == proposal['capture']

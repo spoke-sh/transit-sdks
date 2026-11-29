@@ -40,6 +40,22 @@ var config = new ClientConfig(new Uri(url), Profile.NativeV1, timeoutMillis: 100
 await using var client = await C.Client.OpenAsync(config, identity, binding.Connection);
 uint status = uint.Parse(Text("status").Trim());
 
+if (phase == "attempts") {
+    await client.CreateCaptureAsync(capture);
+    await client.ConfigureCaptureAttemptsAsync(capture, 2);
+    return;
+}
+if (phase == "followup") {
+    var child = C.CaptureDeclaration.Restore(Text("child"));
+    C.CaptureRequest Request(C.CaptureDeclaration declaration) =>
+        new(declaration, Text("c-route"), Read("c-trust"), Read("metadata"), Read("batch"));
+    var parent = Request(capture);
+    var next = Request(child);
+    var link = await client.FollowupCaptureAsync(parent, C.CaptureReason.Retry, next);
+    Check(link.Ordinal == 2 && link.Root == link.Parent && link.Root != link.Child);
+    Check(link == await client.FollowupCaptureAsync(parent, C.CaptureReason.Retry, next));
+    return;
+}
 if (replay) {
     await Rejected(async () => { await using var wrong = await client.OpenReplayAsync(capture.Replay(new Bytes(new byte[32]))); });
     var reference = C.ReplayReference.Restore(capture.Replay(Read("c-chain")).Save());

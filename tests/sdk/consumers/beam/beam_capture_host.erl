@@ -16,6 +16,18 @@ main(A,X,C,G,H,Args) ->
     {ok,Client} = C:open(#transit_config{url=Url,profile=native_v1,timeout_ms=10000},Cred,Conn),
     Status = binary_to_integer(File(<<"status">>)),
     try case Phase of
+        <<"attempts">> ->
+            {ok,ok}=X:create(Client,D),
+            {ok,ok}=X:configure_attempts(Client,D,2);
+        <<"followup">> ->
+            Options=#{endpoint_revision=>binary_to_integer(Revision),reconcile_before_ms=>binary_to_integer(Deadline)},
+            Prepared=grpc_request(G,File,Resource,binary_to_integer(Namespace),Options,
+                                  [{<<"idempotency-key">>,{literal,<<"original-application-key">>}}]),
+            {ok,Child}=X:restore(File(<<"child">>)),
+            Route=File(<<"c-route">>),Trust=File(<<"c-trust">>),
+            {ok,Before}=X:request(D,Route,Trust,Prepared),{ok,Next}=X:request(Child,Route,Trust,Prepared),
+            {ok,#{root:=Root,parent:=Root,child:=Id,ordinal:=2,policy:=11}=Link}=X:followup(Client,Before,retry,Next),
+            true=Id=/=Root, {ok,Link}=X:followup(Client,Before,retry,Next);
         <<"replay">> ->
             {ok,Wrong} = X:reference(D,<<0:256>>), {error,_} = X:open(Client,Wrong,captured),
             Chain = File(<<"c-chain">>), {ok,R} = X:reference(D,Chain), {ok,Reference}=X:restore_reference(X:save_reference(R)),
@@ -60,16 +72,7 @@ main(A,X,C,G,H,Args) ->
             finish(A,S,Handler,16)
     end after C:close(Client) end.
 prepare(grpc,G,_,File,Resource,Namespace,Options) ->
-    Request=#transit_grpc_request{method=#transit_grpc_method{path=File(<<"c-method">>),shape=unary,
-            descriptor_digest=File(<<"c-descriptor">>)},
-        metadata=[{<<"authorization">>,{secret,<<"peer">>,1}},{<<"x-original-bin">>,{literal,<<0,255,128>>}}]},
-    <<"GRB1",N:32/little,Data/binary>>=Batch=File(<<"batch">>), Messages=frames(Data), N=length(Messages),
-    {ok,Prepared}=G:prepare(Resource,Namespace,Request,Messages,Options),
-    {Batch,Metadata}=case Prepared of
-        #transit_grpc_prepared{batch=B,metadata=M}->{B,M};
-        #{batch:=B,metadata:=M}->{B,M}
-    end,
-    Metadata=File(<<"metadata">>), Prepared;
+    grpc_request(G,File,Resource,Namespace,Options,[]);
 prepare(http,_,H,File,Resource,Namespace,Options) ->
     Request=#transit_http_request{method=post,target=[{literal,<<"/committed">>}],
         headers=[{<<"Authorization">>,[{literal,<<"Bearer ">>},{secret,<<"peer">>,1}]}]},
@@ -78,6 +81,17 @@ prepare(http,_,H,File,Resource,Namespace,Options) ->
     {Body,Metadata}=case Prepared of
         #transit_http_prepared{body=B,metadata=M}->{B,M};
         #{body:=B,metadata:=M}->{B,M}
+    end,
+    Metadata=File(<<"metadata">>), Prepared.
+grpc_request(G,File,Resource,Namespace,Options,Extra) ->
+    Request=#transit_grpc_request{method=#transit_grpc_method{path=File(<<"c-method">>),shape=unary,
+            descriptor_digest=File(<<"c-descriptor">>)},
+        metadata=[{<<"authorization">>,{secret,<<"peer">>,1}},{<<"x-original-bin">>,{literal,<<0,255,128>>}}|Extra]},
+    <<"GRB1",N:32/little,Data/binary>>=Batch=File(<<"batch">>), Messages=frames(Data), N=length(Messages),
+    {ok,Prepared}=G:prepare(Resource,Namespace,Request,Messages,Options),
+    {Batch,Metadata}=case Prepared of
+        #transit_grpc_prepared{batch=B,metadata=M}->{B,M};
+        #{batch:=B,metadata:=M}->{B,M}
     end,
     Metadata=File(<<"metadata">>), Prepared.
 frames(<<>>) -> [];

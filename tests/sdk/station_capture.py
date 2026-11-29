@@ -12,7 +12,7 @@ from sdk.paths import ROOT
 from storage.tables.direct_table_service import run
 
 
-def exercise(worker, language, packages, caller, profile, url, restart, *, http=None, server=None):
+def exercise(worker, language, packages, caller, profile, url, restart, *, http=None, server=None, retry=False):
     root = profile.parent / 'installed-capture'
     if language == 'python':
         executable, env, _ = install_python(packages, root)
@@ -65,7 +65,10 @@ fn overlap(client: &mut Client, reference: &Reference) {
                        check=True, timeout=180)
 
     if http is None:
-        qualify(worker, *METHODS[0], caller, profile, url, restart, consumer=consumer)
+        if retry:
+            qualify(worker, *METHODS[0], caller, profile, url, restart, retry=True, policy_consumer=consumer)
+        else:
+            qualify(worker, *METHODS[0], caller, profile, url, restart, consumer=consumer)
     else:
         outcome = exercise_http(caller, http, server, profile, url, restart, "http_success", (), consumer=consumer)
         assert outcome['passed'] and outcome['peer_requests'] == 1
@@ -76,6 +79,7 @@ if __name__ == '__main__':
     node, caller, worker, language, packages, *http_tools = sys.argv[1:]
     node, caller, worker, packages = [str(Path(p).resolve(strict=True)) for p in (node, caller, worker, packages)]
     run(node, caller, 'station-transaction', station_case=lambda *args: exercise(worker, language, packages, *args))
+    run(node, caller, 'station-transaction', station_case=lambda *args: exercise(worker, language, packages, *args, retry=True))
     if http_tools:
         http, server = (str(Path(p).resolve(strict=True)) for p in http_tools)
         run(node, caller, 'station-transaction', station_case=lambda *args: exercise(worker, language, packages, *args, http=http, server=server))

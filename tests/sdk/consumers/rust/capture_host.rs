@@ -50,6 +50,28 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     )?;
     let config = ClientConfig::growing(&url)?.with_timeout(10000)?;
     let mut client = Client::open(config, credential, binding.connection().clone(), None)?;
+    if phase == "attempts" {
+        client.create_capture(&original)?;
+        client.configure_capture_attempts(&original, 2)?;
+        return Ok(());
+    }
+    if phase == "followup" {
+        let child = Declaration::restore(&fs::read_to_string(file("child"))?)?;
+        let route = fs::read_to_string(file("c-route"))?;
+        let trust = digest("c-trust");
+        let metadata = read("metadata")?;
+        let batch = read("batch")?;
+        let request = |declaration| Request::new(declaration, &route, Some(&trust), &metadata, &batch);
+        let parent = request(original)?;
+        let child = request(child)?;
+        let reason = transit_station_sdk::capture::Reason::Retry;
+        let receipt = client.followup_capture(&parent, reason, &child)?;
+        assert_eq!(receipt.ordinal, 2);
+        assert_eq!(receipt.root, receipt.parent);
+        assert_ne!(receipt.parent, receipt.child);
+        assert_eq!(client.followup_capture(&parent, reason, &child)?, receipt);
+        return Ok(());
+    }
     let status: u16 = fs::read_to_string(file("status"))?.trim().parse()?;
     if replay {
         let wrong = original.replay(&[0; 32])?;

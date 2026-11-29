@@ -11,7 +11,7 @@ def inputs(phase, base):
     capture = proposal['capture']
     protocol, request = next(iter(proposal['request'].items()))
     route = request['route']
-    if phase == 'prepare':
+    if phase in ('prepare', 'attempts'):
         file('c-protocol').write_text(protocol)
         if protocol == 'http':
             file('c-body').write_bytes(b64decode(request['body']['base64'], validate=True))
@@ -25,6 +25,9 @@ def inputs(phase, base):
         file('c-declaration').write_text(json.dumps(capture))
         file('c-route').write_text(json.dumps(route))
         file('c-trust').write_bytes(bytes.fromhex(proposal['trust_digest']))
+    if phase == 'followup':
+        for label, declaration in [('parent', capture), ('child', json.loads(file('child').read_text()))]:
+            file('c-' + label + '-request').write_text(json.dumps(dict(proposal, capture=declaration, ordinal=0)))
     reader = 0
     if phase == 'replay':
         reference = json.loads(file('replay').read_text())

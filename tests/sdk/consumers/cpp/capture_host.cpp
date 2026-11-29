@@ -60,6 +60,21 @@ int main(int argc, char **argv) {
         connection);
     const auto code = read(base, "status");
     const auto status = std::stoul(std::string(code.begin(), code.end()));
+    if (phase == "attempts") {
+        original.create(client);
+        original.configure_attempts(client, 2);
+        return 0;
+    }
+    if (phase == "followup") {
+        const auto parent = CaptureRequest::restore(read(base, "c-parent-request"));
+        const auto child = CaptureRequest::restore(read(base, "c-child-request"));
+        const auto first = parent.followup(client, TRANSIT_CAPTURE_RETRY, child);
+        const auto repeat = parent.followup(client, TRANSIT_CAPTURE_RETRY, child);
+        assert(first.evidence.root == first.evidence.parent && first.evidence.child != first.evidence.root);
+        assert(first.evidence.ordinal == 2 && repeat.evidence.ordinal == 2);
+        assert(!first.root_input.empty() && first.root_input == repeat.root_input);
+        return 0;
+    }
     if (replay) {
         rejected([&] { original.replay(client, CaptureDigest{}); });
         auto reader = original.replay(client, digest(base, "c-chain"));

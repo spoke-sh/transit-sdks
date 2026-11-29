@@ -6,6 +6,8 @@ defmodule ElixirCaptureAdapter do
   defdelegate max_members(declaration), to: Capture
   defdelegate request(declaration, route, trust, prepared), to: Capture
   defdelegate create(client, declaration), to: Capture
+  defdelegate configure_attempts(client, declaration, limit), to: Capture
+  defdelegate followup(client, parent, reason, child), to: Capture
 
   def prepare_member(client, request, ordinal),
     do: result(Capture.prepare_member(client, request, ordinal))

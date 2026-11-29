@@ -33,7 +33,30 @@ const client = await catalog.Client.open({url,profile:'native_v1',timeoutMs:1000
   new Credential(connection.scope.resource.realm,principal,seed), connection);
 const rejected = (error) => error instanceof TransitError && !(error instanceof UnknownOutcome);
 try {
-  if (phase === 'replay') {
+  if (phase === 'attempts') {
+    await client.createCapture(original);
+    await client.configureCaptureAttempts(original, 2);
+  } else if (phase === 'followup') {
+    const rpc = proposal.request.grpc;
+    const route = rpc.route;
+    const scope = route.scope;
+    const method = {path:scope.method, shape:scope.shape, descriptorDigest:Buffer.from(scope.descriptor_digest, 'hex')};
+    const metadata = [{name:'authorization', value:{kind:'secret',binding:'peer',version:1n}},
+      {name:'x-original-bin', value:{kind:'literal',bytes:Uint8Array.of(0,255,128)}},
+      {name:'idempotency-key', value:{kind:'literal',bytes:Buffer.from('original-application-key')}}];
+    const batch = Buffer.from(rpc.batch.base64, 'base64');
+    const prepared = await prepareGrpc(connection.scope.resource, BigInt(proposal.capture.namespace), {method,metadata},
+      framed(batch.subarray(8)), {endpointRevision:BigInt(route.revision),reconcileBeforeMs:Number(proposal.capture.deadline_ms)});
+    assert.deepEqual(Buffer.from(prepared.metadata), Buffer.from(rpc.metadata.base64, 'base64'));
+    const request = d => new capture.Request(d, JSON.stringify(route), proposal.trust_digest, prepared);
+    const parent = request(original);
+    const child = request(capture.Declaration.restore(JSON.stringify(await load('child'))));
+    const link = await client.followupCapture(parent, 'retry', child);
+    assert.equal(link.ordinal, 2);
+    assert.equal(link.root, link.parent);
+    assert.notEqual(link.root, link.child);
+    assert.deepEqual(await client.followupCapture(parent, 'retry', child), link);
+  } else if (phase === 'replay') {
     const observed = await load('replay');
     assert.deepEqual(observed.capture, proposal.capture);
     await assert.rejects(client.openReplay(original.replay('fe'.repeat(32))), rejected);

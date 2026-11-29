@@ -50,6 +50,22 @@ public final class CaptureHost {
         var identity = new Credential(resource.realm(), principal, file(replay ? "c-reader-seed" : "seed"));
         int status = Integer.parseInt(Files.readString(file("status")).strip());
         try (var client = Catalog.Client.open(config, identity, binding.connection())) {
+            if (phase.equals("attempts")) {
+                client.createCapture(capture).join();
+                client.configureCaptureAttempts(capture, 2).join();
+                return;
+            }
+            if (phase.equals("followup")) {
+                var child = Capture.Declaration.restore(Files.readString(file("child")));
+                var route = Files.readString(file("c-route"));
+                var trust = Optional.of(read("c-trust"));
+                var before = new Capture.Request(capture, route, trust, read("metadata"), read("batch"));
+                var next = new Capture.Request(child, route, trust, read("metadata"), read("batch"));
+                var link = client.followupCapture(before, Capture.Reason.RETRY, next).join();
+                assert link.ordinal() == 2 && link.parent().equals(link.root()) && !link.child().equals(link.root());
+                assert client.followupCapture(before, Capture.Reason.RETRY, next).join().equals(link);
+                return;
+            }
             if (replay) {
                 rejected(() -> client.openReplay(capture.replay(new Bytes(new byte[32])), Replay.Policy.CAPTURED).join());
                 var reference = Replay.Reference.restore(capture.replay(read("c-chain")).save());

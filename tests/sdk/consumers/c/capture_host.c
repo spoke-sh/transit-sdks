@@ -263,7 +263,27 @@ int main(int argc, char **argv) {
     config.timeout_ms = 10000;
     transit_station_catalog_client *client = NULL;
     checked(transit_station_catalog_open(&config, &credential, connection, NULL, &client));
-    if (reading)
+    if (!strcmp(phase, "attempts")) {
+        checked(transit_station_capture_create(client, capture));
+        checked(transit_station_capture_attempts(client, capture, 2));
+    } else if (!strcmp(phase, "followup")) {
+        transit_station_capture_request *parent = NULL, *child = NULL;
+        transit_sdk_bytes before = read_file("c-parent-request"), after = read_file("c-child-request");
+        checked(transit_station_capture_request_restore(before, &parent));
+        checked(transit_station_capture_request_restore(after, &child));
+        free((void *)before.data);
+        free((void *)after.data);
+        for (unsigned int i = 0; i < 2; ++i) {
+            transit_capture_lineage lineage;
+            transit_sdk_buffer root_input = {0};
+            checked(transit_station_capture_followup(client, parent, TRANSIT_CAPTURE_RETRY, child, &lineage, &root_input));
+            assert(lineage.root == lineage.parent && lineage.child != lineage.root && lineage.ordinal == 2);
+            assert(lineage.policy == 11 && lineage.reason == TRANSIT_CAPTURE_RETRY && root_input.size > 0);
+            transit_sdk_buffer_release(&root_input);
+        }
+        transit_station_capture_request_destroy(child);
+        transit_station_capture_request_destroy(parent);
+    } else if (reading)
         replay(client, capture, status, protocol);
     else {
         context ctx = {!strcmp(phase, "prepare"), protocol, capture, status};
