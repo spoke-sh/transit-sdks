@@ -39,7 +39,9 @@ static transit_station_catalog_document_declaration settle_document(const transi
 static void create_documents(transit_station_catalog_schema schema, uint64_t owner) {
     schema.object = object - 400; schema.primary_key = NULL; schema.primary_key_count = 0;
     transit_station_catalog_document_request request = {.kind = TRANSIT_CATALOG_CREATE, .identity = {object - 1000, 1}, .name = "c_notes",
-        .as.create = {owner, &schema}, .policy = {2, TRANSIT_CATALOG_DOCUMENT_VERSIONED, 1, 0, 0, 8, 4, TRANSIT_CATALOG_UTF8_BINARY},
+        .as.create = {owner, &schema}, .policy = {.partitions = 2, .profile = TRANSIT_CATALOG_DOCUMENT_VERSIONED, .key_column = 1,
+            .frequent_path_threshold = 8, .max_shredded_columns = 4,
+            .default_collation = TRANSIT_CATALOG_UTF8_BINARY, .representation = TRANSIT_CATALOG_DOCUMENT_TREE},
         .limits = {65536, 4096, 262144, 32, 16, 16}};
     transit_station_catalog_document_original *original = NULL;
     checked(transit_station_catalog_document_prepare(client, &request, &original));
