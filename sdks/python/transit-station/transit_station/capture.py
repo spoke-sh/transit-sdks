@@ -5,6 +5,7 @@ from dataclasses import dataclass, field
 import json
 from typing import Any, Literal
 
+from transit_client.errors import TransitError
 from transit_client.types import integer
 
 from . import catalog_values as v
@@ -114,6 +115,37 @@ class Lineage:
                    reason, v._decimal(decision['policy']), v._decimal(decision['revision']),
                    v._digest(row['root_digest']), v._digest(row['parent_digest']), v._digest(row['child_digest']),
                    v._digest(decision['context']), json.dumps(source, separators=(',', ':')))
+
+
+@dataclass(frozen=True, slots=True)
+class PreparationFailure:
+    declaration: str
+    proposal: str
+    input: str
+    diagnostic: dict[str, Any] = field(repr=False)
+
+    @classmethod
+    def _read(cls, value: object, original: Declaration) -> PreparationFailure:
+        row = v._object(value, 'declaration proposal input diagnostic')
+        saved = original._wire()
+        diagnostic = v._object(row['diagnostic'], 'version definition code category stage outcome evidence message cause identity location facts actions')
+        identity = v._object(diagnostic['identity'], 'domain id realm resource sequence')
+        if (diagnostic['version'] != 1 or v._definition(diagnostic['definition']) != v.DEFINITION or
+                diagnostic['code'] != 'exchange.preparation_failed' or diagnostic['stage'] != 'prepare' or
+                diagnostic['outcome'] != 'not_applicable' or diagnostic['evidence'] != 'domain_status' or
+                identity['domain'] != 'exchange' or identity['id'] != saved['id'] or
+                row['input'] != saved['input']):
+            raise ValueError('Foreign capture preparation evidence')
+        return cls(v._digest(row['declaration']), v._digest(row['proposal']),
+                   json.dumps(row['input'], separators=(',', ':')), diagnostic)
+
+
+class PreparationRefused(TransitError):
+    """The original validation evidence is durable. Its input still needs settlement."""
+    def __init__(self, failure: PreparationFailure) -> None:
+        self.failure = failure
+        super().__init__('Capture preparation failed validation', phase='prepare',
+                         code='exchange.preparation_failed', diagnostic=failure.diagnostic)
 
 
 @dataclass(frozen=True, slots=True)

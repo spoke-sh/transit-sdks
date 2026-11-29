@@ -4,7 +4,7 @@ import shutil
 import subprocess
 import sys
 
-from runtime.station.transactional import exercise_http
+from runtime.station.transactional import exercise_http, exercise_preparation
 from runtime.station.transactional_rpc import METHODS, qualify
 from sdk.direct_sdk_catalog import c_application, install_beam, install_c, install_dotnet, install_java, install_node, install_python, install_ruby, install_rust, reject_rust_consumer
 from sdk.consumers.c.capture_fixture import inputs
@@ -75,7 +75,25 @@ fn overlap(client: &mut Client, reference: &Reference) {
         print(f'{language}: one authenticated HTTP request and one offline replay verified.', flush=True)
 
 
+def preparation(packages, caller, profile, url, restart):
+    root = profile.parent / 'installed-preparation'
+    executable, env, _ = install_python(packages, root)
+    host = root / 'preparation_host.py'
+    shutil.copy2(ROOT / 'tests/sdk/consumers/python' / host.name, host)
+
+    def consumer(phase, endpoint, base):
+        subprocess.run([executable, '-IB', host, phase, endpoint, base], cwd=root, env=env, check=True, timeout=180)
+
+    result = exercise_preparation(caller, profile, url, restart, consumer)
+    assert result["passed"]
+    print("Installed Python recovered and settled both preparation failures.", flush=True)
+
+
 if __name__ == '__main__':
+    if sys.argv[1] == '--preparation':
+        node, caller, packages = [str(Path(p).resolve(strict=True)) for p in sys.argv[2:]]
+        run(node, caller, 'station-transaction', station_case=lambda *args: preparation(packages, *args))
+        raise SystemExit(0)
     node, caller, worker, language, packages, *http_tools = sys.argv[1:]
     node, caller, worker, packages = [str(Path(p).resolve(strict=True)) for p in (node, caller, worker, packages)]
     run(node, caller, 'station-transaction', station_case=lambda *args: exercise(worker, language, packages, *args))

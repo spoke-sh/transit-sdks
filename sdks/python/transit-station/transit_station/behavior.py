@@ -374,6 +374,10 @@ class Turn:
     def freeze_request(self, original: capture.Declaration) -> None:
         _done(self._work('freeze_request', original._wire()))
 
+    def complete_preparation(self, original: capture.Declaration) -> capture.PreparationFailure:
+        result = self._work('complete_preparation', original._wire())
+        return capture.PreparationFailure._read(v._object(result, 'not_dispatched')['not_dispatched'], original)
+
     def complete_caller(self, original: capture.Declaration) -> capture.Outcome:
         return capture.Outcome._read(self._work('complete_caller', original._wire()))
 

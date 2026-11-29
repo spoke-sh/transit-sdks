@@ -486,9 +486,20 @@ class Client:
         action = {'prepare': request._wire(ordinal)}
         raw = self._capture_call(dict(action))
         try:
+            if isinstance(raw, dict) and 'preparation_failure' in raw:
+                value = v._object(raw, 'preparation_failure')['preparation_failure']
+                raise capture.PreparationRefused(capture.PreparationFailure._read(value, request.declaration))
             return capture.MemberReceipt._read(raw, ordinal)
         except (KeyError, TypeError, ValueError) as exc:
             raise UncertainOperation(recovery=encode(action), phase='capture_member') from exc
+
+    def preparation_failure(self, original: capture.Declaration) -> capture.PreparationFailure | None:
+        return self._worker.call(lambda: self._preparation_failure(original))
+
+    def _preparation_failure(self, original: capture.Declaration) -> capture.PreparationFailure | None:
+        raw = self._capture_call({'preparation_failure': original._wire()})
+        evidence = v._object(raw, 'preparation_failure')['preparation_failure']
+        return None if evidence is None else capture.PreparationFailure._read(evidence, original)
 
     def abandon_capture(self, original: capture.Declaration) -> None:
         self._worker.call(lambda: self._capture_control('abandon', original))
@@ -758,6 +769,9 @@ class AsyncClient:
 
     async def prepare_capture_member(self, request: capture.Request, ordinal: int) -> capture.MemberReceipt:
         return await owned_await(self._owner._worker.submit(lambda: self._owner._prepare_capture_member(request, ordinal)))
+
+    async def preparation_failure(self, original: capture.Declaration) -> capture.PreparationFailure | None:
+        return await owned_await(self._owner._worker.submit(lambda: self._owner._preparation_failure(original)))
 
     async def abandon_capture(self, original: capture.Declaration) -> None:
         await owned_await(self._owner._worker.submit(lambda: self._owner._capture_control('abandon', original)))

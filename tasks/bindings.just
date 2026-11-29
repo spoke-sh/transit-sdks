@@ -373,12 +373,7 @@ connector-outcomes: python-build node-build rust-build ruby-build c-build java-b
 
 # Retain original accepted-call preparation failures across lost receipts and restart.
 connector-preparation: python-build
-    #!/usr/bin/env bash
-    set -euo pipefail
-    native_prefix=$(python3 -B upstream/tests/runner/launch.py tests/harness/native_artifacts.py prepare clients --optimize ReleaseSafe)
-    authority_prefix=$(python3 -B upstream/tests/runner/launch.py tests/harness/native_artifacts.py prepare authority --optimize ReleaseSafe)
-    python3 -B tests/runner/launch.py tests/sdk/sdk_grpc_runner.py "${authority_prefix}/bin/transit" "${native_prefix}/tests/native-client-fixture" "${native_prefix}/lib/libtransit_client.so" "${native_prefix}/bin/transit-station-http-worker" .cache/bindings/ReleaseSafe --protocol http --language python --preparation-failure
-    python3 -B tests/runner/launch.py tests/sdk/sdk_grpc_runner.py "${authority_prefix}/bin/transit" "${native_prefix}/tests/native-client-fixture" "${native_prefix}/lib/libtransit_client.so" "${native_prefix}/bin/transit-station-grpc-worker" .cache/bindings/ReleaseSafe --language python --preparation-failure
+    python3 -B tests/runner/launch.py tests/sdk/domain.py preparation .cache/bindings/ReleaseSafe/wheels
 
 # Crash after public RPC output commit and preserve a retired caller destination.
 grpc-faults: python-build

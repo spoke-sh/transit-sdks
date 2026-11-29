@@ -54,6 +54,9 @@ def run(schedule, arguments):
             driver = "upstream/tests/storage/tables/direct_table_service.py"
             if schedule == "captured":
                 driver = "upstream/tests/query/execution/direct_captured_query.py"
+            elif schedule == "preparation":
+                driver = "tests/sdk/station_capture.py"
+                args.insert(0, "--preparation")
             elif schedule == "capture":
                 driver = "tests/sdk/station_capture.py"
                 args.append(clients / "bin/transit-station-grpc-worker")
@@ -71,7 +74,7 @@ def run(schedule, arguments):
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("schedule", choices=("catalog", "relational", "captured", "unified", "native", "behavior", "capture", "examples"))
+    parser.add_argument("schedule", choices=("catalog", "relational", "captured", "unified", "native", "behavior", "capture", "preparation", "examples"))
     parser.add_argument("arguments", nargs=argparse.REMAINDER)
     args = parser.parse_args()
     run(args.schedule, args.arguments)
