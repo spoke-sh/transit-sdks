@@ -50,18 +50,24 @@ int main() {
     invalid([] { Atom::float64(std::numeric_limits<double>::quiet_NaN()); });
     invalid([] { Atom::utf8(std::string("\xc0\xaf", 2)); });
     const auto null = Cell::null(); const auto present = Cell::atom(Atom::signed_integer(7));
+    const Uint128 first_replica{1, 0};
+    const Uint128 largest_replica{UINT64_MAX, UINT64_MAX};
     for (const auto &v : {Cell::missing(), null, Cell::type_error(TRANSIT_LOGICAL_MAP), present,
         Cell::structure({null, present}), Cell::list({null, present}), Cell::array({present}),
         Cell::map({{Atom::utf8("x"), present}}), Cell::tagged_union(255, present), Cell::json("{\"x\":1}"),
-        Cell::conflict({{1, UINT64_MAX, present}, {UINT64_MAX, 1, null}})}) round(v);
-    auto deep = Cell::conflict({{1, 1, present}, {2, 1, null}});
+        Cell::conflict({{1, largest_replica, UINT16_MAX, present}, {UINT64_MAX, first_replica, 0, null}})}) round(v);
+    const auto same_counter = Cell::conflict({{1, largest_replica, 0, null}, {1, largest_replica, UINT16_MAX, present}});
+    const auto alternatives = Cell::decode(same_counter.encode()).alternatives();
+    assert(alternatives.size() == 2 && alternatives[1].ordinal == UINT16_MAX);
+    assert(std::memcmp(&alternatives[1].replica, &largest_replica, sizeof(Uint128)) == 0);
+    auto deep = Cell::conflict({{1, first_replica, 0, present}, {2, first_replica, 0, null}});
     for (size_t i = 0; i < 15; ++i) deep = Cell::list({deep});
     round(deep); invalid([&] { Cell::list({deep}); });
     auto deep_map = present; for (size_t i = 0; i < 15; ++i) deep_map = Cell::map({{Atom::signed_integer(1), deep_map}});
     round(deep_map);
-    invalid([&] { Cell::conflict({{2, 1, present}, {1, 1, null}}); });
-    invalid([&] { Cell::conflict({{1, 1, Cell::missing()}, {2, 1, null}}); });
-    invalid([&] { Cell::conflict({{0, 1, null}, {2, 1, null}}); });
+    invalid([&] { Cell::conflict({{2, first_replica, 0, present}, {1, first_replica, 0, null}}); });
+    invalid([&] { Cell::conflict({{1, first_replica, 0, Cell::missing()}, {2, first_replica, 0, null}}); });
+    invalid([&] { Cell::conflict({{0, first_replica, 0, null}, {2, first_replica, 0, null}}); });
     std::vector<Cell> cells(65535, null); round(Cell::list(cells));
     cells.push_back(null); invalid([&] { Cell::list(cells); });
     std::vector<std::pair<Atom, Cell>> entries(32767, {Atom::signed_integer(1), null}); round(Cell::map(entries));
