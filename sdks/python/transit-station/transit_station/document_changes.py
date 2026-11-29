@@ -6,11 +6,15 @@ import builtins
 import hashlib
 from dataclasses import dataclass
 import math
-from typing import Any, Literal
+from typing import Any, Literal, TYPE_CHECKING
 
 from transit_client._native import encode
 from transit_client.types import integer, owned_bytes
 from . import catalog_values as v, document_collection as documents, document_catalog as catalog
+
+if TYPE_CHECKING:
+    from . import document_revision
+
 
 def _binary(data: bytes, limit: int = 65536) -> dict[str, str]:
     return dict(base64=base64.b64encode(owned_bytes(data, limit)).decode('ascii'))
@@ -184,7 +188,22 @@ class DocumentLineage:
         return dict(profile=profile, merge_epoch=epoch, base_revision=base, parent_revision=parent, replica=replica, raw_span=span)
 
 
-Change = CausalChange | OrderedChange
+@dataclass(frozen=True, slots=True)
+class VersionedMerge:
+    expected: documents.Cut
+    base: document_revision.Receipt
+    left: document_revision.Receipt
+    right: document_revision.Receipt
+
+    def _wire(self) -> dict[str, object]:
+        pins = [pin._wire() for pin in (self.base, self.left, self.right)]
+        if any(pin['connection'] != pins[0]['connection'] for pin in pins[1:]):
+            raise ValueError('Merge inputs must belong to one Document connection')
+        return dict(merge=dict(expected=self.expected._wire(), base=pins[0]['receipt'],
+                               left=pins[1]['receipt'], right=pins[2]['receipt']))
+
+
+Change = CausalChange | OrderedChange | VersionedMerge
 
 
 @dataclass(frozen=True, slots=True)
@@ -207,7 +226,9 @@ def prepared(original: dict[str, Any], raw: object) -> Prepared:
     epoch, base = int(original['merge_epoch']), int(original['base_revision'])
     causal = original['change'].get('causal')
     if causal is None:
-        lineage = DocumentLineage('versioned', epoch, base)
+        merge = original['change'].get('merge')
+        parent = None if merge is None else min(v._decimal(merge['left']['through_revision']), v._decimal(merge['right']['through_revision']))
+        lineage = DocumentLineage('versioned', epoch, base, parent_revision=parent)
         operations = 1
     else:
         lineage = DocumentLineage('causal_crdt', epoch, base,

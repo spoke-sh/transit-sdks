@@ -9,7 +9,7 @@ from pathlib import Path
 import sys
 from transit_client import ResourceRef
 from transit_client.errors import TransitError
-from transit_station import document_changes as changes, catalog as m, document_catalog as docs, document_collection as col, document_source as document_source, logical as l, relational as r
+from transit_station import document_revision as revision, document_changes as changes, catalog as m, document_catalog as docs, document_collection as col, document_source as document_source, logical as l, relational as r
 
 
 async def resolve(value): return await value if inspect.isawaitable(value) else value
@@ -73,6 +73,31 @@ async def run(mode, config_file):
             assert error.status == 6 and error.diagnostic['outcome'] == 'unknown'
             assert not error.diagnostic_invalid
         else: raise AssertionError('Accepted lost reply was reported as certain')
+    async def merge_versions(base):
+        entry = (await resolve(client.lookup_document(document_name))).declaration
+        document = base.cut.document
+        parents = []
+        for index, value in enumerate((b'left', b'right'), 1):
+            change = await resolve(client.prepare_document_change(document, 1, index,
+                                   changes.OrderedChange((changes.OrderedNode(0, 'string', value=value),))))
+            original = client.bind_document_mutation(entry, 0, object_id - 1600 - index, change)
+            assert (await resolve(client.document_mutation(original))).accepted_revision == index + 1
+            read = client.prepare_document_revision(entry, 0, document, index + 1, object_id - 1610 - index,
+                                                    max_steps=4096, max_bytes=65536)
+            parents.append(await resolve(client.acquire_document_revision(read)))
+        left, right = parents
+        proposal = changes.VersionedMerge(right.cut, base, right, left)
+        merged = await resolve(client.prepare_document_change(document, 1, 3, proposal))
+        assert merged.payload.startswith(b'DMERGE01') and merged.lineage.parent_revision == 2
+        original = client.bind_document_mutation(entry, 0, object_id - 1620, merged)
+        accepted = await resolve(client.document_mutation(original))
+        assert accepted.accepted_revision == 4 and accepted.unresolved_conflicts == 1
+        for index, pin in enumerate(parents):
+            release = client.prepare_document_revision_release(pin, object_id - 1630 - index)
+            await resolve(client.release_document_revision(release))
+        assert await resolve(client.document_mutation(original, inspect_only=True)) == accepted
+        return accepted
+
     def saved_snapshot(): return m.Snapshot.restore((root / 'snapshot.json').read_text())
     async def open_retained():
         nonlocal opened, sources
@@ -114,6 +139,20 @@ async def run(mode, config_file):
                 tree = await resolve(client.prepare_document_change(document, 1, 0, causal))
                 assert tree.document == document and tree.payload.startswith(b'DCHANGE1') and tree.operations == 7
                 assert tree.lineage.replica == changes.DocumentReplica(replica, 1)
+                causal_schema = replace(document_schema, object_id=object_id - 450)
+                causal_name = name + '_replicas'
+                declaration = await resolve(client.prepare_document(causal_name, m.Identity(object_id - 1700),
+                    docs.Create(connection.role, causal_schema, replace(policy, profile='causal_crdt'), limits)))
+                causal_entry = await settle_document(declaration)
+                empty = await resolve(client.resynchronize_document(causal_entry, 0, document, replica))
+                assert empty.replica == replica and empty.head is None and empty.predecessor is None
+                original = client.bind_document_mutation(causal_entry, 0, object_id - 1701, tree)
+                applied = await resolve(client.document_mutation(original))
+                synced = await resolve(client.resynchronize_document(causal_entry, 0, document, replica))
+                assert synced.head.state == applied.state and synced.head.revision == applied.accepted_revision
+                assert synced.predecessor == revision.Predecessor(c['principal'], 1, 0)
+                other = await resolve(client.resynchronize_document(causal_entry, 0, document, b'X' * 16))
+                assert other.head == synced.head and other.predecessor is None
                 ordered = changes.OrderedChange((changes.OrderedNode(0, 'string', value=b'hello'),))
                 tree = await resolve(client.prepare_document_change(document, 1, 0, ordered))
                 assert tree.payload.startswith(b'DORDER01') and tree.lineage.profile == 'versioned'
@@ -139,6 +178,16 @@ async def run(mode, config_file):
                 assert await resolve(client.document_mutation(mutation, inspect_only=True)) is None
                 written = await resolve(client.document_mutation(mutation))
                 assert written.accepted_revision == 1 and written.unresolved_conflicts == 0 and written.accepted.next_lsn
+                read_original = client.prepare_document_revision(entry, 0, document, 1, object_id-1550,
+                                                                 max_steps=4096, max_bytes=65536)
+                assert await resolve(client.acquire_document_revision(read_original, inspect_only=True)) is None
+                point_pin = await resolve(client.acquire_document_revision(read_original))
+                assert point_pin.cut.document == document and point_pin.cut.state == written.state
+                accepted_change = await resolve(client.accepted_document_change(point_pin))
+                assert isinstance(accepted_change, revision.AcceptedMutation)
+                assert accepted_change.payload == tree.payload and accepted_change.operation == object_id-1450
+                assert accepted_change.principal == c['principal'] and accepted_change.accepted == written.accepted
+                persist(root / 'document-revision-pin.json', point_pin.save())
                 body = b' ' * document_source.CHUNK_BYTES + b'{"field":42}'
                 selection = document_source.Input(b'A'*32, bytes([1+offset])*16, object_id-1400, 0, b'D'*16, 'json',
                     document_source.ParserLimits(len(body),len(body),1,1,64,8,128,1,1,2*len(body)),1,
@@ -177,6 +226,16 @@ async def run(mode, config_file):
                 meta = await resolve(client.lookup_document(document_name))
                 assert observed_doc.resulting == meta.declaration
                 original_pin = col.Acquisition.restore((root / 'collection-request.json').read_text())
+                point_pin = revision.Receipt.restore((root / 'document-revision-pin.json').read_text())
+                accepted_change = await resolve(client.accepted_document_change(point_pin))
+                assert accepted_change.operation == object_id-1450 and accepted_change.payload.startswith(b'DORDER01')
+                merged = await merge_versions(point_pin)
+                point_release = client.prepare_document_revision_release(point_pin, object_id-1551)
+                released_point = await resolve(client.release_document_revision(point_release))
+                assert released_point == await resolve(client.release_document_revision(point_release, inspect_only=True))
+                try: await resolve(client.accepted_document_change(point_pin))
+                except TransitError: pass
+                else: raise AssertionError('Released revision disclosed the original change')
                 pin = col.Receipt.restore((root / 'collection-pin.json').read_text())
                 cursor = col.Cursor.restore((root / 'collection-cursor.json').read_text())
                 assert await resolve(client.acquire_document_collection(original_pin, inspect_only=True)) == pin
@@ -214,7 +273,7 @@ async def run(mode, config_file):
                 written = await resolve(client.document_mutation(mutation, inspect_only=True))
                 assert written.accepted_revision == 1 and written == await resolve(client.document_mutation(mutation))
                 assert [(head.document, head.state, head.partition) for head in new_page.heads] == [
-                    (bytes([7])*16, written.state, 0), (b'D'*16, accepted.state, 0)]
+                    (bytes([7])*16, merged.state, 0), (b'D'*16, accepted.state, 0)]
                 assert await resolve(client.release_document_collection(client.prepare_document_collection_release(new_pin,object_id-1402)))
                 release = client.prepare_document_collection_release(pin, object_id-1301)
                 persist(root / 'collection-release.json', release.save())

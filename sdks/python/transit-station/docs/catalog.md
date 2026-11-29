@@ -289,3 +289,26 @@ prepared)` freezes the target and payload commitment. Save this original before
 and pass `inspect_only=True` to look up the original outcome. Partition recovery
 can raise `document_collection.Recovering`. An accepted receipt includes the
 revision, state commitment and log position.
+
+### Reading a revision and merging ordered edits
+
+Use `prepare_document_revision` with the declaration, partition, Document ID,
+revision, operation ID and read budgets. An optional collection receipt binds
+this selection to its retained membership. Save the acquisition before sending
+it to `acquire_document_revision`. The receipt records the accepted cut and can
+be saved and restored across process replacement. Pass the receipt to
+`accepted_document_change` to read the original accepted mutation, including its
+payload, lineage and accepting principal, or the checkpoint cut for that revision.
+
+For a versioned Document, hold receipts for the common base and both edited
+revisions. Pass `VersionedMerge(expected, base, left, right)` to
+`prepare_document_change` with the expected head's epoch and revision. Bind and
+submit the resulting mutation through the same original-operation API. After
+acceptance, recovery of that operation works after the input pins are released.
+Use a fresh release operation ID with `prepare_document_revision_release`;
+`release_document_revision(release, inspect_only=True)` resolves its original outcome.
+
+For a causal Document, `resynchronize_document(declaration, partition, document,
+replica)` returns the observed head and the selected replica's predecessor when
+present. Use the returned epoch and sequence to prepare the next causal edit.
+A new replica can observe an existing head with no predecessor.

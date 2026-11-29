@@ -193,7 +193,7 @@ def initial_cursor(receipt: dict[str, Any], value: object) -> Cursor:
 
 
 @dataclass(frozen=True, slots=True)
-class Head:
+class Cut:
     partition: int
     document: bytes
     interpretation: v.Interpretation
@@ -202,6 +202,31 @@ class Head:
     revision: int
     state: v.Content
     accepted: v.Position
+
+    @classmethod
+    def _cut(cls, cut: object, selected_partition: object) -> Cut:
+        cut = v._object(cut, 'target merge_epoch retained_from accepted_revision state accepted')
+        target = v._object(cut['target'], 'partition document')
+        basis, partition = _partition(target['partition'])
+        selected, ordinal = _partition(selected_partition)
+        pos = v._position(cut['accepted'])
+        revision, retained = v._decimal(cut['accepted_revision']), v._decimal(cut['retained_from'])
+        if (partition != ordinal or basis.object != selected.object or basis.revision > selected.revision or
+            (basis.revision == selected.revision and basis != selected) or
+            not pos.next_lsn or retained > revision):
+            raise ValueError('Document head outside the retained cut')
+        return cls(partition, _nonzero(target['document'], 16), basis, v._decimal(cut['merge_epoch']),
+                   retained, revision, v._content(cut['state']), pos)
+
+    def _wire(self) -> dict[str, object]:
+        partition = dict(definition=v.DEFINITION, interpretation=d._basis(self.interpretation), partition=_u32(self.partition, 0))
+        return dict(target=dict(partition=partition, document=_nonzero(self.document.hex(), 16).hex()),
+                    merge_epoch=str(v._wide(self.merge_epoch)), retained_from=str(v._wide(self.retained_from)),
+                    accepted_revision=str(v._wide(self.revision)), state=dict(bytes=str(v._wide(self.state.bytes)), sha256=v._digest(self.state.sha256)),
+                    accepted=self.accepted._wire())
+
+@dataclass(frozen=True, slots=True)
+class Head(Cut):
     unresolved_conflicts: int | None
     deleted_revision: int | None
     deletion: v.Position | None
@@ -227,28 +252,16 @@ class Head:
             cut, conflicts = obj['previous'], None
             deleted, deletion = v._decimal(obj['deleted_revision']), v._position(obj['accepted'])
         else: raise ValueError('Unknown Document head')
-        cut = v._object(cut, 'target merge_epoch retained_from accepted_revision state accepted')
-        target = v._object(cut['target'], 'partition document')
-        basis, partition = _partition(target['partition'])
-        selected, ordinal = _partition(selected_partition)
-        pos = v._position(cut['accepted'])
-        revision, retained = v._decimal(cut['accepted_revision']), v._decimal(cut['retained_from'])
-        if (partition != ordinal or basis.object != selected.object or basis.revision > selected.revision or
-            (basis.revision == selected.revision and basis != selected) or
-            not pos.next_lsn or retained > revision):
-            raise ValueError('Document head outside the retained cut')
-        if deletion and (deletion.partition != pos.partition or deletion.next_lsn <= pos.next_lsn or deleted != revision + 1):
+        basis = Cut._cut(cut, selected_partition)
+        if deletion and (deletion.partition != basis.accepted.partition or deletion.next_lsn <= basis.accepted.next_lsn or deleted != basis.revision + 1):
             raise ValueError('Invalid Document tombstone')
-        return cls(partition, _nonzero(target['document'], 16), basis, v._decimal(cut['merge_epoch']), retained, revision,
-                   v._content(cut['state']), pos, conflicts, deleted, deletion)
+        return cls(basis.partition, basis.document, basis.interpretation, basis.merge_epoch, basis.retained_from,
+                   basis.revision, basis.state, basis.accepted, conflicts, deleted, deletion)
 
     def _live_cut(self) -> dict[str, object]:
         if self.deleted_revision is not None: raise ValueError('Expected a live Document head')
-        partition = dict(definition=v.DEFINITION, interpretation=d._basis(self.interpretation), partition=_u32(self.partition, 0))
-        return dict(target=dict(partition=partition, document=_nonzero(self.document.hex(), 16).hex()),
-                    merge_epoch=str(v._wide(self.merge_epoch)), retained_from=str(v._wide(self.retained_from)),
-                    accepted_revision=str(v._wide(self.revision)), state=dict(bytes=str(v._wide(self.state.bytes)), sha256=v._digest(self.state.sha256)),
-                    accepted=self.accepted._wire())
+        return self._wire()
+
 
 
 @dataclass(frozen=True, slots=True)

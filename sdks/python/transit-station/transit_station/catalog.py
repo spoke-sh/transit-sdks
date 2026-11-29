@@ -14,6 +14,7 @@ from . import document_changes as changes
 from . import behavior
 from . import document_catalog as documents
 from . import document_collection as collection
+from . import document_revision as revision
 from . import document_source as source
 from .catalog_values import (
     HistoryOperation as HistoryOperation,
@@ -64,7 +65,7 @@ from .catalog_values import (
 )
 
 T = TypeVar('T')
-Recovery: TypeAlias = changes.Mutation | source.Original | source.Step | collection.Acquisition | collection.Release | documents.Original | SavedIntent | Reference | SnapshotAcquisition | Snapshot | HistorySelectionStep | HistoryAcquisition | HistoryControl
+Recovery: TypeAlias = revision.Acquisition | revision.Release | changes.Mutation | source.Original | source.Step | collection.Acquisition | collection.Release | documents.Original | SavedIntent | Reference | SnapshotAcquisition | Snapshot | HistorySelectionStep | HistoryAcquisition | HistoryControl
 
 
 class Uncertain(UncertainOperation):
@@ -165,6 +166,32 @@ class _Queries:
         action = {'attached' if inspect_only else 'attach': prepared['attachment']}
         return _request({'documents': {'source': action}}, 'documents source',
                         lambda result: source.attached(original, result, inspect=inspect_only), None if inspect_only else original)
+
+    def acquire_document_revision(self, original: revision.Acquisition, inspect: bool) -> _Request[revision.Receipt | None]:
+        saved = original._checked(self.connection, self.principal)
+        work = dict(read=saved['request'])
+        action = dict(original=work) if inspect else dict(apply=dict(work=work, payload=None))
+        return _request({'documents': {'data': action}}, 'documents data',
+                        lambda result: revision.acquired(original, result, inspect), None if inspect else original)
+
+    def accepted_document_change(self, receipt: revision.Receipt) -> _Request[revision.AcceptedMutation | collection.Cut]:
+        pin = receipt._checked(self.connection, self.principal)['receipt']
+        return _request({'documents': {'data': {'accepted_change': pin}}}, 'documents data',
+                        lambda result: revision.accepted_change(receipt, result))
+
+    def release_document_revision(self, original: revision.Release, inspect: bool) -> _Request[Position | None]:
+        saved = original._checked(self.connection, self.principal)
+        work = dict(read_release=saved['release'])
+        action = dict(original=work) if inspect else dict(apply=dict(work=work, payload=None))
+        return _request({'documents': {'data': action}}, 'documents data',
+                        lambda result: revision.released(original, result, inspect), None if inspect else original)
+
+    def resynchronize_document(self, declaration: documents.Declaration, partition: int, document: bytes,
+                               replica: bytes) -> _Request[revision.Resynchronization]:
+        req = dict(target=revision.target(self.connection, declaration, partition, document),
+                   replica=collection._nonzero(replica.hex(), 16).hex())
+        return _request({'documents': {'data': {'resynchronize': req}}}, 'documents data',
+                        lambda result: revision.resynchronized(req, result))
 
     def prepare_document_collection(self, declaration: documents.Declaration, partition: int, operation: int,
                                     budget: collection.Budget) -> collection.Acquisition:
@@ -540,6 +567,30 @@ class Client:
     def attach_document_source(self, original: source.Original, *, inspect_only: bool = False) -> source.Attachment | None:
         return self._call(self._queries.attach_document_source(original, inspect_only))
 
+    def prepare_document_revision(self, declaration: documents.Declaration, partition: int, document: bytes,
+                                  selected_revision: int, operation: int, *, max_steps: int, max_bytes: int,
+                                  parent: collection.Receipt | None = None) -> revision.Acquisition:
+        queries = self._queries
+        return revision.prepare(queries.connection, queries.principal, declaration, partition, document,
+                                selected_revision, operation, max_steps, max_bytes, parent)
+
+    def acquire_document_revision(self, original: revision.Acquisition, *, inspect_only: bool = False) -> revision.Receipt | None:
+        return self._call(self._queries.acquire_document_revision(original, inspect_only))
+
+    def accepted_document_change(self, receipt: revision.Receipt) -> revision.AcceptedMutation | collection.Cut:
+        return self._call(self._queries.accepted_document_change(receipt))
+
+    def prepare_document_revision_release(self, receipt: revision.Receipt, operation: int) -> revision.Release:
+        receipt._checked(self._queries.connection, self._queries.principal)
+        return revision.prepare_release(receipt, operation)
+
+    def release_document_revision(self, original: revision.Release, *, inspect_only: bool = False) -> Position | None:
+        return self._call(self._queries.release_document_revision(original, inspect_only))
+
+    def resynchronize_document(self, declaration: documents.Declaration, partition: int, document: bytes,
+                               replica: bytes) -> revision.Resynchronization:
+        return self._call(self._queries.resynchronize_document(declaration, partition, document, replica))
+
     def prepare_document_collection(self, declaration: documents.Declaration, partition: int, operation: int,
                                     budget: collection.Budget) -> collection.Acquisition:
         return self._queries.prepare_document_collection(declaration, partition, operation, budget)
@@ -726,6 +777,30 @@ class AsyncClient:
 
     async def attach_document_source(self, original: source.Original, *, inspect_only: bool = False) -> source.Attachment | None:
         return await self._call(self._owner._queries.attach_document_source(original, inspect_only))
+
+    def prepare_document_revision(self, declaration: documents.Declaration, partition: int, document: bytes,
+                                  selected_revision: int, operation: int, *, max_steps: int, max_bytes: int,
+                                  parent: collection.Receipt | None = None) -> revision.Acquisition:
+        queries = self._owner._queries
+        return revision.prepare(queries.connection, queries.principal, declaration, partition, document,
+                                selected_revision, operation, max_steps, max_bytes, parent)
+
+    async def acquire_document_revision(self, original: revision.Acquisition, *, inspect_only: bool = False) -> revision.Receipt | None:
+        return await self._call(self._owner._queries.acquire_document_revision(original, inspect_only))
+
+    async def accepted_document_change(self, receipt: revision.Receipt) -> revision.AcceptedMutation | collection.Cut:
+        return await self._call(self._owner._queries.accepted_document_change(receipt))
+
+    def prepare_document_revision_release(self, receipt: revision.Receipt, operation: int) -> revision.Release:
+        receipt._checked(self._owner._queries.connection, self._owner._queries.principal)
+        return revision.prepare_release(receipt, operation)
+
+    async def release_document_revision(self, original: revision.Release, *, inspect_only: bool = False) -> Position | None:
+        return await self._call(self._owner._queries.release_document_revision(original, inspect_only))
+
+    async def resynchronize_document(self, declaration: documents.Declaration, partition: int, document: bytes,
+                               replica: bytes) -> revision.Resynchronization:
+        return await self._call(self._owner._queries.resynchronize_document(declaration, partition, document, replica))
 
     def prepare_document_collection(self, declaration: documents.Declaration, partition: int, operation: int,
                                     budget: collection.Budget) -> collection.Acquisition:
