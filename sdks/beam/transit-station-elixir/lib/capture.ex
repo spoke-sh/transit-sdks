@@ -24,7 +24,8 @@ defmodule Transit.Station.Sdk.Capture do
     result(:transit_capture.request(declaration, route, trust || :undefined, prepared))
   end
 
-  def preparation_failure(client, declaration), do: result(:transit_capture.preparation_failure(client, declaration))
+  def preparation_failure(client, declaration),
+    do: result(:transit_capture.preparation_failure(client, declaration))
 
   def create(client, declaration), do: result(:transit_capture.create(client, declaration))
 

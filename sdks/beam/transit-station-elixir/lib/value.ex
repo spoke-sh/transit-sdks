@@ -100,7 +100,6 @@ defmodule Transit.Station.Sdk.Value do
       completed_input: convert(completed)
     }
 
-
   def convert(
         {:transit_table_status, reference, state, route, admitted, completed, counts, rejection,
          witness}
