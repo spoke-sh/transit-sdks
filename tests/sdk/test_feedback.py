@@ -9,7 +9,7 @@ from unittest.mock import patch
 
 from harness.phases import Recorder
 from sdk import feedback
-from sdk.consumers.rust import rust_station_sdk as rust
+from sdk.consumers.rust import rust_station_lifetime as rust
 
 
 class Feedback(unittest.TestCase):
@@ -31,41 +31,43 @@ class Feedback(unittest.TestCase):
             self.assertEqual((result['scope'], result['outcome']), ('full', 'failed'))
             self.assertIn('deliberate-failure', (record.directory / 'full.log').read_text())
 
-    def test_rust_programs_are_built_once_but_installed_fresh_for_every_schedule(self):
+    def test_rust_lifetime_builds_once_and_provisions_each_history(self):
         with tempfile.TemporaryDirectory() as directory:
-            record = Recorder(Path(directory))
-            compiled = []
-            installations = []
-            def compile_programs(target, artifacts):
-                compiled.append(target)
-                for name in ('consumer', 'consumer-arrow', 'transit-rust-counter'):
-                    path = target / name
-                    path.write_text('#!/bin/sh\nprintf "installed\\n"\n')
-                    path.chmod(0o700)
-                return {'fixture': 'fresh'}
-            def schedule(node, cli, library, *args, **kwargs):
-                install = next(arg for arg in args if callable(arg))
-                with tempfile.TemporaryDirectory(dir=directory) as target:
-                    target = Path(target)
-                    installations.append(target)
-                    consumer = install(target)
-                    config = target / 'config.json'
-                    config.write_text('{"role":"query","arrow_adapter":true}')
-                    command = consumer.command('run', config)
-                    self.assertEqual(command[0], target / 'consumer-arrow')
-                    self.assertEqual(subprocess.check_output(command, text=True), 'installed\n')
-                    self.assertEqual(consumer.environment, {'fixture': 'fresh'})
-                    consumer.environment['fixture'] = 'mutated'
-                    command[0].write_text('private mutation')
-            with patch.object(rust, 'compile_consumer', side_effect=compile_programs), \
-                    patch.object(rust, 'schedule', side_effect=schedule), \
-                    patch('sdk.sdk_http_runner.run', side_effect=schedule), \
-                    patch('sdk.sdk_exchange_runner.run', side_effect=schedule), \
-                    patch('harness.phases.recorder', return_value=record):
-                rust.run('node', 'cli', 'library', 'artifacts', 'http', 'grpc')
-            self.assertEqual(len(compiled), 1)
-            self.assertEqual(len(set(installations)), 3)
-            self.assertTrue(all(not path.exists() for path in [*compiled, *installations]))
+            histories = []
+            calls = []
+            host = Path(directory) / 'installed-rust'
+            def provision(node, caller, mode, *, station_case):
+                self.assertEqual((node, caller, mode), ('node', 'caller', 'station-transaction'))
+                with tempfile.TemporaryDirectory(dir=directory) as data:
+                    profile = Path(data) / 'profile'
+                    history = Path(f'{profile}.station-exception.binding')
+                    history.write_bytes(b'original')
+                    histories.append(history)
+                    def restart():
+                        calls.append('restart')
+                    station_case(caller, profile, 'url', restart)
+                    self.assertEqual(history.read_bytes(), b'original')
+
+            def invoke(command, **kwargs):
+                if command[0] == host:
+                    seed, binding = command[2:]
+                    self.assertEqual(seed.parent, histories[-1].parent)
+                    self.assertEqual(seed.stat().st_mode & 0o777, 0o600)
+                    self.assertEqual(binding, histories[-1])
+                    calls.append('host')
+                else:
+                    calls.append(command[2])
+
+            with patch.object(rust, 'install_rust', return_value=({}, host)) as build, \
+                    patch.object(rust, 'reject_rust_consumer') as rejected, \
+                    patch.object(rust, 'run', side_effect=provision), \
+                    patch.object(rust.subprocess, 'run', side_effect=invoke):
+                rust.exercise(3, 'node', 'caller', Path('packages'))
+            build.assert_called_once()
+            rejected.assert_called_once()
+            self.assertEqual(len(set(histories)), 3)
+            self.assertEqual(calls, ['station-transaction-setup-exception', 'host', 'restart',
+                                     'station-transaction-recover-exception', 'station-transaction-verify-exception'] * 3)
 
 
 if __name__ == '__main__':

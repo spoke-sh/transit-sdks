@@ -1,3 +1,4 @@
+#[path = "rust_native_lifetime.rs"]
 mod native_lifetime;
 use std::{env, fs};
 use transit_client::{ClientConfig, Credential, ErrorKind};
@@ -32,14 +33,20 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     {
         let mut session = client.bind_behavior(binding.clone())?;
         let mut callbacks = 0;
+        let mut failed_claim = None;
         for _ in 0..16 {
             let result = session.step(FailurePolicy::BlockInput, |turn| {
                 callbacks += 1;
                 assert_eq!(turn.kind(), "cast");
                 // Stage a real write before application decoding fails. Recovery must discard it.
                 turn.put(b"value", b"uncommitted")?;
-                U64Codec.decode(turn.body())?;
-                panic!("malformed input decoded")
+                let error = U64Codec
+                    .decode(turn.body())
+                    .expect_err("malformed input decoded");
+                assert_eq!(error.kind, ErrorKind::Codec);
+                assert_eq!(error.phase, "example-format");
+                failed_claim = Some(turn.claim_turn());
+                Err(error)
             });
             match result {
                 Ok(Step::Recovering) => continue,
@@ -48,10 +55,23 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                     assert_eq!(error.phase, "example-format");
                     break;
                 }
+                Err(BehaviorError::Uncertain {
+                    binding: original,
+                    claim_turn,
+                    cause,
+                }) => {
+                    assert_eq!(cause.kind, ErrorKind::UnknownOutcome);
+                    assert_eq!(original.save(), binding.save());
+                    assert!(failed_claim.is_some() && claim_turn == failed_claim);
+                    // Only the independently reopened durable blocked input below
+                    // can establish that the failure decision actually landed.
+                    break;
+                }
                 other => panic!("unexpected decode outcome: {other:?}"),
             }
         }
         assert_eq!(callbacks, 1);
+        assert!(failed_claim.is_some());
     }
     // Destroy the native client, then recover through an independent binding.
     client.close()?;
