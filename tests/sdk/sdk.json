@@ -3,6 +3,61 @@
   "profile": "shared behavioral scenarios; Linux low-level bindings and qualified public SDK adapters",
   "scenarios": [
     {
+      "id": "direct-document-declaration-recovery",
+      "steps": [
+        "Prepare and save a partitioned Document declaration before admitting it.",
+        "Inspect the original after replacing the caller and node.",
+        "Alter, rename and drop against exact definitions and recover the original create result."
+      ],
+      "expected": {
+        "original_create_revision": 1,
+        "retired_revision": 4
+      },
+      "proofs": [
+        {
+          "task": "bindings::catalog-python",
+          "source": "tests/sdk/consumers/python/python_catalog_sdk.py",
+          "anchor": "lookup_document"
+        },
+        {
+          "task": "bindings::catalog-node",
+          "source": "tests/sdk/consumers/node/node_catalog_sdk.mjs",
+          "anchor": "lookupDocument"
+        },
+        {
+          "task": "bindings::catalog-rust",
+          "source": "tests/sdk/consumers/rust/rust_catalog_sdk.rs",
+          "anchor": "lookup_document"
+        },
+        {
+          "task": "bindings::catalog-ruby",
+          "source": "tests/sdk/consumers/ruby/ruby_catalog_sdk.rb",
+          "anchor": "lookup_document"
+        },
+        {
+          "task": "bindings::catalog-c",
+          "source": "tests/sdk/consumers/c/c_catalog_sdk.c",
+          "anchor": "recover_documents();"
+        },
+        {
+          "task": "bindings::catalog-c",
+          "source": "tests/sdk/consumers/cpp/cpp_catalog_sdk.cpp",
+          "anchor": "recover_documents(client);"
+        },
+        {
+          "task": "bindings::catalog-java",
+          "source": "tests/sdk/consumers/java/JavaCatalogSdk.java",
+          "anchor": "lookupDocument"
+        },
+        {
+          "task": "bindings::catalog-dotnet",
+          "source": "tests/sdk/consumers/dotnet/DotnetCatalogSdk.cs",
+          "anchor": "LookupDocumentAsync"
+        }
+      ],
+      "limits": "Installed declaration lifecycle for these caller profiles. Collection read and source publication use separate operations."
+    },
+    {
       "id": "direct-table-source-collations",
       "steps": [
         "Prepare Table query bundles with none, UTF8_BINARY, ASCII_CI and EBCDIC_CP037 declarations in all ten installed Station SDKs",
@@ -542,7 +597,7 @@
         {
           "task": "bindings::catalog-c",
           "source": "tests/sdk/direct_sdk_catalog.py",
-          "anchor": "('Client', 'Compiled', 'SavedIntent', 'Reference', 'SnapshotAcquisition', 'Snapshot')"
+          "anchor": "('Client', 'Compiled', 'SavedIntent', 'Reference', 'SnapshotAcquisition', 'Snapshot', 'DocumentOriginal')"
         },
         {
           "task": "bindings::catalog-c",
