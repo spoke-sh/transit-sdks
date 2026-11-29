@@ -3,7 +3,7 @@
 using namespace transit::sdk;
 namespace results = transit::sdk::station::retained;
 int main(int argc, char **argv) {
-    assert(argc == 12 || argc == 15 || argc == 21);
+    assert(argc == 12 || argc == 15 || argc == 18 || argc == 21 || argc == 24);
     const auto realm = number(argv[5]);
     station::catalog::Connection connection{
         {ResourceRef(realm, number(argv[7])), number(argv[8])}, number(argv[9]), number(argv[10]), {}};
@@ -24,8 +24,15 @@ int main(int argc, char **argv) {
     } else {
         results::Reference ref{std::move(original), number(argv[12]), number(argv[13]), number(argv[14]),
                                results::Source::Table};
-        const auto signed_work =
-            !strcmp(argv[1], "cancel") ? client.prepare_cancel(ref) : client.prepare_read(ref, cursor_args(argc, argv));
+        Bytes signed_work;
+        if (!strcmp(argv[1], "cancel")) {
+            signed_work = client.prepare_cancel(ref);
+        } else if (argc == 18 || argc == 24) {
+            results::Reference second{ref.slot, number(argv[argc-3]), number(argv[argc-2]), number(argv[argc-1]), results::Source::KeyValue};
+            signed_work = client.prepare_read_pair(ref, second, cursor_args(argc, argv));
+        } else {
+            signed_work = client.prepare_read(ref, cursor_args(argc, argv));
+        }
         assert(fwrite(signed_work.data(), 1, signed_work.size(), stdout) == signed_work.size());
     }
 }

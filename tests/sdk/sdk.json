@@ -285,8 +285,9 @@
         "rows": 41,
         "segments": 6,
         "reader_rotations": 10,
-        "terminal_reopens": 20,
-        "cancellation_observations": 20
+        "joined_rotations": 10,
+        "terminal_reopens": 30,
+        "cancellation_observations": 30
       },
       "proofs": [
         {

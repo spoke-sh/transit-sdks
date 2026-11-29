@@ -19,7 +19,7 @@ static inline void write_hex(const uint8_t *data, size_t n) {
 static inline transit_retained_cursor cursor_args(int argc, char **argv) {
     transit_retained_cursor cursor;
     memset(&cursor, 0, sizeof(cursor));
-    if (argc == 21) {
+    if (argc == 21 || argc == 24) {
         cursor.index = number(argv[15]);
         cursor.rows = number(argv[16]);
         cursor.done = number(argv[17]) == 1;

@@ -68,6 +68,8 @@ def exercise(packages, endpoint, profile, seed):
                 args.extend(ref['authority'][key] for key in ('database','schema','table'))
                 if cursor := operation.get('cursor'):
                     args.extend([cursor['index'],cursor['rows'],int(cursor['done']),cursor['previous'],cursor['basis'],cursor['schema']])
+                if action == 'read' and ref.get('secondary'):
+                    args.extend(ref['secondary'][key] for key in ('database','schema','table'))
             output = subprocess.check_output([*command,*map(str,args)],cwd=cwd,env=env,timeout=90)
             if action != 'send':
                 return dict(signed=output.decode())
@@ -82,12 +84,12 @@ def exercise(packages, endpoint, profile, seed):
     decoded = []
     terminal_reopens = 0
     cancellations = 0
-    for scenario, count, pages in [('original', 41, 6), ('queued', 2, 3)]:
+    for scenario, count, pages in [('original', 41, 6), ('queued', 2, 3), ('joined', 1, 2)]:
         ref = json.loads(Path(f'{profile}.result-{scenario}').read_bytes())
         config = dict(connection=ref['connection'], seed=str(seed), url=endpoint,
                       result=Path(f'{profile}.result-url').read_text())
         # Every installed signer and foreign reader handles each result shape.
-        for rotation in range(len(programs) if scenario == 'original' else 1):
+        for rotation in range(len(programs) if scenario in ('original', 'joined') else 1):
             cursor, rows = None, 0
             for index in range(pages):
                 signer = (index + rotation) % len(programs)
@@ -99,6 +101,8 @@ def exercise(packages, endpoint, profile, seed):
                     assert page['count'] == min(count - rows, 8)
                 else:
                     assert arrow and page['count'] == min(count - rows, 1)
+                    if scenario == 'joined' and index == 0:
+                        assert arrow == Path(f'{profile}.joined.arrow').read_bytes()
                 rows += page['count']
                 cursor = page['cursor']
                 assert int(cursor['rows']) == rows and int(cursor['index']) == index + 1
@@ -119,6 +123,7 @@ def exercise(packages, endpoint, profile, seed):
         'rows': min(rows for _, rows, _ in observed_original),
         'segments': min(pages for _, _, pages in observed_original),
         'reader_rotations': len(observed_original),
+        'joined_rotations': decoded.count(('joined',1,2)),
         'terminal_reopens': terminal_reopens,
         'cancellation_observations': cancellations,
     })

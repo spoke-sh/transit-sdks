@@ -43,8 +43,17 @@ public final class RetainedRequester {
                     cursor=new Retained.Cursor(v.get("index").getAsBigInteger(),v.get("rows").getAsBigInteger(),digest(v,"previous"),v.get("done").getAsBoolean(),
                         Optional.of(new Retained.Source(digest(v,"basis"),digest(v,"schema"))));
                 }
-                var work="cancel".equals(value(input,"action"))?client.prepareCancel(ref):client.prepareRead(ref,cursor);
-                output.addProperty("signed",work.join().save());
+                Retained.Prepared work;
+                if ("cancel".equals(value(input,"action"))) {
+                    work = client.prepareCancel(ref).join();
+                } else if (r.has("secondary") && !r.get("secondary").isJsonNull()) {
+                    var b = r.getAsJsonObject("secondary");
+                    var second = new Retained.Reference(ref.slot(),b.get("database").getAsBigInteger(),b.get("schema").getAsBigInteger(),b.get("table").getAsBigInteger(),Retained.Kind.KV);
+                    work = client.prepareReadPair(ref,second,cursor).join();
+                } else {
+                    work = client.prepareRead(ref,cursor).join();
+                }
+                output.addProperty("signed",work.save());
             }
         }
         System.out.println(output);

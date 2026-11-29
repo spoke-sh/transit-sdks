@@ -8,6 +8,7 @@ defmodule RetainedAdapter do
   defdelegate reference(saved, database, schema, object, kind), to: Retained
   defdelegate initial(), to: Retained
   defdelegate prepare_read(client, ref, cursor), to: Retained
+  defdelegate prepare_read_pair(client, first, second, cursor), to: Retained
   defdelegate prepare_cancel(client, ref), to: Retained
   defdelegate send(client, saved), to: Retained
   defdelegate close(client), to: Retained

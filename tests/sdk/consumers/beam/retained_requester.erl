@@ -23,7 +23,12 @@ main(Api) ->
                 {ok,Ref}=Api:reference(iolist_to_binary(json:encode(Slot)),binary_to_integer(D),binary_to_integer(S),binary_to_integer(T),table),
                 {ok,Work}=case Action of
                     <<"read">> -> Cursor=case maps:get(<<"cursor">>,In,null) of null->Api:initial(); Prev->cursor(Prev) end,
-                                 Api:prepare_read(Client,Ref,Cursor);
+                                 case maps:get(<<"secondary">>,maps:get(<<"reference">>,In),null) of
+                                     null -> Api:prepare_read(Client,Ref,Cursor);
+                                     #{<<"database">>:=BD,<<"schema">>:=BS,<<"table">>:=BT} ->
+                                         {ok,Second}=Api:reference(iolist_to_binary(json:encode(Slot)),binary_to_integer(BD),binary_to_integer(BS),binary_to_integer(BT),kv),
+                                         Api:prepare_read_pair(Client,Ref,Second,Cursor)
+                                 end;
                     <<"cancel">> -> Api:prepare_cancel(Client,Ref)
                 end,
                 #{signed=>Work}

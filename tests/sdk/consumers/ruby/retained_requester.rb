@@ -27,7 +27,15 @@ begin
     reference = r::Reference.new(slot: JSON.generate(ref.fetch('slot')), database: Integer(auth.fetch('database')),schema: Integer(auth.fetch('schema')),data_object: Integer(auth.fetch('table')),kind: :table)
     prev = input['cursor']
     cursor = prev ? r::Cursor.new(**prev.transform_keys(&:to_sym).merge(index: Integer(prev.fetch('index')),rows: Integer(prev.fetch('rows')))) : r::Cursor.new
-    work = input.fetch('action') == 'cancel' ? client.prepare_cancel(reference) : client.prepare_read(reference,cursor)
+    work = if input.fetch('action') == 'cancel'
+             client.prepare_cancel(reference)
+           elsif (b = ref['secondary'])
+             second = r::Reference.new(slot: reference.slot, database: Integer(b.fetch('database')),
+                 schema: Integer(b.fetch('schema')), data_object: Integer(b.fetch('table')), kind: :kv)
+             client.prepare_read_pair(reference, second, cursor)
+           else
+             client.prepare_read(reference,cursor)
+           end
     output = {signed: work.data}
   end
   puts JSON.generate(output)

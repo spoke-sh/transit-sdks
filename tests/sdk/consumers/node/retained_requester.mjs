@@ -44,10 +44,22 @@ try {
     const cursor = c
       ? new retained.Cursor(BigInt(c.index), BigInt(c.rows), c.previous, c.done, c.basis, c.schema)
       : new retained.Cursor();
-    const work =
-      value.action === "cancel"
-        ? await client.prepareCancel(ref)
-        : await client.prepareRead(ref, cursor);
+    const b = value.reference.secondary;
+    let work;
+    if (value.action === "cancel") {
+      work = await client.prepareCancel(ref);
+    } else if (b) {
+      const second = new retained.Reference(
+        ref.slot,
+        BigInt(b.database),
+        BigInt(b.schema),
+        BigInt(b.table),
+        "kv",
+      );
+      work = await client.prepareReadPair(ref, second, cursor);
+    } else {
+      work = await client.prepareRead(ref, cursor);
+    }
     output = { signed: work.data };
   }
   console.log(JSON.stringify(output));

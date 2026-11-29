@@ -32,7 +32,12 @@ if(input["signed"] is {} signed){
     var r=input["reference"]!; var a=r["authority"]!;
     var reference=new C.RetainedReference(r["slot"]!.ToJsonString(),Decimal(a["database"]),Decimal(a["schema"]),Decimal(a["table"]),C.RetainedKind.Table);
     var cursor=input["cursor"] is {} prev ? new C.RetainedCursor(Decimal(prev["index"]),Decimal(prev["rows"]),Digest(prev["previous"]),prev["done"]!.GetValue<bool>(),new(Digest(prev["basis"]),Digest(prev["schema"]))):C.RetainedCursor.Start();
-    var work=Text(input["action"])=="cancel"?await client.PrepareCancelAsync(reference):await client.PrepareReadAsync(reference,cursor);
+    C.RetainedWork work;
+    if (Text(input["action"])=="cancel") work=await client.PrepareCancelAsync(reference);
+    else if (r["secondary"] is {} b) {
+        var second=new C.RetainedReference(reference.Slot,Decimal(b["database"]),Decimal(b["schema"]),Decimal(b["table"]),C.RetainedKind.Kv);
+        work=await client.PrepareReadPairAsync(reference,second,cursor);
+    } else work=await client.PrepareReadAsync(reference,cursor);
     output["signed"]=work.Data;
 }
 Console.WriteLine(output.ToJsonString());

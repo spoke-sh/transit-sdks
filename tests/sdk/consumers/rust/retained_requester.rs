@@ -72,6 +72,15 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         };
         let work = if input["action"] == "cancel" {
             client.prepare_cancel(&reference)?
+        } else if let Some(b) = r["secondary"].as_object() {
+            let second = Reference::new(
+                &r["slot"].to_string(),
+                decimal(&b["database"]),
+                decimal(&b["schema"]),
+                decimal(&b["table"]),
+                SourceKind::Kv,
+            )?;
+            client.prepare_read_pair(&reference, &second, &cursor)?
         } else {
             client.prepare_read(&reference, &cursor)?
         };

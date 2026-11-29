@@ -34,6 +34,10 @@ def main():
         cursor = retained.Cursor() if current is None else retained.Cursor(
             int(current['index']), int(current['rows']), bytes.fromhex(current['previous']), current['done'],
             bytes.fromhex(current['basis']), bytes.fromhex(current['schema']))
+        if second := value['reference'].get('secondary'):
+            secondary = retained.Reference(reference.slot, int(second['database']), int(second['schema']),
+                                           int(second['table']), 'kv')
+            return dict(signed=client.prepare_read_pair(reference, secondary, cursor).data)
         return dict(signed=client.prepare_read(reference, cursor).data)
 
 

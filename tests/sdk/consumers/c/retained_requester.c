@@ -1,6 +1,6 @@
 #include "retained_io.h"
 int main(int argc, char **argv) {
-    assert(argc == 12 || argc == 15 || argc == 21);
+    assert(argc == 12 || argc == 15 || argc == 18 || argc == 21 || argc == 24);
     transit_sdk_config config = transit_sdk_growing_config(argv[2]);
     config.timeout_ms = 30000;
     transit_sdk_credential credential = {number(argv[5]), number(argv[6]), argv[4]};
@@ -32,7 +32,11 @@ int main(int argc, char **argv) {
             checked(transit_retained_prepare_cancel(client, &ref, &signed_work));
         else {
             transit_retained_cursor cursor = cursor_args(argc, argv);
-            checked(transit_retained_prepare_read(client, &ref, &cursor, &signed_work));
+            if (argc == 18 || argc == 24) {
+                transit_retained_reference second = {original, number(argv[argc-3]), number(argv[argc-2]),
+                                                     number(argv[argc-1]), TRANSIT_RETAINED_KV};
+                checked(transit_retained_prepare_read_pair(client, &ref, &second, &cursor, &signed_work));
+            } else checked(transit_retained_prepare_read(client, &ref, &cursor, &signed_work));
         }
         assert(fwrite(signed_work.data, 1, signed_work.size, stdout) == signed_work.size);
         transit_sdk_buffer_release(&signed_work);
