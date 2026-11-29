@@ -93,3 +93,6 @@ export type {
   DocumentLineage,
   Prepared as PreparedDocumentChange,
 } from "./document-changes.ts";
+
+export { Mutation as DocumentMutation } from "./document-changes.ts";
+export type { MutationResult as DocumentMutationResult } from "./document-changes.ts";

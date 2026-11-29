@@ -3,12 +3,14 @@ from __future__ import annotations
 
 import base64
 import builtins
+import hashlib
 from dataclasses import dataclass
 import math
 from typing import Any, Literal
 
+from transit_client._native import encode
 from transit_client.types import integer, owned_bytes
-from . import catalog_values as v, document_collection as documents
+from . import catalog_values as v, document_collection as documents, document_catalog as catalog
 
 def _binary(data: bytes, limit: int = 65536) -> dict[str, str]:
     return dict(base64=base64.b64encode(owned_bytes(data, limit)).decode('ascii'))
@@ -178,3 +180,76 @@ def prepared(original: dict[str, Any], raw: object) -> Prepared:
         integer(item['operations'], 'operations', maximum=65535) != operations or not 0 < len(payload) <= original['byte_limit']):
         raise ValueError('Changed prepared Document input')
     return Prepared(bytes.fromhex(original['document']), lineage, operations, payload)
+
+def _lineage(raw: object) -> DocumentLineage:
+    item = v._object(raw, 'profile merge_epoch base_revision parent_revision replica raw_span')
+    replica = None
+    if item['replica'] is not None:
+        value = v._object(item['replica'], 'id epoch sequence preceding_sequence')
+        replica = DocumentReplica(documents._nonzero(value['id'], 16), v._decimal(value['sequence']))
+    span = None
+    if item['raw_span'] is not None:
+        value = v._object(item['raw_span'], 'part_id byte_start byte_end')
+        span = (documents._u32(value['part_id']), documents._u32(value['byte_start'], 0), documents._u32(value['byte_end'], 0))
+    parent = item['parent_revision']
+    result = DocumentLineage(item['profile'], v._decimal(item['merge_epoch']), v._decimal(item['base_revision'], 0),
+                             replica, None if parent is None else v._decimal(parent), span)
+    if result._wire() != item: raise ValueError('Invalid saved Document lineage')
+    return result
+
+
+class Mutation(documents._Owned):
+    """Exact target, operation and payload for submission or original-outcome recovery."""
+
+    def _validate(self, raw: Any) -> None:
+        item = v._object(raw, 'connection work payload')
+        connection, principal = v._connection(item['connection'])
+        mutation = v._object(item['work'], 'target operation lineage operations payload')
+        target = v._object(mutation['target'], 'partition document')
+        basis, _ = documents._partition(target['partition'])
+        if basis.object.scope != connection.scope or basis.object.branch != connection.branch:
+            raise ValueError('Foreign Document partition')
+        documents._nonzero(target['document'], 16)
+        documents._owner(mutation['operation'], connection, principal)
+        _lineage(mutation['lineage'])
+        integer(mutation['operations'], 'operations', maximum=65535)
+        payload = _bytes(item['payload'])
+        content = v._content(mutation['payload'])
+        if not payload or len(payload) != content.bytes or hashlib.sha256(payload).hexdigest() != content.sha256:
+            raise ValueError('Changed saved Document payload')
+
+
+def bind(connection: v.Connection, principal: int, declaration: catalog.Declaration, partition: int,
+         operation: int, change: Prepared) -> Mutation:
+    if (declaration.retired or declaration.policy.profile != change.lineage.profile or
+        change.operations > declaration.limits.operations_per_change or len(change.payload) > declaration.limits.change_bytes):
+        raise ValueError('Change outside the declared Document policy')
+    target = dict(partition=dict(definition=v.DEFINITION, interpretation=catalog._basis(declaration.interpretation),
+                                 partition=integer(partition, 'partition', minimum=0, maximum=declaration.policy.partitions-1)),
+                  document=change.document.hex())
+    identity = dict(scope=connection.scope._wire(), principal=principal, operation=_wide(operation))
+    work = dict(target=target, operation=identity, lineage=change.lineage._wire(), operations=change.operations,
+                payload=dict(bytes=str(len(change.payload)), sha256=hashlib.sha256(change.payload).hexdigest()))
+    return Mutation(encode(dict(connection=connection._wire(principal), work=work, payload=_binary(change.payload))).decode())
+
+
+@dataclass(frozen=True, slots=True)
+class MutationReceipt:
+    original: Mutation
+    accepted_revision: int
+    state: v.Content
+    unresolved_conflicts: int
+    accepted: v.Position
+
+
+def receipt(original: Mutation, raw: object, inspect: bool) -> MutationReceipt | None:
+    item = documents.result(raw, 'receipt')
+    if item is None and inspect: return None
+    mutation = v._object(documents.result(item, 'mutation'), 'mutation accepted_revision state unresolved_conflicts accepted')
+    work = original._wire()['work']
+    revision, accepted = v._decimal(mutation['accepted_revision']), v._position(mutation['accepted'])
+    basis = _lineage(work['lineage'])
+    if mutation['mutation'] != work or revision <= max(basis.base_revision, basis.parent_revision or 0) or not accepted.next_lsn:
+        raise ValueError('Changed Document mutation receipt')
+    return MutationReceipt(original, revision, v._content(mutation['state']),
+                           integer(mutation['unresolved_conflicts'], 'conflicts', minimum=0, maximum=65535), accepted)

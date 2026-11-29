@@ -9,7 +9,7 @@ from pathlib import Path
 import sys
 from transit_client import ResourceRef
 from transit_client.errors import TransitError
-from transit_station import catalog as m, document_catalog as docs, document_collection as col, document_source as document_source, logical as l, relational as r
+from transit_station import document_changes as changes, catalog as m, document_catalog as docs, document_collection as col, document_source as document_source, logical as l, relational as r
 
 
 async def resolve(value): return await value if inspect.isawaitable(value) else value
@@ -98,7 +98,6 @@ async def run(mode, config_file):
                 document_schema = replace(current.schema, object_id=object_id-400, primary_key=())
                 policy = docs.Policy(1, document_schema.columns[0].id, 'versioned', 8, 4, 'utf8_binary')
                 limits = docs.Limits(65536, 32, 16, 4096, 262144, 16)
-                from transit_station import document_changes as changes
                 document, replica = bytes([7]) * 16, bytes([255]) * 16
                 causal = changes.CausalChange(replica, 1, (changes.MapEdit('count', changes.DocumentScalar('unsigned', 2**64-1)),))
                 tree = await resolve(client.prepare_document_change(document, 1, 0, causal))
@@ -124,6 +123,11 @@ async def run(mode, config_file):
                 cursor = await resolve(client.document_collection_cursor(pin))
                 persist(root / 'collection-pin.json', pin.save())
                 persist(root / 'collection-cursor.json', cursor.save())
+                mutation = client.bind_document_mutation(entry, 0, object_id-1450, tree)
+                persist(root / 'tree-mutation.json', mutation.save())
+                assert await resolve(client.document_mutation(mutation, inspect_only=True)) is None
+                written = await resolve(client.document_mutation(mutation))
+                assert written.accepted_revision == 1 and written.unresolved_conflicts == 0 and written.accepted.next_lsn
                 body = b' ' * document_source.CHUNK_BYTES + b'{"field":42}'
                 selection = document_source.Input(b'A'*32, bytes([1+offset])*16, object_id-1400, 0, b'D'*16, 'json',
                     document_source.ParserLimits(len(body),len(body),1,1,64,8,128,1,1,2*len(body)),1,
@@ -195,8 +199,11 @@ async def run(mode, config_file):
                 new_pin = await resolve(client.acquire_document_collection(client.prepare_document_collection(
                     meta.declaration, 0, object_id-1401, col.Budget(128,65536,4,8192))))
                 new_page = await resolve(client.document_collection_page(new_pin, await resolve(client.document_collection_cursor(new_pin))))
-                assert len(new_page.heads) == 1 and new_page.heads[0].state == accepted.state
-                assert new_page.heads[0].partition == 0 and new_page.heads[0].document == b'D'*16
+                mutation = changes.Mutation.restore((root / 'tree-mutation.json').read_text())
+                written = await resolve(client.document_mutation(mutation, inspect_only=True))
+                assert written.accepted_revision == 1 and written == await resolve(client.document_mutation(mutation))
+                assert [(head.document, head.state, head.partition) for head in new_page.heads] == [
+                    (bytes([7])*16, written.state, 0), (b'D'*16, accepted.state, 0)]
                 assert await resolve(client.release_document_collection(client.prepare_document_collection_release(new_pin,object_id-1402)))
                 release = client.prepare_document_collection_release(pin, object_id-1301)
                 persist(root / 'collection-release.json', release.save())

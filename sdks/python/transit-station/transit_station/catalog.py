@@ -64,7 +64,7 @@ from .catalog_values import (
 )
 
 T = TypeVar('T')
-Recovery: TypeAlias = source.Original | source.Step | collection.Acquisition | collection.Release | documents.Original | SavedIntent | Reference | SnapshotAcquisition | Snapshot | HistorySelectionStep | HistoryAcquisition | HistoryControl
+Recovery: TypeAlias = changes.Mutation | source.Original | source.Step | collection.Acquisition | collection.Release | documents.Original | SavedIntent | Reference | SnapshotAcquisition | Snapshot | HistorySelectionStep | HistoryAcquisition | HistoryControl
 
 
 class Uncertain(UncertainOperation):
@@ -135,6 +135,13 @@ class _Queries:
         original = changes.request(document, merge_epoch, base_revision, change, byte_limit)
         return _request({'documents': {'prepare_change': original}}, 'documents prepared_change',
                         lambda result: changes.prepared(original, result))
+
+    def document_mutation(self, original: changes.Mutation, inspect: bool) -> _Request[changes.MutationReceipt | None]:
+        value = original._checked(self.connection, self.principal)
+        work = dict(mutation=value['work'])
+        action = dict(original=work) if inspect else dict(apply=dict(work=work, payload=value['payload']))
+        return _request({'documents': {'data': action}}, 'documents data',
+                        lambda result: changes.receipt(original, result, inspect), None if inspect else original)
 
     def prepare_document_source(self, declaration: documents.Declaration, selection: source.Input) -> _Request[source.Original]:
         request = selection._wire(declaration)
@@ -514,6 +521,13 @@ class Client:
                                 *, byte_limit: int = 65536) -> changes.Prepared:
         return self._call(self._queries.prepare_document_change(document, merge_epoch, base_revision, change, byte_limit))
 
+    def bind_document_mutation(self, declaration: documents.Declaration, partition: int, operation: int,
+                               change: changes.Prepared) -> changes.Mutation:
+        return changes.bind(self._queries.connection, self._queries.principal, declaration, partition, operation, change)
+
+    def document_mutation(self, original: changes.Mutation, *, inspect_only: bool = False) -> changes.MutationReceipt | None:
+        return self._call(self._queries.document_mutation(original, inspect_only))
+
     def prepare_document_source(self, declaration: documents.Declaration, selection: source.Input) -> source.Original:
         return self._call(self._queries.prepare_document_source(declaration, selection))
 
@@ -693,6 +707,13 @@ class AsyncClient:
     async def prepare_document_change(self, document: bytes, merge_epoch: int, base_revision: int, change: changes.Change,
                                       *, byte_limit: int = 65536) -> changes.Prepared:
         return await self._call(self._owner._queries.prepare_document_change(document, merge_epoch, base_revision, change, byte_limit))
+
+    def bind_document_mutation(self, declaration: documents.Declaration, partition: int, operation: int,
+                               change: changes.Prepared) -> changes.Mutation:
+        return changes.bind(self._owner._queries.connection, self._owner._queries.principal, declaration, partition, operation, change)
+
+    async def document_mutation(self, original: changes.Mutation, *, inspect_only: bool = False) -> changes.MutationReceipt | None:
+        return await self._call(self._owner._queries.document_mutation(original, inspect_only))
 
     async def prepare_document_source(self, declaration: documents.Declaration, selection: source.Input) -> source.Original:
         return await self._call(self._owner._queries.prepare_document_source(declaration, selection))

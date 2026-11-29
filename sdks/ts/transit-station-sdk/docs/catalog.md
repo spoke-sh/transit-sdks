@@ -233,3 +233,9 @@ causal map edit or an ordered tree on the shared native boundary. Its owned
 result contains the Document ID, exact lineage, operation count and canonical
 payload. A Station callback can stage that result with `writeDocument`, joining
 it to the same input ACK and output decision.
+
+For standalone writes, call `bindDocumentMutation(declaration, partition, operation,
+prepared)` and save the returned original before `documentMutation(original)`.
+Restore it with `DocumentMutation.restore`. Pass `true` as the second argument
+to inspect its receipt. A recovering result reports a bounded partition step.
+The accepted result includes the revision, state commitment and log position.

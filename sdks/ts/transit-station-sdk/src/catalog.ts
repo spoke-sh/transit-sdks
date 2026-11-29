@@ -1756,6 +1756,7 @@ function historyBudget(value?: HistoryBudget): HistoryInput<"acquire">["budget"]
 
 export type Recovery =
   | documents.DocumentOriginal
+  | documentChanges.Mutation
   | SavedIntent
   | Reference
   | SnapshotAcquisition
@@ -2122,6 +2123,33 @@ export class Client {
     const input = documentChanges.request(document, mergeEpoch, baseRevision, change, byteLimit);
     const result = await this.#bridge.call({ documents: { prepare_change: input } });
     return documentChanges.prepared(input, field(result, "documents"));
+  }
+  bindDocumentMutation(
+    declaration: documents.DocumentDeclaration,
+    partition: number,
+    operation: bigint,
+    change: documentChanges.Prepared,
+  ): documentChanges.Mutation {
+    return documentChanges.bind(
+      this.documentConnection(),
+      declaration,
+      partition,
+      operation,
+      change,
+    );
+  }
+  async documentMutation(
+    original: documentChanges.Mutation,
+    inspectOnly = false,
+  ): Promise<documentChanges.MutationResult | undefined> {
+    const action: CatalogAction = {
+      documents: { data: documentChanges.action(this.documentConnection(), original, inspectOnly) },
+    };
+    const decode = (result: CatalogResult) =>
+      documentChanges.receipt(original, field(result, "documents"), inspectOnly);
+    return inspectOnly
+      ? decode(await this.#bridge.call(action))
+      : this.mutation(action, original, decode);
   }
   async prepareDocument(
     selected: string,

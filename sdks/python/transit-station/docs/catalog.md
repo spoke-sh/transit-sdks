@@ -282,3 +282,10 @@ change)`. Pass a `document_changes.CausalChange` or `OrderedChange`. The shared
 native encoder returns an owned `Prepared` with the Document ID, lineage,
 operation count and payload. A Station callback can stage those fields with
 `write_document` to join its input ACK and outputs in one decision.
+
+For standalone writes, `bind_document_mutation(declaration, partition, operation,
+prepared)` freezes the target and payload commitment. Save this original before
+`document_mutation(original)`. Restore with `document_changes.Mutation.restore`
+and pass `inspect_only=True` to look up the original outcome. Partition recovery
+can raise `document_collection.Recovering`. An accepted receipt includes the
+revision, state commitment and log position.

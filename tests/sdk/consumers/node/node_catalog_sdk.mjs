@@ -47,6 +47,14 @@ async function settleDocument(original) {
   assert.fail('Document declaration did not settle');
 }
 
+async function mutationResult(original, inspect) {
+  for (let step = 0; step < 128; step++) {
+    const result = await client.documentMutation(original, inspect);
+    if (result?.kind !== 'recovering') return result;
+  }
+  assert.fail('Document partition recovery did not settle');
+}
+
 async function uncertain(invoke, original) {
   await assert.rejects(invoke, error => {
     assert(error instanceof m.Uncertain);
@@ -102,6 +110,12 @@ try {
       assert.equal((await client.previewDocument(originalDoc)).reason, 'none');
       await persist('document.json', originalDoc.save());
       const entry = await settleDocument(originalDoc);
+      const mutation = client.bindDocumentMutation(entry, 0, objectId-1450n, ordered);
+      await persist('tree-mutation.json', mutation.save());
+      assert.equal(await mutationResult(mutation, true), undefined);
+      const applied = await mutationResult(mutation, false);
+      assert.equal(applied.revision, 1n);
+      assert.equal(applied.unresolvedConflicts, 0);
       const meta = await client.lookupDocument('node_docs');
       assert.deepEqual(meta.declaration, entry);
       assert.deepEqual(entry.policy, policy);
@@ -131,6 +145,10 @@ try {
       assert.equal(first.phase, 'complete');
       const meta = await client.lookupDocument('node_docs');
       assert.deepEqual(first.resulting, meta.declaration);
+      const mutation = m.DocumentMutation.restore(await read('tree-mutation.json'));
+      const written = await mutationResult(mutation, true);
+      assert.equal(written.revision, 1n);
+      assert.deepEqual(await mutationResult(mutation, false), written);
       const altered = await settleDocument(await client.prepareDocument('node_docs', new m.Identity(objectId-1001n), {
         kind:'alter', expected:meta.declaration.interpretation, policy:{...meta.declaration.policy, frequentPathThreshold:16}, limits:meta.declaration.limits}));
       assert.equal(altered.interpretation.revision, 2n);

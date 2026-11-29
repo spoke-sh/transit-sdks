@@ -1,11 +1,24 @@
+import { expected, type DocumentDeclaration } from "./catalog-document.ts";
 import { IncompatibleNative } from "@transit/client";
 import { integer } from "@transit/client/internal";
+import { validation } from "./validation.ts";
+import { createHash } from "node:crypto";
 import { Buffer } from "node:buffer";
 import { isDeepStrictEqual } from "node:util";
 import contract from "./contract.json" with { type: "json" };
-import { positive } from "./catalog.ts";
+import {
+  checked,
+  definition,
+  digest,
+  fromScope,
+  interpretation,
+  parseSaved,
+  position,
+  positive,
+  type Position,
+} from "./catalog.ts";
 import { wide, nativeWide } from "./values.ts";
-import type { BehaviorAction, CatalogAction, CatalogResult } from "./wire.ts";
+import type { BehaviorAction, CatalogAction, CatalogConfig, CatalogResult } from "./wire.ts";
 
 type Action = Extract<BehaviorAction, { apply: unknown }>["apply"]["work"];
 type Input = Extract<
@@ -244,5 +257,209 @@ export function prepared(input: Input, result: Output): Prepared {
     lineage: basis,
     operations: raw.operations,
     payload,
+  });
+}
+
+type Connection = CatalogConfig["connection"];
+type Data = Extract<
+  Extract<CatalogAction, { documents: unknown }>["documents"],
+  { data: unknown }
+>["data"];
+type Apply = Extract<Data, { apply: unknown }>["apply"];
+type Work = Extract<Apply["work"], { mutation: unknown }>;
+type Submitted = {
+  connection: Connection;
+  apply: { work: Work; payload: NonNullable<Apply["payload"]> };
+};
+const originals = new WeakMap<Mutation, Submitted>();
+export class Mutation {
+  private constructor(saved: Submitted) {
+    const work = saved.apply.work.mutation;
+    const connection = saved.connection;
+    const target = work.target.partition;
+    definition(target.definition);
+    interpretation(target.interpretation);
+    fromScope(connection.scope);
+    positive(nativeWide(connection.branch));
+    integer(connection.principal, "principal", 0);
+    integer(connection.audience, "audience", 1);
+    if (connection.role !== null) integer(connection.role, "role", 0);
+    const raw = decode(saved.apply.payload);
+    if (
+      !isDeepStrictEqual(target.interpretation.object.scope, connection.scope) ||
+      target.interpretation.object.branch !== connection.branch ||
+      !isDeepStrictEqual(work.operation.scope, connection.scope) ||
+      work.operation.principal !== connection.principal ||
+      !raw.length ||
+      nativeWide(work.operation.operation) === 0n ||
+      work.payload.bytes !== raw.length.toString() ||
+      work.payload.sha256 !== createHash("sha256").update(raw).digest("hex")
+    )
+      throw new IncompatibleNative("Invalid saved Document mutation");
+    const basis = work.lineage;
+    const canonical = lineage({
+      profile: basis.profile,
+      mergeEpoch: nativeWide(basis.merge_epoch),
+      baseRevision: nativeWide(basis.base_revision),
+      ...(basis.parent_revision === null
+        ? {}
+        : { parentRevision: nativeWide(basis.parent_revision) }),
+      ...(basis.replica === null
+        ? {}
+        : {
+            replica: {
+              identity: Buffer.from(basis.replica.id, "hex"),
+              sequence: nativeWide(basis.replica.sequence),
+            },
+          }),
+      ...(basis.raw_span === null
+        ? {}
+        : {
+            rawSpan: {
+              part: basis.raw_span.part_id,
+              start: basis.raw_span.byte_start,
+              end: basis.raw_span.byte_end,
+            },
+          }),
+    });
+    if (
+      !isDeepStrictEqual(basis, canonical) ||
+      documentId(Buffer.from(work.target.document, "hex")) !== work.target.document
+    )
+      throw new IncompatibleNative("Invalid saved Document lineage or identity");
+    originals.set(this, saved);
+    Object.freeze(this);
+  }
+  static restore(text: string): Mutation {
+    const raw = parseSaved(text);
+    if (
+      typeof raw !== "object" ||
+      raw === null ||
+      Object.keys(raw).length !== 2 ||
+      !("connection" in raw) ||
+      !("apply" in raw)
+    )
+      throw new IncompatibleNative("Invalid saved Document mutation");
+    const apply = checked<Apply>(raw.apply, (value) => ({ documents: { data: { apply: value } } }));
+    if (
+      !("mutation" in apply.work) ||
+      !apply.payload ||
+      !validation.CatalogConfig!({ definition: contract.definition, connection: raw.connection })
+    )
+      throw new IncompatibleNative("Invalid saved Document mutation");
+    return new Mutation({
+      connection: raw.connection as Connection,
+      apply: { work: { mutation: apply.work.mutation }, payload: apply.payload },
+    });
+  }
+  save(): string {
+    return JSON.stringify(originals.get(this));
+  }
+}
+
+export function bind(
+  connection: Connection,
+  declaration: DocumentDeclaration,
+  partition: number,
+  operation: bigint,
+  change: Prepared,
+): Mutation {
+  if (
+    declaration.retired ||
+    declaration.policy.profile !== change.lineage.profile ||
+    change.operations > declaration.limits.operationsPerChange ||
+    change.payload.length > declaration.limits.changeBytes
+  )
+    throw new TypeError("Change outside the declared Document policy");
+  const target = {
+    partition: {
+      definition: contract.definition,
+      interpretation: expected(declaration.interpretation),
+      partition: integer(partition, "partition", 0, declaration.policy.partitions - 1),
+    },
+    document: documentId(change.document),
+  };
+  const work = {
+    mutation: {
+      target,
+      operation: {
+        scope: connection.scope,
+        principal: connection.principal,
+        operation: positive(operation).toString(),
+      },
+      lineage: lineage(change.lineage),
+      operations: integer(change.operations, "operations", 1, 65535),
+      payload: {
+        bytes: change.payload.length.toString(),
+        sha256: createHash("sha256").update(change.payload).digest("hex"),
+      },
+    },
+  };
+  return Mutation.restore(
+    JSON.stringify({ connection, apply: { work, payload: bytes(change.payload) } }),
+  );
+}
+
+export function action(connection: Connection, original: Mutation, inspect: boolean): Data {
+  const saved = originals.get(original);
+  if (!saved || !isDeepStrictEqual(saved.connection, connection))
+    throw new TypeError("Foreign Document connection");
+  return inspect
+    ? { original: structuredClone(saved.apply.work) }
+    : { apply: structuredClone(saved.apply) };
+}
+
+export type MutationResult =
+  | { readonly kind: "recovering"; readonly examined: number; readonly position: Position }
+  | {
+      readonly kind: "accepted";
+      readonly original: Mutation;
+      readonly revision: bigint;
+      readonly state: { readonly bytes: bigint; readonly sha256: string };
+      readonly unresolvedConflicts: number;
+      readonly position: Position;
+    };
+export function receipt(
+  original: Mutation,
+  result: Output,
+  inspect: boolean,
+): MutationResult | undefined {
+  if (!("data" in result)) throw new IncompatibleNative("Unexpected Document result");
+  const data = result.data;
+  if ("recovering" in data) {
+    const at = position(data.recovering.position);
+    if (data.recovering.complete || !at.nextLsn)
+      throw new IncompatibleNative("Invalid Document recovery progress");
+    return {
+      kind: "recovering",
+      examined: integer(data.recovering.examined, "examined", 0, 64),
+      position: at,
+    };
+  }
+  if (!("receipt" in data)) throw new IncompatibleNative("Unexpected Document receipt");
+  if (inspect && data.receipt === null) return undefined;
+  if (!data.receipt || !("mutation" in data.receipt))
+    throw new IncompatibleNative("Missing Document mutation receipt");
+  const accepted = data.receipt.mutation;
+  const work = originals.get(original)!.apply.work.mutation;
+  const revision = positive(nativeWide(accepted.accepted_revision)),
+    at = position(accepted.accepted);
+  if (
+    !isDeepStrictEqual(accepted.mutation, work) ||
+    !at.nextLsn ||
+    revision <= nativeWide(work.lineage.base_revision) ||
+    (work.lineage.parent_revision !== null && revision <= nativeWide(work.lineage.parent_revision))
+  )
+    throw new IncompatibleNative("Changed Document mutation receipt");
+  return Object.freeze({
+    kind: "accepted",
+    original,
+    revision,
+    state: {
+      bytes: positive(nativeWide(accepted.state.bytes)),
+      sha256: digest(accepted.state.sha256),
+    },
+    unresolvedConflicts: integer(accepted.unresolved_conflicts, "conflicts", 0, 65535),
+    position: at,
   });
 }
