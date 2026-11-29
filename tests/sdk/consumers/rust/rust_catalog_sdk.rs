@@ -43,7 +43,7 @@ fn main()->Result<()>{
                 let work=compile(&mut client,&format!("CREATE TABLE {name} (id BIGINT PRIMARY KEY, payload BINARY)"),1,Some(object))?;complete(&mut client,work,&directory)?;
                 eprintln!("Rust direct prepare: current definition");let current=client.lookup(name,1)?.unwrap();assert_eq!(current.row_count,0);assert_eq!(current.basis.object(),object);
                 let mut schema=current.schema.clone();schema.object=object-400;schema.primary_key.clear();
-                let policy=doc::Policy{partitions:1,key_column:Some(schema.columns[0].id),profile:doc::Profile::Versioned,frequent_path_threshold:8,max_shredded_columns:4,default_collation:doc::TextCollation::Utf8Binary,max_age_ms:None,merge_window_revisions:None};
+                let policy=doc::Policy{partitions:1,key_column:Some(schema.columns[0].id),profile:doc::Profile::Versioned,representation:doc::Representation::Tree,frequent_path_threshold:8,max_shredded_columns:4,default_collation:doc::TextCollation::Utf8Binary,max_age_ms:None,merge_window_revisions:None};
                 let limits=doc::Limits{change_bytes:65536,operations_per_change:32,path_depth:16,read_steps:4096,read_bytes:262144,unresolved_conflicts:16};
                 let prepared=client.prepare_document("rust_docs",m::Identity::new(object-1000,1)?,&doc::Change::Create{owner:number(c,"role"),schema:schema.clone(),policy:policy.clone(),limits})?;
                 assert!(client.inspect_document(&prepared)?.is_none());assert_eq!(client.preview_document(&prepared)?.reason,doc::Reason::None);

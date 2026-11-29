@@ -1,6 +1,7 @@
 //! Direct Document declarations and recoverable lifecycle operations.
 use super::*;
 
+tags!(both Representation { Tree => "tree", SqlRow => "sql_row" });
 tags!(both Profile { Versioned => "versioned", CausalCrdt => "causal_crdt" });
 tags!(both TextCollation { Utf8Binary => "utf8_binary", AsciiCi => "ascii_ci", EbcdicCp037 => "ebcdic_cp037" });
 tags!(read Phase { Admitted=>"admitted", Initializing=>"initializing", Complete=>"complete", Rejected=>"rejected", Cancelled=>"cancelled" });
@@ -11,6 +12,7 @@ pub struct Policy {
     pub partitions: u32,
     pub key_column: Option<u64>,
     pub profile: Profile,
+    pub representation: Representation,
     pub frequent_path_threshold: u16,
     pub max_shredded_columns: u16,
     pub default_collation: TextCollation,
@@ -32,7 +34,7 @@ impl Policy {
         };
         Ok(
             json!({"partitioning":{"count":self.partitions,"key_column":opt(self.key_column)?,"hash":"sha256_64"},
-            "profile":self.profile.tag(),"shredding":{"frequent_path_threshold":self.frequent_path_threshold,
+            "representation":self.representation.tag(),"profile":self.profile.tag(),"shredding":{"frequent_path_threshold":self.frequent_path_threshold,
             "max_shredded_columns":self.max_shredded_columns,"default_collation":self.default_collation.tag()},
             "retention":{"max_age_ms":opt(self.max_age_ms)?,"merge_window_revisions":opt(self.merge_window_revisions)?}}),
         )
@@ -44,6 +46,7 @@ impl Policy {
         let value = Self {
             partitions: u32n(&p["count"], false)?,
             key_column: optional(&p["key_column"], |v| w(v, false))?,
+            representation: Representation::parse(&v["representation"])?,
             profile: Profile::parse(&v["profile"])?,
             frequent_path_threshold: u32n(&s["frequent_path_threshold"], false)?
                 .try_into()
@@ -196,7 +199,7 @@ impl Declaration {
             || basis.object != initial.object
             || initial.digest != Content::parse(&v["seed"]["content"])?.sha256
             || basis.digest != Content::parse(&stored["content"])?.sha256
-            || d["schema"] != seed["schema"]
+            || policy.representation != genesis.representation
             || v["seed"]["retired"] != false
             || (basis.revision == 1 && v["seed"] != *stored)
             || initial.object.scope != Scope::parse(&v["initialization"]["scope"])?

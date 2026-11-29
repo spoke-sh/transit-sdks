@@ -6,15 +6,17 @@ module Transit
     module Catalog
       module Documents
         PROFILES = %i[versioned causal_crdt].freeze
+        REPRESENTATIONS = %i[tree sql_row].freeze
         COLLATIONS = %i[utf8_binary ascii_ci ebcdic_cp037].freeze
         REASONS = %i[none name_conflict object_conflict stale_definition dependency].freeze
         PHASES = %i[admitted initializing complete rejected cancelled].freeze
 
         Policy = Data.define(:partitions, :key_column, :profile, :frequent_path_threshold, :max_shredded_columns,
-                             :default_collation, :max_age_ms, :merge_window_revisions) do
+                             :default_collation, :max_age_ms, :merge_window_revisions, :representation) do
           def initialize(partitions:, key_column:, profile:, frequent_path_threshold:, max_shredded_columns:, default_collation:,
-                         max_age_ms: nil, merge_window_revisions: nil)
+                         max_age_ms: nil, merge_window_revisions: nil, representation: :tree)
             Internal.integer(partitions, max: 0xffffffff)
+            Values.symbol(representation, REPRESENTATIONS)
             Values.symbol(profile, PROFILES)
             Values.symbol(default_collation, COLLATIONS)
             Internal.integer(frequent_path_threshold, max: 4096)
@@ -25,7 +27,7 @@ module Transit
 
           def wire
             { 'partitioning' => { 'count' => partitions, 'key_column' => key_column&.to_s, 'hash' => 'sha256_64' },
-              'profile' => profile.to_s, 'shredding' => { 'frequent_path_threshold' => frequent_path_threshold,
+              'representation' => representation.to_s, 'profile' => profile.to_s, 'shredding' => { 'frequent_path_threshold' => frequent_path_threshold,
               'max_shredded_columns' => max_shredded_columns, 'default_collation' => default_collation.to_s },
               'retention' => { 'max_age_ms' => max_age_ms&.to_s, 'merge_window_revisions' => merge_window_revisions&.to_s } }
           end
@@ -34,7 +36,7 @@ module Transit
             part, shred, retention = value.fetch('partitioning'), value.fetch('shredding'), value.fetch('retention')
             wide = ->(n) { Values.optional(n) { |v| Values.decimal(v) } }
             policy = new(partitions: part.fetch('count'), key_column: wide.call(part.fetch('key_column')),
-                         profile: Values.enum(value.fetch('profile'), PROFILES),
+                         profile: Values.enum(value.fetch('profile'), PROFILES), representation: Values.enum(value.fetch('representation'), REPRESENTATIONS),
                          frequent_path_threshold: shred.fetch('frequent_path_threshold'), max_shredded_columns: shred.fetch('max_shredded_columns'),
                          default_collation: Values.enum(shred.fetch('default_collation'), COLLATIONS),
                          max_age_ms: wide.call(retention.fetch('max_age_ms')), merge_window_revisions: wide.call(retention.fetch('merge_window_revisions')))
@@ -96,12 +98,14 @@ module Transit
               raise ArgumentError, 'Changed Document digest' unless Values.content(record.fetch('content')).sha256 == basis.digest
               [basis, Policy.restore(d.fetch('configuration')), Limits.new(**d.fetch('limits').transform_keys(&:to_sym)), Values.content(d.fetch('schema'))]
             end
-            current, policy, limits, schema = decode.call(stored)
-            genesis, _, _, first_schema = decode.call(seed)
+            current, policy, limits, = decode.call(stored)
+            genesis, genesis_policy, = decode.call(seed)
             initialization = value.fetch('initialization')
             Internal.integer(initialization.fetch('principal'), min: 0)
             Values.decimal(initialization.fetch('operation'))
-            unless genesis.object == current.object && genesis.revision == 1 && seed.fetch('retired') == false && first_schema == schema &&
+            unless genesis.object == current.object && genesis.revision == 1 && seed.fetch('retired') == false && genesis_policy.representation == policy.representation &&
+                genesis_policy.profile == policy.profile && genesis_policy.default_collation == policy.default_collation &&
+                (current.revision != 1 || seed == stored) &&
                 Values.scope(initialization.fetch('scope')) == current.object.scope &&
                 seed.dig('declaration', 'configuration', 'partitioning') == stored.dig('declaration', 'configuration', 'partitioning')
               raise ArgumentError, 'Changed Document genesis'

@@ -5,6 +5,7 @@ namespace Transit.Station.Sdk;
 
 public static partial class Catalog
 {
+    public enum DocumentRepresentation { Tree, SqlRow }
     public enum DocumentProfile { Versioned, CausalCrdt }
     public enum DocumentCollation { Utf8Binary, AsciiCi, EbcdicCp037 }
     public enum DocumentPhase { Admitted, Initializing, Complete, Rejected, Cancelled }
@@ -12,13 +13,13 @@ public static partial class Catalog
     public enum DocumentCommand { Admit, Inspect, Execute, Cancel }
 
     public sealed record DocumentPolicy(uint Partitions, ulong? KeyColumn, DocumentProfile Profile, uint FrequentPathThreshold,
-        uint MaxShreddedColumns, DocumentCollation DefaultCollation, ulong? MaxAgeMs = null, ulong? MergeWindowRevisions = null) {
+        uint MaxShreddedColumns, DocumentCollation DefaultCollation, ulong? MaxAgeMs = null, ulong? MergeWindowRevisions = null, DocumentRepresentation Representation = DocumentRepresentation.Tree) {
         internal JsonObject Wire() {
             if (Partitions == 0 || FrequentPathThreshold is 0 or > 4096 || MaxShreddedColumns is 0 or > 256)
                 throw new ArgumentException("Invalid Document partition or shredding budget");
             static string? Number(ulong? n) => n is {} value ? Turn.Decimal(Positive(value)) : null;
             return V.Obj(("partitioning", V.Obj(("count", Partitions), ("key_column", Number(KeyColumn)), ("hash", "sha256_64"))),
-                ("profile", Logical.EnumName(Profile)), ("shredding", V.Obj(("frequent_path_threshold", FrequentPathThreshold),
+                ("representation", Logical.EnumName(Representation)), ("profile", Logical.EnumName(Profile)), ("shredding", V.Obj(("frequent_path_threshold", FrequentPathThreshold),
                 ("max_shredded_columns", MaxShreddedColumns), ("default_collation", Logical.EnumName(DefaultCollation)))),
                 ("retention", V.Obj(("max_age_ms", Number(MaxAgeMs)), ("merge_window_revisions", Number(MergeWindowRevisions)))));
         }
@@ -30,7 +31,7 @@ public static partial class Catalog
             static ulong? Optional(JsonNode? n) => n is null ? null : Wide(n);
             var result = new DocumentPolicy(Small(p["count"], 1), Optional(p["key_column"]), Variant<DocumentProfile>(v["profile"]),
                 Small(s["frequent_path_threshold"], 1), Small(s["max_shredded_columns"], 1), Variant<DocumentCollation>(s["default_collation"]),
-                Optional(r["max_age_ms"]), Optional(r["merge_window_revisions"]));
+                Optional(r["max_age_ms"]), Optional(r["merge_window_revisions"]), Variant<DocumentRepresentation>(v["representation"]));
             if (!JsonNode.DeepEquals(result.Wire(), v)) throw V.Incompatible("document-policy");
             return result;
         }
@@ -100,13 +101,14 @@ public static partial class Catalog
             var policy = DocumentPolicy.Parse(d["configuration"]);
             var prior = DocumentPolicy.Parse(genesis["configuration"]);
             _ = DocumentLimits.Parse(genesis["limits"]);
+            _ = ParseContent(genesis["schema"]); _ = ParseContent(d["schema"]);
             var initialization = V.Object(v["initialization"]);
             _ = V.Number(initialization["principal"]); _ = Wide(initialization["operation"]);
             ulong first = Wide(v["first_partition"]);
             _ = checked(first + ((ulong)policy.Partitions - 1));
             if (basis.Object != initial.Object || initial.Revision != 1 || V.Boolean(seed["retired"]) ||
                 !initial.Digest.Equals(ParseContent(seed["content"]).Sha256) || !basis.Digest.Equals(ParseContent(stored["content"]).Sha256) ||
-                ParseContent(genesis["schema"]) != ParseContent(d["schema"]) || basis.Object.Scope != ParseScope(initialization["scope"]) ||
+                (basis.Revision == 1 && !JsonNode.DeepEquals(seed, stored)) || prior.Representation != policy.Representation || prior.Profile != policy.Profile || prior.DefaultCollation != policy.DefaultCollation || basis.Object.Scope != ParseScope(initialization["scope"]) ||
                 policy.Partitions != prior.Partitions || policy.KeyColumn != prior.KeyColumn) throw V.Incompatible("document-genesis");
             return new(V.Number(v["namespace"], 1), Identifier(V.String(v["name"])), V.Number(v["authorization"], 1),
                 basis, policy, DocumentLimits.Parse(d["limits"]), V.Boolean(stored["retired"]), first);

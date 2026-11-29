@@ -349,7 +349,8 @@ defmodule Transit.Station.Sdk.Catalog.DocumentPolicy do
     :max_shredded_columns,
     :default_collation,
     :max_age_ms,
-    :merge_window_revisions
+    :merge_window_revisions,
+    representation: :tree
   ]
 end
 
@@ -485,7 +486,8 @@ defmodule Transit.Station.Sdk.Catalog do
          :max_shredded_columns,
          :default_collation,
          :max_age_ms,
-         :merge_window_revisions
+         :merge_window_revisions,
+         :representation
        ]},
     DocumentLimits =>
       {:transit_catalog_document_limits,

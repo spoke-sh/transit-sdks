@@ -33,6 +33,7 @@ type Connection = CatalogConfig["connection"];
 export interface DocumentPolicy {
   readonly partitions: number;
   readonly keyColumn?: bigint;
+  readonly representation?: "tree" | "sql_row";
   readonly profile: "versioned" | "causal_crdt";
   readonly frequentPathThreshold: number;
   readonly maxShreddedColumns: number;
@@ -72,6 +73,7 @@ function configuration(value: DocumentPolicy): Create["configuration"] {
       key_column: optional(value.keyColumn),
       hash: "sha256_64",
     },
+    representation: value.representation ?? "tree",
     profile: value.profile,
     shredding: {
       frequent_path_threshold: integer(value.frequentPathThreshold, "path threshold", 1, 4096),
@@ -220,7 +222,7 @@ function declaration(value: Entry): DocumentDeclaration {
     value.seed.retired ||
     seed.interpretation.digest !== value.seed.content.sha256 ||
     current.interpretation.digest !== value.stored.content.sha256 ||
-    !isDeepStrictEqual(current.schema, seed.schema) ||
+    current.configuration.representation !== seed.configuration.representation ||
     !isDeepStrictEqual(current.interpretation.object, seed.interpretation.object) ||
     !isDeepStrictEqual(value.initialization.scope, seed.interpretation.object.scope) ||
     !isDeepStrictEqual(current.configuration.partitioning, seed.configuration.partitioning) ||
@@ -230,10 +232,11 @@ function declaration(value: Entry): DocumentDeclaration {
     (current.interpretation.revision === "1" && !isDeepStrictEqual(value.seed, value.stored))
   )
     throw new IncompatibleNative("Document declaration changed its genesis");
-  const { partitioning, profile, shredding, retention } = current.configuration;
+  const { partitioning, representation, profile, shredding, retention } = current.configuration;
   const policy: DocumentPolicy = Object.freeze({
     partitions: partitioning.count,
     ...(partitioning.key_column === null ? {} : { keyColumn: nativeWide(partitioning.key_column) }),
+    representation,
     profile,
     frequentPathThreshold: shredding.frequent_path_threshold,
     maxShreddedColumns: shredding.max_shredded_columns,

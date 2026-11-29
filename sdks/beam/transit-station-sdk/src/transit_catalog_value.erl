@@ -237,9 +237,9 @@ document_work(Action,Field,Check,Original) ->
 
 document_policy(#transit_catalog_document_policy{partitions=Count,key_column=Key,profile=Profile,
         frequent_path_threshold=Threshold,max_shredded_columns=Max,default_collation=Collation,
-        max_age_ms=Age,merge_window_revisions=Window}) ->
+        max_age_ms=Age,merge_window_revisions=Window,representation=Representation}) ->
     #{<<"partitioning">>=>#{<<"count">>=>small(Count),<<"key_column">>=>optional(Key,fun decimal/1),<<"hash">>=><<"sha256_64">>},
-      <<"profile">>=>enum(Profile,[versioned,causal_crdt]),
+      <<"profile">>=>enum(Profile,[versioned,causal_crdt]), <<"representation">>=>enum(Representation,[tree,sql_row]),
       <<"shredding">>=>#{<<"frequent_path_threshold">>=>transit_sdk_value:integer(Threshold,1,4096),
                          <<"max_shredded_columns">>=>transit_sdk_value:integer(Max,1,256),
                          <<"default_collation">>=>enum(Collation,[utf8_binary,ascii_ci,ebcdic_cp037])},
@@ -247,7 +247,7 @@ document_policy(#transit_catalog_document_policy{partitions=Count,key_column=Key
 parse_document_policy(V) ->
     Part=get(partitioning,V), Shred=get(shredding,V), Retain=get(retention,V),
     Policy=#transit_catalog_document_policy{partitions=get(count,Part),key_column=parsed(get(key_column,Part),fun wide/1),
-        profile=known(get(profile,V),[versioned,causal_crdt]),frequent_path_threshold=get(frequent_path_threshold,Shred),
+        representation=known(get(representation,V),[tree,sql_row]),profile=known(get(profile,V),[versioned,causal_crdt]),frequent_path_threshold=get(frequent_path_threshold,Shred),
         max_shredded_columns=get(max_shredded_columns,Shred),
         default_collation=known(get(default_collation,Shred),[utf8_binary,ascii_ci,ebcdic_cp037]),
         max_age_ms=parsed(get(max_age_ms,Retain),fun wide/1),merge_window_revisions=parsed(get(merge_window_revisions,Retain),fun wide/1)},
@@ -383,8 +383,9 @@ document_stored(V) ->
      parse_document_limits(get(limits,D)),transit_sdk_value:boolean(get(retired,V))}.
 document_declaration(V) ->
     Stored=get(stored,V),Seed=get(seed,V),
-    {Basis,Schema,Policy,Limits,Retired}=document_stored(Stored),
-    {Genesis,Schema,Initial,_,false}=document_stored(Seed),
+    {Basis,_,Policy,Limits,Retired}=document_stored(Stored),
+    {Genesis,_,Initial,_,false}=document_stored(Seed),
+    check(Initial#transit_catalog_document_policy.representation=:=Policy#transit_catalog_document_policy.representation),
     Object=Basis#transit_catalog_interpretation.object,
     check(Genesis#transit_catalog_interpretation.object=:=Object andalso Genesis#transit_catalog_interpretation.revision=:=1),
     check(Basis#transit_catalog_interpretation.revision=/=1 orelse Seed=:=Stored),

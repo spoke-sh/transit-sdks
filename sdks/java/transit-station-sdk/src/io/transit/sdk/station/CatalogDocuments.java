@@ -12,6 +12,7 @@ public final class CatalogDocuments {
     private CatalogDocuments() {}
     public enum Profile { VERSIONED, CAUSAL_CRDT }
     public enum TextCollation { UTF8_BINARY, ASCII_CI, EBCDIC_CP037 }
+    public enum Representation { TREE, SQL_ROW }
     public enum Phase { ADMITTED, INITIALIZING, COMPLETE, REJECTED, CANCELLED }
     public enum Reason { NONE, NAME_CONFLICT, OBJECT_CONFLICT, STALE_DEFINITION, DEPENDENCY }
     public enum Command { ADMIT, INSPECT, EXECUTE, CANCEL }
@@ -22,11 +23,12 @@ public final class CatalogDocuments {
     }
     public record Policy(long partitions, Optional<BigInteger> keyColumn, Profile profile, int frequentPathThreshold,
                          int maxShreddedColumns, TextCollation defaultCollation, Optional<BigInteger> maxAgeMs,
-                         Optional<BigInteger> mergeWindowRevisions) {
+                         Optional<BigInteger> mergeWindowRevisions, Representation representation) {
         public Policy {
             u32(partitions);
             keyColumn.ifPresent(Catalog::positive);
             Objects.requireNonNull(profile);
+            Objects.requireNonNull(representation);
             bounded(frequentPathThreshold, 4096);
             bounded(maxShreddedColumns, 256);
             Objects.requireNonNull(defaultCollation);
@@ -35,7 +37,7 @@ public final class CatalogDocuments {
         }
         JsonObject wire() {
             return obj("partitioning", obj("count", partitions, "key_column", keyColumn.map(BigInteger::toString).orElse(null), "hash", "sha256_64"),
-                "profile", Logical.tag(profile), "shredding", obj("frequent_path_threshold", frequentPathThreshold, "max_shredded_columns",
+                "representation", Logical.tag(representation), "profile", Logical.tag(profile), "shredding", obj("frequent_path_threshold", frequentPathThreshold, "max_shredded_columns",
                 maxShreddedColumns, "default_collation", Logical.tag(defaultCollation)), "retention", obj("max_age_ms", maxAgeMs.map(BigInteger::toString).orElse(null),
                 "merge_window_revisions", mergeWindowRevisions.map(BigInteger::toString).orElse(null)));
         }
@@ -47,7 +49,7 @@ public final class CatalogDocuments {
             Policy value = new Policy(number(p.get("count"), 1), optional(p.get("key_column"), CatalogValues::wide),
                 Logical.variant(Profile.class, v.get("profile")), Math.toIntExact(number(s.get("frequent_path_threshold"), 1)),
                 Math.toIntExact(number(s.get("max_shredded_columns"), 1)), Logical.variant(TextCollation.class, s.get("default_collation")),
-                optional(r.get("max_age_ms"), CatalogValues::wide), optional(r.get("merge_window_revisions"), CatalogValues::wide));
+                optional(r.get("max_age_ms"), CatalogValues::wide), optional(r.get("merge_window_revisions"), CatalogValues::wide), Logical.variant(Representation.class, v.get("representation")));
             if (!value.wire().equals(raw)) throw incompatible("document-policy");
             return value;
         }
@@ -142,6 +144,7 @@ public final class CatalogDocuments {
             var policy = Policy.parse(d.get("configuration"));
             var prior = Policy.parse(genesis.get("configuration"));
             Limits.parse(genesis.get("limits"));
+            content(genesis.get("schema")); content(d.get("schema"));
             var operation = v.getAsJsonObject("initialization");
             number(operation.get("principal"), 0);
             wide(operation.get("operation"));
@@ -149,7 +152,7 @@ public final class CatalogDocuments {
             positive(first.add(BigInteger.valueOf(policy.partitions()-1)));
             if (!initial.object().equals(basis.object()) || !initial.revision().equals(BigInteger.ONE) || bool(seed.get("retired")) ||
                 !initial.digest().equals(content(seed.get("content")).sha256()) || !basis.digest().equals(content(stored.get("content")).sha256()) ||
-                !content(genesis.get("schema")).equals(content(d.get("schema"))) || !basis.object().scope().equals(scope(operation.get("scope"))) ||
+                (basis.revision().equals(BigInteger.ONE) && !seed.equals(stored)) || prior.representation() != policy.representation() || prior.profile() != policy.profile() || prior.defaultCollation() != policy.defaultCollation() || !basis.object().scope().equals(scope(operation.get("scope"))) ||
                 prior.partitions() != policy.partitions() || !prior.keyColumn().equals(policy.keyColumn())) throw incompatible("document-declaration-genesis");
             return new Declaration(number(v.get("namespace"), 1), Catalog.name(string(v.get("name"))), number(v.get("authorization"), 1),
                 basis, policy, Limits.parse(d.get("limits")), bool(stored.get("retired")), first);

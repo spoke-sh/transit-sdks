@@ -20,12 +20,14 @@ class Policy:
     default_collation: Literal['utf8_binary', 'ascii_ci', 'ebcdic_cp037']
     max_age_ms: int | None = None
     merge_window_revisions: int | None = None
+    representation: Literal['tree', 'sql_row'] = 'tree'
 
     def _wire(self) -> dict[str, Any]:
         def wide(value: int | None) -> str | None:
             return None if value is None else str(v._wide(value))
         return dict(partitioning=dict(count=integer(self.partitions, 'partitions', maximum=0xffffffff),
                                       key_column=wide(self.key_column), hash='sha256_64'),
+                    representation=v._one_of(self.representation, ('tree', 'sql_row')),
                     profile=v._one_of(self.profile, ('versioned', 'causal_crdt')),
                     shredding=dict(frequent_path_threshold=integer(self.frequent_path_threshold, 'frequent path threshold', maximum=4096),
                                    max_shredded_columns=integer(self.max_shredded_columns, 'shredded columns', maximum=256),
@@ -34,14 +36,14 @@ class Policy:
 
     @classmethod
     def _decode(cls, value: object) -> Policy:
-        obj = v._object(value, 'partitioning profile shredding retention')
+        obj = v._object(value, 'partitioning representation profile shredding retention')
         part = v._object(obj['partitioning'], 'count key_column hash')
         shred = v._object(obj['shredding'], 'frequent_path_threshold max_shredded_columns default_collation')
         retain = v._object(obj['retention'], 'max_age_ms merge_window_revisions')
         result = cls(part['count'], None if part['key_column'] is None else v._decimal(part['key_column']), obj['profile'],
                      shred['frequent_path_threshold'], shred['max_shredded_columns'], shred['default_collation'],
                      None if retain['max_age_ms'] is None else v._decimal(retain['max_age_ms']),
-                     None if retain['merge_window_revisions'] is None else v._decimal(retain['merge_window_revisions']))
+                     None if retain['merge_window_revisions'] is None else v._decimal(retain['merge_window_revisions']), obj['representation'])
         if result._wire() != value: raise ValueError('Invalid Document policy')
         return result
 
@@ -155,22 +157,23 @@ class Declaration:
         v._definition(decl['definition'])
         basis = v._interpretation(decl['interpretation'])
         if v._content(stored['content']).sha256 != basis.digest: raise ValueError('Changed Document definition')
-        schema = v._content(decl['schema'])
+        v._content(decl['schema'])
         seed = v._object(obj['seed'], 'declaration content retired')
         initial = v._object(seed['declaration'], 'definition interpretation schema configuration limits')
         v._definition(initial['definition'])
+        v._content(initial['schema'])
         first = v._interpretation(initial['interpretation'])
         identity = v._object(obj['initialization'], 'scope principal operation')
         integer(identity['principal'], 'initialization principal', minimum=0)
         v._decimal(identity['operation'])
         if (first.object != basis.object or first.revision != 1 or seed['retired'] is not False or
-            v._content(seed['content']).sha256 != first.digest or v._content(initial['schema']) != schema or
+            v._content(seed['content']).sha256 != first.digest or
             identity['scope'] != basis.object.scope._wire() or initial['configuration']['partitioning'] != decl['configuration']['partitioning']):
             raise ValueError('Changed Document genesis')
         policy = Policy._decode(decl['configuration'])
         genesis_policy = Policy._decode(initial['configuration'])
         Limits(**v._object(initial['limits'], ' '.join(Limits.__slots__)))._wire()
-        if (genesis_policy.profile != policy.profile or genesis_policy.default_collation != policy.default_collation or
+        if (genesis_policy.representation != policy.representation or genesis_policy.profile != policy.profile or genesis_policy.default_collation != policy.default_collation or
             (basis.revision == 1 and seed != stored)):
             raise ValueError('Incompatible Document declaration')
         limits = Limits(**v._object(decl['limits'], ' '.join(Limits.__slots__)))

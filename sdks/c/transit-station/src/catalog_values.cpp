@@ -174,6 +174,7 @@ Json document_prepare(const DocumentRequest &request) {
             {"configuration", Json::object({
                 {"partitioning", Json::object({{"count", Json::integer(p.partitions)}, {"key_column", optional(p.key_column)},
                                                {"hash", Json::string("sha256_64")}})},
+                {"representation", Json::string(choice(p.representation, {"tree", "sql_row"}))},
                 {"profile", Json::string(choice(p.profile, {"versioned", "causal_crdt"}))},
                 {"shredding", Json::object({{"frequent_path_threshold", Json::integer(p.frequent_path_threshold)},
                                             {"max_shredded_columns", Json::integer(p.max_shredded_columns)},

@@ -379,6 +379,7 @@ DocumentPolicy document_policy(const Json &v) {
     const auto optional = [](const Json &value) { return value.is_null() ? uint64_t{0} : full(value); };
     DocumentPolicy p{};
     p.partitions = routing.at("count").number(UINT32_MAX, false);
+    p.representation = choice(v.at("representation"), {"tree", "sql_row"});
     p.profile = choice(v.at("profile"), {"versioned", "causal_crdt"});
     p.key_column = optional(routing.at("key_column"));
     require(routing.at("hash").string() == "sha256_64", "document-partitioning");
@@ -402,16 +403,16 @@ DocumentDeclaration document_declaration(const Json &v) {
     (void)full(id.at("operation"));
     const auto source = content(stored_value.at("content")), initial = content(seed.at("content"));
     (void)content(d.at("schema"));
+    (void)content(first.at("schema"));
     require(start.revision == 1 && !seed.at("retired").boolean() && same_object(start.object, out.interpretation.object) &&
             same_scope(scope(id.at("scope")), start.object.scope) &&
             std::equal(std::begin(start.digest), std::end(start.digest), initial.sha256) &&
-            std::equal(std::begin(out.interpretation.digest), std::end(out.interpretation.digest), source.sha256) &&
-            equal(d.at("schema"), first.at("schema")), "document-genesis");
+            std::equal(std::begin(out.interpretation.digest), std::end(out.interpretation.digest), source.sha256), "document-genesis");
     out.limits = document_limits(d.at("limits"));
     (void)document_limits(first.at("limits"));
     out.policy = document_policy(d.at("configuration"));
     const auto original = document_policy(first.at("configuration"));
-    require(out.policy.profile == original.profile && out.policy.default_collation == original.default_collation &&
+    require(out.policy.representation == original.representation && out.policy.profile == original.profile && out.policy.default_collation == original.default_collation &&
             out.policy.key_column == original.key_column && out.policy.partitions == original.partitions &&
             (out.interpretation.revision != 1 || equal(stored_value, seed)), "document-evolution");
     out.retired = stored_value.at("retired").boolean();

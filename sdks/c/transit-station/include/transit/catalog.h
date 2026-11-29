@@ -195,7 +195,9 @@ typedef struct transit_station_catalog_document_policy {
     uint64_t key_column, max_age_ms, merge_window_revisions;
     uint16_t frequent_path_threshold, max_shredded_columns;
     transit_station_catalog_collation default_collation;
+    uint32_t representation;
 } transit_station_catalog_document_policy;
+enum { TRANSIT_CATALOG_DOCUMENT_TREE, TRANSIT_CATALOG_DOCUMENT_SQL_ROW };
 enum { TRANSIT_CATALOG_DOCUMENT_VERSIONED, TRANSIT_CATALOG_DOCUMENT_CAUSAL_CRDT };
 typedef struct transit_station_catalog_document_limits {
     uint32_t change_bytes, read_steps, read_bytes;

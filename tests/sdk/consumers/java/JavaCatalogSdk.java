@@ -71,7 +71,7 @@ public final class JavaCatalogSdk {
                         Metadata current = await(client.lookup(name)).orElseThrow(); check(current.rowCount().signum() == 0 && current.basis().object().equals(object));
                         var schema = new Schema(object.subtract(n(400)), current.schema().revision(), current.schema().nextColumn(), current.schema().columns(), List.of());
                         var policy = new CatalogDocuments.Policy(1, Optional.of(schema.columns().getFirst().id()), CatalogDocuments.Profile.VERSIONED,
-                            8, 4, CatalogDocuments.TextCollation.UTF8_BINARY, Optional.empty(), Optional.empty());
+                            8, 4, CatalogDocuments.TextCollation.UTF8_BINARY, Optional.empty(), Optional.empty(), CatalogDocuments.Representation.TREE);
                         var limits = new CatalogDocuments.Limits(65536, 32, 16, 4096, 262144, 16);
                         long role = config.getAsJsonObject("connection").get("role").getAsLong();
                         var doc = await(client.prepareDocument("java_docs", new Identity(object.subtract(n(1000))), new CatalogDocuments.Create(role, schema, policy, limits)));
@@ -103,7 +103,7 @@ public final class JavaCatalogSdk {
                         check(observedDoc.phase() == CatalogDocuments.Phase.COMPLETE && observedDoc.initialized() == 1 && observedDoc.resulting().orElseThrow().equals(entry));
                         var old = entry.policy();
                         var policy = new CatalogDocuments.Policy(old.partitions(), old.keyColumn(), old.profile(), 16, old.maxShreddedColumns(),
-                            old.defaultCollation(), old.maxAgeMs(), old.mergeWindowRevisions());
+                            old.defaultCollation(), old.maxAgeMs(), old.mergeWindowRevisions(), old.representation());
                         var altered = settleDocument(client, await(client.prepareDocument(entry.name(), new Identity(object.subtract(n(1001))),
                             new CatalogDocuments.Alter(entry.interpretation(), policy, entry.limits()))));
                         check(altered.policy().equals(policy) && altered.interpretation().revision().equals(n(2)));
