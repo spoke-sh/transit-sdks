@@ -18,6 +18,35 @@ identity(Operation)->#transit_catalog_identity{operation=Operation,namespace=1}.
 compile(A,C,Sql,O,Object)->result(A:compile_sql(C,Sql,identity(O),Object)).
 object(#transit_catalog_basis{interpretation=#transit_catalog_stored{interpretation=#transit_catalog_interpretation{object=#transit_catalog_object{object=O}}}})->O.
 snapshot(A,Root)->restore(A,Root,"snapshot.json",snapshot).
+document_result(_,_,_,#transit_catalog_document_operation{phase=complete,resulting=D},_) -> D;
+document_result(A,C,S,#transit_catalog_document_operation{phase=Phase},Budget) when Budget>0, (Phase=:=admitted orelse Phase=:=initializing) ->
+    document_result(A,C,S,result(A:document_operation(C,S,execute,1)),Budget-1).
+finish_document(A,C,S) -> document_result(A,C,S,result(A:document_operation(C,S,admit,1)),8).
+prepare_document(A,C,Root,Name,Object,Schema,Role) ->
+    Policy=#transit_catalog_document_policy{partitions=2,key_column=1,profile=versioned,frequent_path_threshold=8,
+        max_shredded_columns=4,default_collation=utf8_binary},
+    Limits=#transit_catalog_document_limits{change_bytes=65536,operations_per_change=32,path_depth=16,read_steps=4096,
+        read_bytes=262144,unresolved_conflicts=16},
+    DocSchema=Schema#transit_catalog_schema{object=Object-400,primary_key=[]},
+    S=result(A:prepare_document(C,Name,identity(Object-1000),{create,Role,DocSchema,Policy,Limits})),
+    undefined=result(A:document_operation(C,S,inspect,1)),
+    #transit_catalog_document_preview{current=undefined,reason=none}=result(A:preview_document(C,S)),
+    save(A,Root,"document.json",S),
+    #transit_catalog_document_declaration{policy=Policy,limits=Limits}=finish_document(A,C,S).
+recover_document(A,C,Root,Name,Object) ->
+    S=restore(A,Root,"document.json",document_original),
+    #transit_catalog_document_operation{phase=complete,partition_count=2,initialized=2,resulting=D}=Observed=result(A:document_operation(C,S,inspect,1)),
+    #transit_catalog_document_metadata{declaration=D,schema=#transit_catalog_schema{object=DocObject}}=result(A:lookup_document(C,Name)),
+    true=(DocObject=:=Object-400), I=D#transit_catalog_document_declaration.interpretation,
+    Policy=(D#transit_catalog_document_declaration.policy)#transit_catalog_document_policy{frequent_path_threshold=16},
+    Alter=result(A:prepare_document(C,Name,identity(Object-1001),{alter,I,Policy,D#transit_catalog_document_declaration.limits})),
+    #transit_catalog_document_declaration{policy=Policy,interpretation=#transit_catalog_interpretation{revision=2}=I2}=finish_document(A,C,Alter),
+    NewName= <<Name/binary,"_old">>,Rename=result(A:prepare_document(C,Name,identity(Object-1002),{rename,I2,NewName})),
+    #transit_catalog_document_declaration{name=NewName,interpretation=#transit_catalog_interpretation{revision=3}=I3}=finish_document(A,C,Rename),
+    undefined=result(A:lookup_document(C,Name)),
+    Drop=result(A:prepare_document(C,NewName,identity(Object-1003),{drop,I3})),
+    #transit_catalog_document_declaration{retired=true,interpretation=#transit_catalog_interpretation{revision=4}}=finish_document(A,C,Drop),
+    undefined=result(A:lookup_document(C,NewName)),Observed=result(A:document_operation(C,S,execute,1)).
 main(A,[ConfigFile])->
     {ok,Bytes}=file:read_file(ConfigFile),Cfg=json:decode(Bytes),Conn=maps:get(<<"connection">>,Cfg),S=maps:get(<<"scope">>,Conn),Realm=maps:get(<<"realm">>,S),
     Scope=#transit_catalog_scope{resource=#transit_resource{realm=Realm,resource=maps:get(<<"resource">>,S)},catalog=binary_to_integer(maps:get(<<"catalog">>,S))},
@@ -35,12 +64,14 @@ phase(<<"prepare">>,A,C,Root,Name,Object,Offset)->
     #transit_catalog_description{subject=#transit_catalog_subject{principal=941002,role=Selected}}=result(A:describe(C)),true=is_integer(Selected) andalso Selected>0,#transit_catalog_namespace{name= <<"public">>}=result(A:namespace(C,1)),
     #transit_catalog_page{entries=Namespaces}=result(A:namespaces(C)),true=lists:any(fun(#transit_catalog_namespace{id=N})->N=:=1 end,Namespaces),
     finish(A,C,compile(A,C,<<"CREATE TABLE ",Name/binary," (id BIGINT PRIMARY KEY, payload BINARY)">>,1+Offset,Object),Root),
-    #transit_catalog_metadata{basis=B,row_count=0}=result(A:lookup(C,Name)),Object=object(B),
+    #transit_catalog_metadata{basis=B,row_count=0,schema=Schema}=result(A:lookup(C,Name)),Object=object(B),
+    prepare_document(A,C,Root,<<Name/binary,"_docs">>,Object,Schema,Selected),
     Rows=[[#transit_catalog_assignment{column=1,value={value,{atom,{signed,I}}}},#transit_catalog_assignment{column=2,value={value,{atom,{binary,binary:copy(<<I>>,32768)}}}}]||I<-lists:seq(0,8)],
     Work=result(A:prepare(C,Name,identity(2+Offset),{mutate,B,{insert,Rows},bulk})),#transit_catalog_preview{current=#transit_catalog_current{row_count=0}}=result(A:preview(C,Work#transit_catalog_compiled.intent)),
     save(A,Root,"intent.json",Work#transit_catalog_compiled.saved),Loaded=result(A:load(C,restore(A,Root,"intent.json",intent))),Original=result(A:stage(C,Loaded)),save(A,Root,"original.json",Original),
     #transit_catalog_observation{state=admitted}=result(A:admit(C,Original)),uncertain(A,Original,A:execute(C,Original,32)),#{uncertain=>true};
-phase(<<"recover">>,A,C,Root,Name,_,Offset)->
+phase(<<"recover">>,A,C,Root,Name,Object,Offset)->
+    recover_document(A,C,Root,<<Name/binary,"_docs">>,Object),
     Original=restore(A,Root,"original.json",reference),#transit_catalog_observation{state=committed,commit=#transit_catalog_commit{matched=9,affected=9,live_rows=9}}=Observed=result(A:inspect(C,Original)),Observed=result(A:execute(C,Original,32)),
     Current=result(A:lookup(C,Name)),Acquisition=result(A:prepare_snapshot(C,Current,90000+Offset)),save(A,Root,"basis.json",Current#transit_catalog_metadata.basis),save(A,Root,"acquisition.json",Acquisition),
     uncertain(A,Acquisition,A:acquire_snapshot(C,Acquisition)),#{retention_uncertain=>true};

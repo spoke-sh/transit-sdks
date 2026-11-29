@@ -105,3 +105,17 @@ operation is allowed per client. Loss of a waiting Erlang process does not
 abandon native work; the worker remains busy until completion. `close/1` joins
 active work and native port cleanup. Returned values own their data and outlive
 the client. Package import does not read credentials or start a worker.
+
+## Document collections
+
+Use `prepare_document/4` with the operation identity and a create, alter,
+rename or drop tuple. A create supplies the owner role, schema, partition
+and retention policy, and read/change limits. Each later change carries the
+exact interpretation returned by `lookup_document/2,3`.
+
+Persist the returned original with `save/1` before admission. After replacing
+the worker, restore it with `restore(document_original, Bytes)` and use
+`document_operation/3,4` to inspect, admit, execute bounded steps, or cancel.
+The observation reports the phase and the number of initialized partitions.
+An uncertain write returns its original. Repeating the create original after
+rename or drop still yields the original declaration.

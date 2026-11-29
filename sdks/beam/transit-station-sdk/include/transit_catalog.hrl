@@ -40,4 +40,11 @@
 -record(transit_catalog_snapshot_metadata, {snapshot,interpretation,accepted,changed_lsn,row_count,schema,authority}).
 -record(transit_catalog_capabilities, {version,definition,max_columns,max_rows,max_sql_bytes,max_intent_bytes,max_action_bytes,metadata_page_entries,resident_intents}).
 -record(transit_catalog_description, {configuration,subject,policy_revision}).
+-record(transit_catalog_document_policy, {partitions, key_column, profile, frequent_path_threshold, max_shredded_columns, default_collation, max_age_ms, merge_window_revisions}).
+-record(transit_catalog_document_limits, {change_bytes, operations_per_change, path_depth, read_steps, read_bytes, unresolved_conflicts}).
+-record(transit_catalog_document_original, {data}).
+-record(transit_catalog_document_declaration, {namespace, name, authorization, interpretation, policy, limits, retired, first_partition}).
+-record(transit_catalog_document_metadata, {declaration, schema}).
+-record(transit_catalog_document_preview, {position, current, reason}).
+-record(transit_catalog_document_operation, {phase, reason, position, partition_count, initialized, resulting}).
 -endif.

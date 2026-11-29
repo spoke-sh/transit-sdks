@@ -23,6 +23,15 @@ defmodule ElixirCatalogAdapter do
   def prepare(c, name, identity, operation),
     do: result(C.prepare(c, name, C.convert(identity), C.convert(operation)))
 
+  def prepare_document(c, name, identity, change),
+    do: result(C.prepare_document(c, name, C.convert(identity), C.convert(change)))
+
+  def lookup_document(c, name), do: result(C.lookup_document(c, name))
+  def preview_document(c, original), do: result(C.preview_document(c, C.convert(original)))
+
+  def document_operation(c, original, command, steps),
+    do: result(C.document_operation(c, C.convert(original), command, steps))
+
   def load(c, saved), do: result(C.load(c, C.convert(saved)))
   def forget(c, intent), do: result(C.forget(c, C.convert(intent)))
   def preview(c, intent), do: result(C.preview(c, C.convert(intent)))

@@ -213,6 +213,7 @@ parse_snapshot(V) -> validate(<<"CatalogAction">>,#{<<"retention">>=>#{<<"metada
 prepare_snapshot(#transit_catalog_metadata{basis=#transit_catalog_basis{connection=C,principal=P,interpretation=I},position=Position},Operation,Definition) ->
     #transit_catalog_snapshot_acquisition{owner=#transit_catalog_snapshot_owner{definition=current(Definition),connection=C,principal=P,object=(I#transit_catalog_stored.interpretation)#transit_catalog_interpretation.object,operation=positive(Operation)},expected=Position}.
 saved_json(Data) -> transit_sdk_value:json(transit_sdk_value:text(Data,limit(<<"catalog_action_bytes">>)),96).
+wire(#transit_catalog_document_original{data=D})->V=saved_json(D),document_original(V),V;
 wire(#transit_catalog_basis{}=V)->B=basis_wire(V),parse_basis(B),B;
 wire(#transit_catalog_saved_intent{data=D})->V=saved_json(D),parse_saved(V),V;
 wire(#transit_catalog_reference{data=D})->V=saved_json(D),parse_reference(V),V;
@@ -222,7 +223,7 @@ wire(#transit_catalog_snapshot_acquisition{}=V)->B=acquisition_wire(V),parse_acq
 wire(#transit_catalog_snapshot{}=V)->B=snapshot_wire(V),parse_snapshot(B),B.
 save(V) -> transit_sdk_value:encode(wire(V)).
 restore(Kind,Data) -> V=saved_json(Data),case Kind of
-    basis->parse_basis(V);intent->parse_saved(V);reference->parse_reference(V);cursor->parse_cursor(V);snapshot_owner->parse_owner(V);snapshot_acquisition->parse_acquisition(V);snapshot->parse_snapshot(V)
+    document_original->document_original(V);basis->parse_basis(V);intent->parse_saved(V);reference->parse_reference(V);cursor->parse_cursor(V);snapshot_owner->parse_owner(V);snapshot_acquisition->parse_acquisition(V);snapshot->parse_snapshot(V)
 end.
 
 operation({create,Schema,If}) -> #{<<"create">>=>#{<<"schema">>=>schema(Schema),<<"if_not_exists">>=>transit_sdk_value:boolean(If)}};
@@ -231,6 +232,69 @@ operation({rename,Basis,Name}) -> #{<<"rename">>=>#{<<"basis">>=>wire(Basis),<<"
 operation({drop,Basis,If}) -> #{<<"drop">>=>#{<<"basis">>=>optional(Basis,fun wire/1),<<"if_exists">>=>transit_sdk_value:boolean(If)}};
 operation({mutate,Basis,Mutation,Ingestion}) -> {M,_}=mutation(Mutation),#{<<"mutate">>=>#{<<"basis">>=>wire(Basis),<<"mutation">>=>M,<<"ingestion">>=>enum(Ingestion,[point,bulk])}}.
 work(Action,Path,Check,Original) -> validate(<<"CatalogAction">>,Action),check(byte_size(transit_sdk_value:encode(Action))=<limit(<<"catalog_action_bytes">>)),{Action,Path,Check,Original}.
+document_work(Action,Field,Check,Original) ->
+    work(#{<<"documents">>=>Action},[<<"documents">>,Field],Check,Original).
+
+document_policy(#transit_catalog_document_policy{partitions=Count,key_column=Key,profile=Profile,
+        frequent_path_threshold=Threshold,max_shredded_columns=Max,default_collation=Collation,
+        max_age_ms=Age,merge_window_revisions=Window}) ->
+    #{<<"partitioning">>=>#{<<"count">>=>small(Count),<<"key_column">>=>optional(Key,fun decimal/1),<<"hash">>=><<"sha256_64">>},
+      <<"profile">>=>enum(Profile,[versioned,causal_crdt]),
+      <<"shredding">>=>#{<<"frequent_path_threshold">>=>transit_sdk_value:integer(Threshold,1,4096),
+                         <<"max_shredded_columns">>=>transit_sdk_value:integer(Max,1,256),
+                         <<"default_collation">>=>enum(Collation,[utf8_binary,ascii_ci,ebcdic_cp037])},
+      <<"retention">>=>#{<<"max_age_ms">>=>optional(Age,fun decimal/1),<<"merge_window_revisions">>=>optional(Window,fun decimal/1)}}.
+parse_document_policy(V) ->
+    Part=get(partitioning,V), Shred=get(shredding,V), Retain=get(retention,V),
+    Policy=#transit_catalog_document_policy{partitions=get(count,Part),key_column=parsed(get(key_column,Part),fun wide/1),
+        profile=known(get(profile,V),[versioned,causal_crdt]),frequent_path_threshold=get(frequent_path_threshold,Shred),
+        max_shredded_columns=get(max_shredded_columns,Shred),
+        default_collation=known(get(default_collation,Shred),[utf8_binary,ascii_ci,ebcdic_cp037]),
+        max_age_ms=parsed(get(max_age_ms,Retain),fun wide/1),merge_window_revisions=parsed(get(merge_window_revisions,Retain),fun wide/1)},
+    check(document_policy(Policy)=:=V),Policy.
+document_limits(#transit_catalog_document_limits{change_bytes=Change,operations_per_change=Ops,path_depth=Depth,
+        read_steps=Steps,read_bytes=Bytes,unresolved_conflicts=Conflicts}) ->
+    Short=fun(N)->transit_sdk_value:integer(N,1,65535) end,
+    #{<<"change_bytes">>=>small(Change),<<"operations_per_change">>=>Short(Ops),<<"path_depth">>=>Short(Depth),
+      <<"read_steps">>=>small(Steps),<<"read_bytes">>=>small(Bytes),<<"unresolved_conflicts">>=>Short(Conflicts)}.
+parse_document_limits(V) ->
+    Limits=#transit_catalog_document_limits{change_bytes=get(change_bytes,V),operations_per_change=get(operations_per_change,V),
+        path_depth=get(path_depth,V),read_steps=get(read_steps,V),read_bytes=get(read_bytes,V),unresolved_conflicts=get(unresolved_conflicts,V)},
+    check(document_limits(Limits)=:=V),Limits.
+document_change({create,Owner,Schema,Policy,Limits}) ->
+    {#{<<"create">>=>#{<<"owner">>=>zero(Owner),<<"schema">>=>schema(Schema),<<"configuration">>=>document_policy(Policy),
+                       <<"limits">>=>document_limits(Limits)}},Schema#transit_catalog_schema.object,null};
+document_change(Change) ->
+    Basis=element(2,Change), Expected=interpretation_wire(Basis),
+    Action=case Change of
+        {alter,_,Policy,Limits}->#{<<"alter">>=>#{<<"expected">>=>Expected,<<"configuration">>=>document_policy(Policy),<<"limits">>=>document_limits(Limits)}};
+        {rename,_,Name}->#{<<"rename">>=>#{<<"expected">>=>Expected,<<"name">>=>identifier(Name)}};
+        {drop,_}->#{<<"drop">>=>Expected}
+    end,
+    {Action,(Basis#transit_catalog_interpretation.object)#transit_catalog_object.object,Expected}.
+document_original(V) ->
+    validate(<<"CatalogAction">>,#{<<"documents">>=>#{<<"preview">>=>V}}),
+    current(get(definition,V)), Connection=get(connection,V), Binding=get(binding,V),
+    check_binding(Binding,parse_connection(Connection),zero(get(principal,Connection))),
+    known(get(action,Binding),[create,alter,rename,drop]),check(get(expected_data,Binding)=:=null),
+    Encoded=transit_sdk_value:text(get(base64,get(original,V)),limit(<<"catalog_action_bytes">>)),
+    check(byte_size(Encoded)>0 andalso base64:encode(base64:decode(Encoded))=:=Encoded),
+    #transit_catalog_document_original{data=transit_sdk_value:encode(V)}.
+action({prepare_document,Name,#transit_catalog_identity{operation=O,namespace=N},Change}) ->
+    {Action,Object,Expected}=document_change(Change),[Kind]=maps:keys(Action),
+    Input=#{<<"definition">>=>definition(),<<"name">>=>identifier(Name),<<"operation">>=>decimal(O),<<"namespace">>=>counter(N),<<"action">>=>Action},
+    document_work(#{<<"prepare">>=>Input},<<"prepared">>,{document_prepared,O,Kind,Object,Expected},undefined);
+action({lookup_document,Name,N}) ->
+    document_work(#{<<"lookup">>=>#{<<"name">>=>identifier(Name),<<"namespace">>=>counter(N)}},<<"lookup">>,{document_lookup,Name,N},undefined);
+action({preview_document,Original}) ->
+    document_work(#{<<"preview">>=>wire(Original)},<<"preview">>,{document_saved,preview,Original},undefined);
+action({document_operation,Original,Command,Steps}) ->
+    Saved=wire(Original), Action=case Command of
+        admit->#{<<"admit">>=>Saved};
+        _->#{<<"operation">>=>#{<<"original">>=>Saved,<<"command">>=>enum(Command,[inspect,execute,cancel]),<<"steps">>=>transit_sdk_value:integer(Steps,1,256)}}
+    end,
+    Recovery=case Command of inspect->undefined;_->Original end,
+    document_work(Action,<<"operation">>,{document_saved,Command,Original},Recovery);
 action(capabilities) -> work(#{<<"catalog">>=>#{<<"capabilities">>=>#{}}},[<<"catalog">>,<<"capabilities">>],capabilities,undefined);
 action(describe) -> work(#{<<"catalog">>=>#{<<"describe">>=>#{}}},[<<"catalog">>,<<"description">>],description,undefined);
 action({namespace,N}) -> work(#{<<"catalog">>=>#{<<"namespace">>=>counter(N)}},[<<"catalog">>,<<"namespace">>],{namespace,N},undefined);
@@ -254,6 +318,7 @@ action({retention,Command,Value}) ->
     work(#{<<"retention">>=>#{enum(Command,[acquire,release,status,metadata])=>wire(Value)}},[<<"retention">>,Field],{retention,Command,Value},Original).
 selection(namespaces) -> #{<<"namespaces">>=>#{}};
 selection({tables,N}) -> #{<<"tables">>=>counter(N)}.
+check_request({document_saved,_,Original},C,P) -> check(get(connection,wire(Original))=:=connection(C,P));
 check_request({page,Selection,#transit_catalog_cursor{}=Cursor},C,P) -> V=wire(Cursor),check(get(connection,V)=:=connection(C,P)),check(get(selection,V)=:=selection(Selection));
 check_request({observation,R},C,P) -> {_,RC,RP,_,_}=reference_info(R),check(RC=:=C andalso RP=:=P);
 check_request({retention,_,V},C,P) -> O=case V of #transit_catalog_snapshot_owner{}->V;#transit_catalog_snapshot_acquisition{owner=A}->A;#transit_catalog_snapshot{owner=A}->A end,
@@ -310,6 +375,67 @@ page(V,Selection,Previous,C,P) ->
     end,{[],Before,false},Slots),
     Next=parsed(get(next,V),fun parse_cursor/1),case Next of undefined->ok;_->check_request({page,Selection,Next},C,P),NV=wire(Next),check(position(get(position,NV))=:=Position andalso wide(get('after',NV))>=Last andalso wide(get('after',NV))>Before) end,
     Consistency=case Selection of namespaces->undefined;_->known(get(consistency,V),[independent]) end,#transit_catalog_page{position=Position,entries=lists:reverse(Entries),next=Next,consistency=Consistency}.
+document_stored(V) ->
+    D=get(declaration,V),current(get(definition,D)),
+    Basis=interpretation(get(interpretation,D)), Descriptor=content(get(content,V)),
+    check(Descriptor#transit_catalog_content.sha256=:=Basis#transit_catalog_interpretation.digest),
+    {Basis,content(get(schema,D)),parse_document_policy(get(configuration,D)),
+     parse_document_limits(get(limits,D)),transit_sdk_value:boolean(get(retired,V))}.
+document_declaration(V) ->
+    Stored=get(stored,V),Seed=get(seed,V),
+    {Basis,Schema,Policy,Limits,Retired}=document_stored(Stored),
+    {Genesis,Schema,Initial,_,false}=document_stored(Seed),
+    Object=Basis#transit_catalog_interpretation.object,
+    check(Genesis#transit_catalog_interpretation.object=:=Object andalso Genesis#transit_catalog_interpretation.revision=:=1),
+    check(Basis#transit_catalog_interpretation.revision=/=1 orelse Seed=:=Stored),
+    check(Initial#transit_catalog_document_policy.profile=:=Policy#transit_catalog_document_policy.profile
+          andalso Initial#transit_catalog_document_policy.key_column=:=Policy#transit_catalog_document_policy.key_column
+          andalso Initial#transit_catalog_document_policy.partitions=:=Policy#transit_catalog_document_policy.partitions
+          andalso Initial#transit_catalog_document_policy.default_collation=:=Policy#transit_catalog_document_policy.default_collation),
+    Identity=get(initialization,V), check(parse_scope(get(scope,Identity))=:=Object#transit_catalog_object.scope),
+    zero(get(principal,Identity)),wide(get(operation,Identity)),
+    First=wide(get(first_partition,V)), positive(First+Policy#transit_catalog_document_policy.partitions-1),
+    #transit_catalog_document_declaration{namespace=counter(get(namespace,V)),name=identifier(get(name,V)),authorization=counter(get(authorization,V)),
+        interpretation=Basis,policy=Policy,limits=Limits,retired=Retired,first_partition=First}.
+document_reason(V) -> known(get(reason,V),[none,name_conflict,object_conflict,stale_definition,dependency]).
+document_progress(V,Binding) ->
+    check(get(binding,V)=:=Binding),content(get(intent,V)),
+    Action=known(get(action,Binding),[create,alter,rename,drop]),Owner=parsed(get(owner,V),fun zero/1),
+    check((Owner=/=undefined)=:=(Action=:=create)),
+    Phase=known(get(phase,V),[admitted,initializing,complete,rejected,cancelled]),Reason=document_reason(V),
+    Count=transit_sdk_value:integer(get(partition_count,V),0,4294967295),
+    Done=transit_sdk_value:integer(get(initialized,V),0,Count),First=number(get(first_partition,V)),
+    Result=parsed(get(resulting,V),fun document_declaration/1),N=counter(get(namespace,V)),Name=identifier(get(name,V)),
+    check((Reason=/=none)=:=(Phase=:=rejected)),check((Count=:=0)=:=(First=:=0)),
+    check(Count>0 orelse Phase=:=rejected),check(Action=:=create orelse Done=:=0),
+    case Phase of
+        admitted->check(Done=:=0 andalso Result=:=undefined);
+        complete->check(Result=/=undefined andalso (Action=/=create orelse Done=:=Count));
+        initializing->check(Action=:=create andalso Result=/=undefined andalso Done<Count);
+        _->ok
+    end,
+    case Result of
+        undefined->ok;
+        #transit_catalog_document_declaration{interpretation=I,policy=Policy,name=Name,namespace=N,first_partition=First,retired=Retired}->
+            check(I#transit_catalog_interpretation.object=:=object(get(target,Binding))),
+            check(Policy#transit_catalog_document_policy.partitions=:=Count),check(Phase=/=complete orelse Retired=:=(Action=:=drop))
+    end,
+    #transit_catalog_document_operation{phase=Phase,reason=Reason,position=position(get(position,V)),partition_count=Count,initialized=Done,resulting=Result}.
+decode({document_prepared,Operation,Kind,Object,Expected},V,C,P) ->
+    Saved=document_original(V),check(get(connection,V)=:=connection(C,P)),
+    Binding=get(binding,V),check(wide(get(operation,get(identity,Binding)))=:=Operation andalso get(action,Binding)=:=Kind),
+    check(get(expected_definition,Binding)=:=Expected andalso wide(get(object,get(target,Binding)))=:=Object),Saved;
+decode({document_lookup,Name,N},V,C,_) -> parsed(V,fun(M)->
+    D=document_declaration(get(declaration,M)),S=parse_schema(get(schema,M)),
+    I=D#transit_catalog_document_declaration.interpretation,Object=I#transit_catalog_interpretation.object,owns(C,Object),
+    check(D#transit_catalog_document_declaration.name=:=Name andalso D#transit_catalog_document_declaration.namespace=:=N
+          andalso S#transit_catalog_schema.object=:=Object#transit_catalog_object.object),
+    #transit_catalog_document_metadata{declaration=D,schema=S} end);
+decode({document_saved,preview,Original},V,_,_) ->
+    check(get(binding,V)=:=get(binding,wire(Original))),
+    #transit_catalog_document_preview{position=position(get(position,V)),current=parsed(get(current,V),fun document_declaration/1),reason=document_reason(V)};
+decode({document_saved,inspect,_},null,_,_) -> undefined;
+decode({document_saved,_,Original},V,_,_) -> document_progress(V,get(binding,wire(Original)));
 decode(capabilities,V,_,_) -> capabilities(V);
 decode(description,V,#transit_catalog_connection{scope=S,branch=B,audience=A,role=Role},P) ->
     Config=parse_configuration(get(configuration,V)),Subject=parse_subject(get(subject,V)),

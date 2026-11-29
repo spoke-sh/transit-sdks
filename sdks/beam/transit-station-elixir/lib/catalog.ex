@@ -332,6 +332,95 @@ defmodule Transit.Station.Sdk.Catalog.Description do
   defstruct [:configuration, :subject, :policy_revision]
 end
 
+defmodule Transit.Station.Sdk.Catalog.DocumentPolicy do
+  @enforce_keys [
+    :partitions,
+    :profile,
+    :frequent_path_threshold,
+    :max_shredded_columns,
+    :default_collation
+  ]
+  @derive {Inspect, only: []}
+  defstruct [
+    :partitions,
+    :key_column,
+    :profile,
+    :frequent_path_threshold,
+    :max_shredded_columns,
+    :default_collation,
+    :max_age_ms,
+    :merge_window_revisions
+  ]
+end
+
+defmodule Transit.Station.Sdk.Catalog.DocumentLimits do
+  @enforce_keys [
+    :change_bytes,
+    :operations_per_change,
+    :path_depth,
+    :read_steps,
+    :read_bytes,
+    :unresolved_conflicts
+  ]
+  @derive {Inspect, only: []}
+  defstruct [
+    :change_bytes,
+    :operations_per_change,
+    :path_depth,
+    :read_steps,
+    :read_bytes,
+    :unresolved_conflicts
+  ]
+end
+
+defmodule Transit.Station.Sdk.Catalog.DocumentOriginal do
+  @enforce_keys [:data]
+  @derive {Inspect, only: []}
+  defstruct [:data]
+end
+
+defmodule Transit.Station.Sdk.Catalog.DocumentDeclaration do
+  @enforce_keys [
+    :namespace,
+    :name,
+    :authorization,
+    :interpretation,
+    :policy,
+    :limits,
+    :retired,
+    :first_partition
+  ]
+  @derive {Inspect, only: []}
+  defstruct [
+    :namespace,
+    :name,
+    :authorization,
+    :interpretation,
+    :policy,
+    :limits,
+    :retired,
+    :first_partition
+  ]
+end
+
+defmodule Transit.Station.Sdk.Catalog.DocumentMetadata do
+  @enforce_keys [:declaration, :schema]
+  @derive {Inspect, only: []}
+  defstruct [:declaration, :schema]
+end
+
+defmodule Transit.Station.Sdk.Catalog.DocumentPreview do
+  @enforce_keys [:position, :current, :reason]
+  @derive {Inspect, only: []}
+  defstruct [:position, :current, :reason]
+end
+
+defmodule Transit.Station.Sdk.Catalog.DocumentOperation do
+  @enforce_keys [:phase, :reason, :position, :partition_count, :initialized, :resulting]
+  @derive {Inspect, only: []}
+  defstruct [:phase, :reason, :position, :partition_count, :initialized, :resulting]
+end
+
 defmodule Transit.Station.Sdk.Catalog do
   @moduledoc "Direct Table lifecycle, original recovery and explicitly owned retained metadata."
   alias Transit.Client
@@ -339,6 +428,13 @@ defmodule Transit.Station.Sdk.Catalog do
 
   alias __MODULE__.{
     Scope,
+    DocumentPolicy,
+    DocumentLimits,
+    DocumentOriginal,
+    DocumentDeclaration,
+    DocumentMetadata,
+    DocumentPreview,
+    DocumentOperation,
     TableLimits,
     Authority,
     Subject,
@@ -379,6 +475,46 @@ defmodule Transit.Station.Sdk.Catalog do
   }
 
   @shapes %{
+    DocumentPolicy =>
+      {:transit_catalog_document_policy,
+       [
+         :partitions,
+         :key_column,
+         :profile,
+         :frequent_path_threshold,
+         :max_shredded_columns,
+         :default_collation,
+         :max_age_ms,
+         :merge_window_revisions
+       ]},
+    DocumentLimits =>
+      {:transit_catalog_document_limits,
+       [
+         :change_bytes,
+         :operations_per_change,
+         :path_depth,
+         :read_steps,
+         :read_bytes,
+         :unresolved_conflicts
+       ]},
+    DocumentOriginal => {:transit_catalog_document_original, [:data]},
+    DocumentDeclaration =>
+      {:transit_catalog_document_declaration,
+       [
+         :namespace,
+         :name,
+         :authorization,
+         :interpretation,
+         :policy,
+         :limits,
+         :retired,
+         :first_partition
+       ]},
+    DocumentMetadata => {:transit_catalog_document_metadata, [:declaration, :schema]},
+    DocumentPreview => {:transit_catalog_document_preview, [:position, :current, :reason]},
+    DocumentOperation =>
+      {:transit_catalog_document_operation,
+       [:phase, :reason, :position, :partition_count, :initialized, :resulting]},
     Scope => {:transit_catalog_scope, [:resource, :catalog]},
     TableLimits => {:transit_catalog_limits, [:record_bytes, :staging_bytes, :staging_records]},
     Authority =>
@@ -585,6 +721,24 @@ defmodule Transit.Station.Sdk.Catalog do
 
   def release_snapshot(client, snapshot),
     do: request(fn -> :transit_catalog.release_snapshot(client, native(snapshot)) end)
+
+  def prepare_document(client, name, identity, change),
+    do:
+      request(fn ->
+        :transit_catalog.prepare_document(client, name, native(identity), native(change))
+      end)
+
+  def lookup_document(client, name, namespace \\ 1),
+    do: request(fn -> :transit_catalog.lookup_document(client, name, namespace) end)
+
+  def preview_document(client, original),
+    do: request(fn -> :transit_catalog.preview_document(client, native(original)) end)
+
+  def document_operation(client, original, command, steps \\ 1),
+    do:
+      request(fn ->
+        :transit_catalog.document_operation(client, native(original), command, steps)
+      end)
 
   def basis(%Metadata{basis: basis}), do: basis
   def save(value), do: request(fn -> :transit_catalog.save(native(value)) end)

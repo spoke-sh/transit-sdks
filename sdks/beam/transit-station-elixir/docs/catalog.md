@@ -80,3 +80,13 @@ One active native operation is allowed per client. Task loss does not abandon
 that operation; the worker remains busy until completion. `close` joins active
 work and port cleanup. Returned values outlive the caller. Importing packages
 does not start workers or read credentials.
+
+## Document collections
+
+`Catalog.prepare_document/4` accepts a create, alter, rename or drop tuple.
+A create carries the owner role, schema, `DocumentPolicy` and `DocumentLimits`.
+Use the exact interpretation from `Catalog.lookup_document/2,3` for later
+changes. Save the returned `DocumentOriginal` before admission and use
+`Catalog.restore(:document_original, bytes)` to recover it after replacement.
+`Catalog.document_operation/3,4` exposes bounded initialization and the
+original outcome. Use `:inspect` to resolve an uncertain write.

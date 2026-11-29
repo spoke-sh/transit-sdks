@@ -53,6 +53,16 @@
           "task": "bindings::catalog-dotnet",
           "source": "tests/sdk/consumers/dotnet/DotnetCatalogSdk.cs",
           "anchor": "LookupDocumentAsync"
+        },
+        {
+          "task": "bindings::catalog-beam",
+          "source": "tests/sdk/consumers/beam/beam_catalog_controller.erl",
+          "anchor": "recover_document(A,C,Root,Name,Object)"
+        },
+        {
+          "task": "bindings::catalog-beam",
+          "source": "tests/sdk/consumers/elixir/elixir_catalog_adapter.ex",
+          "anchor": "C.prepare_document(c, name,"
         }
       ],
       "limits": "Installed declaration lifecycle for these caller profiles. Collection read and source publication use separate operations."

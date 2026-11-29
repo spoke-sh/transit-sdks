@@ -4,7 +4,12 @@
 -export([open/3,open/4,close/1,capabilities/1,describe/1,namespace/2,namespaces/1,namespaces/2,tables/1,tables/2,tables/3,lookup/2,lookup/3,
          compile_sql/3,compile_sql/4,compile_sql/6,prepare/4,load/2,forget/2,preview/2,stage/2,admit/2,inspect/2,execute/2,execute/3,cancel/2,
          prepare_snapshot/3,acquire_snapshot/2,snapshot_status/2,snapshot_metadata/2,release_snapshot/2,basis/1,save/1,restore/2]).
--export([open/2,evidence/1]).
+-export([open/2,evidence/1,prepare_document/4,lookup_document/2,lookup_document/3,
+         preview_document/2,document_operation/3,document_operation/4]).
+-export_type([document_change/0]).
+-type document_change() :: {create,non_neg_integer(),#transit_catalog_schema{},#transit_catalog_document_policy{},#transit_catalog_document_limits{}} |
+    {alter,#transit_catalog_interpretation{},#transit_catalog_document_policy{},#transit_catalog_document_limits{}} |
+    {rename,#transit_catalog_interpretation{},binary()} | {drop,#transit_catalog_interpretation{}}.
 -export_type([client/0,operation/0,mutation/0,change/0,predicate/0,encoding/0,collation/0]).
 -opaque client() :: {transit_catalog_client,transit_sdk_worker:handle(),map(),#transit_catalog_connection{},non_neg_integer()}.
 -type operation() :: {create,#transit_catalog_schema{},boolean()} |
@@ -73,6 +78,12 @@ execute(Work,#state{context=Context}=State)->
     Value=transit_catalog_value:with_context(Context,fun()->execute_value(Work,State) end),{{ok,Value},State}.
 execute(C,R,Steps)->call(C,{operation,R,execute,Steps}).
 cancel(C,R)->call(C,{operation,R,cancel,1}).
+prepare_document(C,Name,I,Change) -> call(C,{prepare_document,Name,I,Change}).
+lookup_document(C,Name) -> lookup_document(C,Name,1).
+lookup_document(C,Name,N) -> call(C,{lookup_document,Name,N}).
+preview_document(C,Original) -> call(C,{preview_document,Original}).
+document_operation(C,Original,Command) -> document_operation(C,Original,Command,1).
+document_operation(C,Original,Command,Steps) -> call(C,{document_operation,Original,Command,Steps}).
 prepare_snapshot({transit_catalog_client,_,Context,C,P},#transit_catalog_metadata{basis=#transit_catalog_basis{connection=C,principal=P}}=M,O)->
     transit_sdk_value:protect(fun()->transit_catalog_value:with_context(Context,fun()->transit_catalog_value:prepare_snapshot(M,O,transit_catalog_value:definition()) end) end);
 prepare_snapshot(_,_,_)->{error,#transit_error{kind=invalid_argument,phase=catalog_snapshot_owner}}.
