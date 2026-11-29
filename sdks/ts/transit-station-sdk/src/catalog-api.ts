@@ -96,3 +96,8 @@ export type {
 
 export { Mutation as DocumentMutation } from "./document-changes.ts";
 export type { MutationResult as DocumentMutationResult } from "./document-changes.ts";
+
+export {
+  RevisionPin as DocumentRevisionPin,
+  RevisionOperation as DocumentRevisionOperation,
+} from "./document-revision.ts";

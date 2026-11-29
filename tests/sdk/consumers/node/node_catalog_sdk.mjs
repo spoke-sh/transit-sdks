@@ -55,6 +55,31 @@ async function mutationResult(original, inspect) {
   assert.fail('Document partition recovery did not settle');
 }
 
+async function observedRead(invoke) {
+  for (let step = 0; step < 128; step++) {
+    const value = await invoke();
+    if (value?.kind !== 'recovering') return value;
+  }
+  assert.fail('Document read did not finish bounded recovery');
+}
+
+async function pinRevision(entry, document, revision, id) {
+  const original = client.prepareDocumentRevision(entry, 0, document, revision, id, {maxSteps:4096,maxBytes:65536});
+  const saved = m.DocumentRevisionOperation.restore(original.save());
+  assert.equal(await observedRead(() => client.documentRevision(saved, true)), undefined);
+  const {kind, pin} = await observedRead(() => client.documentRevision(saved));
+  assert.equal(kind, 'acquired');
+  return pin;
+}
+
+async function releasePin(pin, id) {
+  const original = client.prepareDocumentRevisionRelease(pin, id);
+  const accepted = await observedRead(() => client.documentRevision(original));
+  assert.equal(accepted.kind, 'released');
+  assert.deepEqual(await observedRead(() => client.documentRevision(original, true)), accepted);
+  await assert.rejects(() => client.acceptedDocumentChange(pin), TransitError);
+}
+
 async function uncertain(invoke, original) {
   await assert.rejects(invoke, error => {
     assert(error instanceof m.Uncertain);
@@ -109,6 +134,18 @@ try {
       assert.deepEqual(causal.lineage.replica, {identity:replica, sequence:1n});
       assert.equal(causal.operations, 7);
       assert.equal(Buffer.from(causal.payload.subarray(0, 8)).toString(), 'DCHANGE1');
+      const causalSchema = new m.Schema(objectId-450n, schema.revision, schema.nextColumn, schema.columns, [], schema.integrity);
+      const replicaSet = await settleDocument(await client.prepareDocument('node_replicas',new m.Identity(objectId-1700n),
+        {kind:'create',owner:c.role,schema:causalSchema,policy:{...policy,profile:'causal_crdt'},limits}));
+      const resync = id => observedRead(() => client.resynchronizeDocument(replicaSet,0,document,id));
+      const empty = await resync(replica);
+      assert.equal(empty.head,undefined);
+      assert.equal(empty.predecessor,undefined);
+      const causallyApplied = await mutationResult(client.bindDocumentMutation(replicaSet,0,objectId-1701n,causal),false);
+      const synced = await resync(replica);
+      assert.deepEqual(synced.head.state,causallyApplied.state);
+      assert.deepEqual(synced.predecessor,{principal:BigInt(c.principal),sequence:1n,discardedThrough:0n});
+      assert.equal((await resync(new Uint8Array(16).fill(88))).predecessor,undefined);
       const ordered = await client.prepareDocumentChange(document, 1n, 0n, {
         kind:'ordered', nodes:[{depth:0, kind:'string', value:Buffer.from('hello')}]
       });
@@ -125,6 +162,13 @@ try {
       const applied = await mutationResult(mutation, false);
       assert.equal(applied.revision, 1n);
       assert.equal(applied.unresolvedConflicts, 0);
+      const base = await pinRevision(entry, document, 1n, objectId-1600n);
+      assert.deepEqual(base.cut.state,applied.state);
+      const change = await observedRead(() => client.acceptedDocumentChange(base));
+      assert.deepEqual(change.payload,ordered.payload);
+      assert.equal(change.operation,objectId-1450n);
+      assert.equal(change.principal,c.principal);
+      await persist('point-pin.json',base.save());
       const meta = await client.lookupDocument('node_docs');
       assert.deepEqual(meta.declaration, entry);
       assert.deepEqual(entry.policy, policy);
@@ -158,6 +202,27 @@ try {
       const written = await mutationResult(mutation, true);
       assert.equal(written.revision, 1n);
       assert.deepEqual(await mutationResult(mutation, false), written);
+      const base = m.DocumentRevisionPin.restore(await read('point-pin.json'));
+      const document = base.cut.document;
+      const accepted = await observedRead(() => client.acceptedDocumentChange(base));
+      assert.equal(accepted.revision,1n);
+      assert.equal(accepted.operation,objectId-1450n);
+      const pins = [];
+      for (const [index, text] of ['left','right'].entries()) {
+        const original = await client.prepareDocumentChange(document,1n,BigInt(index+1),
+          {kind:'ordered',nodes:[{depth:0,kind:'string',value:Buffer.from(text)}]});
+        const result = await mutationResult(client.bindDocumentMutation(meta.declaration,0,objectId-1610n-BigInt(index),original),false);
+        pins.push(await pinRevision(meta.declaration,document,result.revision,objectId-1620n-BigInt(index)));
+      }
+      const proposal = await client.prepareDocumentChange(document,1n,3n,{kind:'merge',expected:pins[1],base,left:pins[1],right:pins[0]});
+      assert.equal(proposal.lineage.parentRevision,2n);
+      assert.equal(Buffer.from(proposal.payload.subarray(0,8)).toString(),'DMERGE01');
+      const merged = client.bindDocumentMutation(meta.declaration,0,objectId-1630n,proposal);
+      const receipt = await mutationResult(merged,false);
+      assert.equal(receipt.revision,4n);
+      assert.equal(receipt.unresolvedConflicts,1);
+      for (const [index, pin] of [base,...pins].entries()) await releasePin(pin,objectId-1640n-BigInt(index));
+      assert.deepEqual(await mutationResult(merged,true),receipt);
       const altered = await settleDocument(await client.prepareDocument('node_docs', new m.Identity(objectId-1001n), {
         kind:'alter', expected:meta.declaration.interpretation, policy:{...meta.declaration.policy, frequentPathThreshold:16}, limits:meta.declaration.limits}));
       assert.equal(altered.interpretation.revision, 2n);

@@ -1,3 +1,4 @@
+import * as revisions from "./document-revision.ts";
 import { expected, type DocumentDeclaration } from "./catalog-document.ts";
 import { IncompatibleNative } from "@transit/client";
 import { integer } from "@transit/client/internal";
@@ -71,6 +72,13 @@ export type DocumentEdit =
     }
   | { object: DocumentDot; erase: { span: DocumentDot; start: number; end: number } };
 export type DocumentChange =
+  | {
+      kind: "merge";
+      expected: revisions.RevisionPin;
+      base: revisions.RevisionPin;
+      left: revisions.RevisionPin;
+      right: revisions.RevisionPin;
+    }
   | {
       kind: "causal";
       replica: Uint8Array;
@@ -171,6 +179,8 @@ function encodeEdit(
   };
 }
 function encodeChange(change: DocumentChange): Change {
+  if (change.kind === "merge")
+    return { merge: revisions.merge(change.expected, change.base, change.left, change.right) };
   if (change.kind === "causal")
     return {
       causal: {
@@ -253,6 +263,37 @@ export function lineage(value: DocumentLineage): WireLineage {
   };
 }
 
+export function decodedLineage(basis: WireLineage): DocumentLineage {
+  const result: DocumentLineage = {
+    profile: basis.profile,
+    mergeEpoch: nativeWide(basis.merge_epoch),
+    baseRevision: nativeWide(basis.base_revision),
+    ...(basis.parent_revision === null
+      ? {}
+      : { parentRevision: nativeWide(basis.parent_revision) }),
+    ...(basis.replica === null
+      ? {}
+      : {
+          replica: {
+            identity: Buffer.from(basis.replica.id, "hex"),
+            sequence: nativeWide(basis.replica.sequence),
+          },
+        }),
+    ...(basis.raw_span === null
+      ? {}
+      : {
+          rawSpan: {
+            part: basis.raw_span.part_id,
+            start: basis.raw_span.byte_start,
+            end: basis.raw_span.byte_end,
+          },
+        }),
+  };
+  if (!isDeepStrictEqual(basis, lineage(result)))
+    throw new IncompatibleNative("Invalid native Document lineage");
+  return result;
+}
+
 export interface Prepared {
   readonly document: Uint8Array;
   readonly lineage: DocumentLineage;
@@ -282,7 +323,15 @@ export function prepared(input: Input, result: Output): Prepared {
     throw new IncompatibleNative("Unexpected Document preparation result");
   const raw = result.prepared_change;
   const causal = "causal" in input.change ? input.change.causal : undefined;
+  const parents =
+    "merge" in input.change
+      ? ([
+          nativeWide(input.change.merge.left.through_revision),
+          nativeWide(input.change.merge.right.through_revision),
+        ] as const)
+      : undefined;
   const basis: DocumentLineage = {
+    ...(parents ? { parentRevision: parents[0] < parents[1] ? parents[0] : parents[1] } : {}),
     profile: causal ? "causal_crdt" : "versioned",
     mergeEpoch: nativeWide(input.merge_epoch),
     baseRevision: nativeWide(input.base_revision),
@@ -349,37 +398,9 @@ export class Mutation {
       work.payload.sha256 !== createHash("sha256").update(raw).digest("hex")
     )
       throw new IncompatibleNative("Invalid saved Document mutation");
-    const basis = work.lineage;
-    const canonical = lineage({
-      profile: basis.profile,
-      mergeEpoch: nativeWide(basis.merge_epoch),
-      baseRevision: nativeWide(basis.base_revision),
-      ...(basis.parent_revision === null
-        ? {}
-        : { parentRevision: nativeWide(basis.parent_revision) }),
-      ...(basis.replica === null
-        ? {}
-        : {
-            replica: {
-              identity: Buffer.from(basis.replica.id, "hex"),
-              sequence: nativeWide(basis.replica.sequence),
-            },
-          }),
-      ...(basis.raw_span === null
-        ? {}
-        : {
-            rawSpan: {
-              part: basis.raw_span.part_id,
-              start: basis.raw_span.byte_start,
-              end: basis.raw_span.byte_end,
-            },
-          }),
-    });
-    if (
-      !isDeepStrictEqual(basis, canonical) ||
-      documentId(Buffer.from(work.target.document, "hex")) !== work.target.document
-    )
-      throw new IncompatibleNative("Invalid saved Document lineage or identity");
+    decodedLineage(work.lineage);
+    if (documentId(Buffer.from(work.target.document, "hex")) !== work.target.document)
+      throw new IncompatibleNative("Invalid Document identity");
     originals.set(this, saved);
     Object.freeze(this);
   }

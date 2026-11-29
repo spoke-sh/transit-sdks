@@ -1,3 +1,4 @@
+import * as revision from "./document-revision.ts";
 import * as documentChanges from "./document-changes.ts";
 import { BehaviorSession, type Binding } from "./behavior.ts";
 import * as documents from "./catalog-document.ts";
@@ -1756,6 +1757,7 @@ function historyBudget(value?: HistoryBudget): HistoryInput<"acquire">["budget"]
 
 export type Recovery =
   | documents.DocumentOriginal
+  | revision.RevisionOperation
   | documentChanges.Mutation
   | SavedIntent
   | Reference
@@ -2113,6 +2115,68 @@ export class Client {
     };
   }
 
+  prepareDocumentRevision(
+    entry: documents.DocumentDeclaration,
+    partition: number,
+    document: Uint8Array,
+    revisionId: bigint,
+    operation: bigint,
+    budget: { maxSteps: number; maxBytes: number },
+  ) {
+    return revision.prepare(
+      this.documentConnection(),
+      entry,
+      partition,
+      document,
+      revisionId,
+      operation,
+      budget,
+    );
+  }
+  prepareDocumentRevisionRelease(pin: revision.RevisionPin, operation: bigint) {
+    return revision.release(this.documentConnection(), pin, operation);
+  }
+  async documentRevision(original: revision.RevisionOperation, inspectOnly = false) {
+    const action = {
+      documents: { data: revision.action(this.documentConnection(), original, inspectOnly) },
+    };
+    const decode = (result: CatalogResult) =>
+      revision.receipt(original, field(result, "documents"), inspectOnly);
+    return inspectOnly
+      ? decode(await this.#bridge.call(action))
+      : this.mutation(action, original, decode);
+  }
+  async acceptedDocumentChange(pin: revision.RevisionPin) {
+    const receipt = revision.pinned(pin, this.documentConnection());
+    return revision.accepted(
+      pin,
+      field(
+        await this.#bridge.call({ documents: { data: { accepted_change: receipt } } }),
+        "documents",
+      ),
+    );
+  }
+  async resynchronizeDocument(
+    entry: documents.DocumentDeclaration,
+    partition: number,
+    document: Uint8Array,
+    replica: Uint8Array,
+  ) {
+    const selection = revision.replica(
+      this.documentConnection(),
+      entry,
+      partition,
+      document,
+      replica,
+    );
+    return revision.resynchronized(
+      selection,
+      field(
+        await this.#bridge.call({ documents: { data: { resynchronize: selection } } }),
+        "documents",
+      ),
+    );
+  }
   async prepareDocumentChange(
     document: Uint8Array,
     mergeEpoch: bigint,

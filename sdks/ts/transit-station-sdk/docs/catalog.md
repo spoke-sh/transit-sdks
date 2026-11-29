@@ -239,3 +239,17 @@ prepared)` and save the returned original before `documentMutation(original)`.
 Restore it with `DocumentMutation.restore`. Pass `true` as the second argument
 to inspect its receipt. A recovering result reports a bounded partition step.
 The accepted result includes the revision, state commitment and log position.
+
+`prepareDocumentRevision` binds a Document, revision, operation and read budgets.
+Save the returned operation before passing it to `documentRevision`. An acquired
+pin can be saved with `save()` and reopened with `DocumentRevisionPin.restore`.
+`acceptedDocumentChange(pin)` returns the original mutation and bytes or an
+epoch checkpoint. Reads can report bounded partition recovery. Inspect
+`documentRevision(original, true)` after a lost acquisition or release reply.
+
+To merge ordered revisions, prepare a change with `kind: "merge"`, a pin for the
+expected head and pins for the common base, left and right revisions. Submit its
+bound mutation and retain the original for recovery. To close a pin, submit
+`prepareDocumentRevisionRelease(pin, operation)` through `documentRevision`.
+For a causal Document, `resynchronizeDocument` returns its current head and the
+selected replica's recorded predecessor, including its accepting principal.
