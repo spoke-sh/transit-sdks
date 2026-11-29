@@ -5,14 +5,9 @@ using namespace transit::sdk::station_detail;
 namespace {
 Bytes codec(Local &local, const std::string &action) {
     require(action.size() <= TRANSIT_CLIENT_MAX_BODY, "grpc-codec-bound");
-    if (!local.caps.grpc_requests) fail(TRANSIT_SDK_UNSUPPORTED_CAPABILITY, "grpc-requests");
     station_buffer *buffer = nullptr;
     const auto status = local.station_grpc_codec(reinterpret_cast<const uint8_t *>(action.data()), action.size(), &buffer);
     return local.result(status, buffer, "grpc-codec");
-}
-void request_scope(const transit_station_turn &turn, const transit_station_grpc_request *request) {
-    require(request && request->resource.realm == turn.info.resource.realm && request->resource.resource == turn.info.resource.resource, "grpc-resource");
-    if (!turn.bridge->local.caps.grpc_requests) fail(TRANSIT_SDK_UNSUPPORTED_CAPABILITY, "grpc-requests");
 }
 }
 extern "C" {
@@ -130,48 +125,11 @@ transit_sdk_error transit_station_grpc_decode_released(uint64_t realm, transit_s
         Worker worker; transit_station_grpc_released decoded{};
         worker.run([&] {
             Local local(native_directory);
-            if (!local.caps.grpc_release) fail(TRANSIT_SDK_UNSUPPORTED_CAPABILITY, "grpc-release");
             const auto value = codec(local, action);
             decoded.resource = {realm, local.raw.number(value, "released/resource")};
             decoded.exchange = wide(local.raw, value, "released/exchange");
         });
         *out = decoded;
-    });
-}
-transit_sdk_error transit_station_turn_grpc_stage(transit_station_turn *turn, const transit_station_grpc_request *request, bool *ready) {
-    if (ready) *ready = false;
-    return with_turn(turn, false, [&](auto &owner) {
-        require(ready, "grpc-stage"); request_scope(owner, request);
-        const auto value = turn_apply(owner, "{\"grpc_stage\":{\"reference\":" + quote(hex(request->reference)) + ",\"metadata\":" + quote(hex(request->metadata)) + ",\"batch\":" + quote(hex(request->batch)) + "}}");
-        *ready = owner.bridge->local.raw.boolean(value, "staged");
-    });
-}
-transit_sdk_error transit_station_turn_grpc_call(transit_station_turn *turn, transit_sdk_process destination, const transit_station_grpc_request *request, uint64_t *correlation) {
-    if (correlation) *correlation = 0;
-    return with_turn(turn, false, [&](auto &owner) {
-        require(correlation, "grpc-call"); request_scope(owner, request); peer(owner, destination);
-        const auto value = turn_apply(owner, "{\"grpc_call\":{\"pid\":" + decimal(destination.pid) + ",\"reference\":" + quote(hex(request->reference)) + "}}");
-        *correlation = wide(owner.bridge->local.raw, value, "correlation");
-    });
-}
-transit_sdk_error transit_station_turn_grpc_release(transit_station_turn *turn, transit_sdk_process destination, transit_sdk_resource capture, uint64_t exchange, uint64_t *correlation) {
-    if (correlation) *correlation = 0;
-    return with_turn(turn, false, [&](auto &owner) {
-        require(correlation && exchange && capture.realm == owner.info.resource.realm, "grpc-release-identity");
-        counter(capture.resource); peer(owner, destination);
-        if (!owner.bridge->local.caps.grpc_release) fail(TRANSIT_SDK_UNSUPPORTED_CAPABILITY, "grpc-release");
-        const auto value = turn_apply(owner, "{\"grpc_release\":{\"pid\":" + decimal(destination.pid) + ",\"resource\":" + decimal(capture.resource) + ",\"exchange\":" + quote(decimal(exchange)) + "}}");
-        *correlation = wide(owner.bridge->local.raw, value, "correlation");
-    });
-}
-transit_sdk_error transit_station_turn_grpc_retry(transit_station_turn *turn, transit_sdk_process destination, const transit_station_grpc_outcome *parent, const transit_station_grpc_request *request, uint64_t *correlation) {
-    if (correlation) *correlation = 0;
-    return with_turn(turn, false, [&](auto &owner) {
-        require(correlation && parent && !parent->rejected && parent->exchange && parent->resource.realm == owner.info.resource.realm, "grpc-followup-identity");
-        counter(parent->resource.resource); request_scope(owner, request); peer(owner, destination);
-        if (!owner.bridge->local.caps.grpc_followup) fail(TRANSIT_SDK_UNSUPPORTED_CAPABILITY, "grpc-followup");
-        const auto value = turn_apply(owner, "{\"grpc_followup\":{\"pid\":" + decimal(destination.pid) + ",\"resource\":" + decimal(parent->resource.resource) + ",\"parent\":" + quote(decimal(parent->exchange)) + ",\"reference\":" + quote(hex(request->reference)) + "}}");
-        *correlation = wide(owner.bridge->local.raw, value, "correlation");
     });
 }
 }

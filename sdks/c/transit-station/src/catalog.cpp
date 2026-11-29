@@ -36,9 +36,51 @@ struct NativeCatalog {
 };
 }
 struct transit_station_catalog_client {
+    std::atomic<size_t> references{1};
     Worker worker; std::unique_ptr<NativeCatalog> native;
     ~transit_station_catalog_client() { worker.close([&] { native.reset(); }); }
 };
+namespace transit::sdk::catalog_detail {
+void retain_catalog(transit_station_catalog_client *client) {
+    require(client, "catalog-client");
+    client->references.fetch_add(1, std::memory_order_relaxed);
+}
+void release_catalog(transit_station_catalog_client *client) {
+    if (client && client->references.fetch_sub(1, std::memory_order_acq_rel) == 1) delete client;
+}
+
+Json station_action(transit_station_catalog_client *client, StationSurface surface, const Json &action, bool mutation) {
+    require(client, "catalog-client");
+    const char *request_schema, *result_schema;
+    decltype(&Local::station_behavior_call) member;
+    switch (surface) {
+        case StationSurface::behavior:
+            request_schema = "BehaviorAction"; result_schema = "BehaviorResult"; member = &Local::station_behavior_call; break;
+        case StationSurface::capture:
+            request_schema = "CaptureAction"; result_schema = "CaptureResult"; member = &Local::station_capture_call; break;
+        case StationSurface::replay:
+            request_schema = "ReplayAction"; result_schema = "ReplayResult"; member = &Local::station_replay_call; break;
+        default: fail(TRANSIT_SDK_INVALID_ARGUMENT, "station-surface");
+    }
+    validate(request_schema, action);
+    const auto bytes = logical_detail::encode(action, max_action);
+    Json result;
+    client->worker.run([&] {
+        require(bool(client->native), "catalog-client");
+        auto &native = *client->native;
+        station_buffer *buffer = nullptr;
+        const auto status = (native.local.*member)(native.handle.get(), reinterpret_cast<const uint8_t *>(bytes.data()), bytes.size(), &buffer);
+        const auto value = native.local.result(status, buffer, result_schema, mutation, max_result);
+        try {
+            result = logical_detail::parse(view(value), max_result);
+            validate(result_schema, result);
+        } catch (...) {
+            fail(mutation ? TRANSIT_SDK_UNKNOWN_OUTCOME : TRANSIT_SDK_INCOMPATIBLE_NATIVE, result_schema);
+        }
+    });
+    return result;
+}
+}
 namespace {
 template<class Build, class F> transit_sdk_error action(transit_station_catalog_client *owner, Build &&build, F &&consume) {
     Uninterruptible guard;
@@ -142,7 +184,7 @@ transit_sdk_error transit_station_catalog_open(const transit_sdk_config *config,
 transit_sdk_error transit_station_catalog_close(transit_station_catalog_client *owner) {
     Uninterruptible guard; return boundary([&] { require(owner, "catalog-client"); owner->worker.close([&] { owner->native.reset(); }); });
 }
-void transit_station_catalog_client_destroy(transit_station_catalog_client *value) { Uninterruptible guard; delete value; }
+void transit_station_catalog_client_destroy(transit_station_catalog_client *value) { Uninterruptible guard; release_catalog(value); }
 transit_sdk_error transit_station_catalog_capabilities_read(transit_station_catalog_client *client, Capabilities *out) {
     if (out) *out = {}; return action(client, [&] { require(out, "catalog-capabilities"); return action_bytes(tag("catalog", tag("capabilities"))); },
         [&](NativeCatalog &n, const std::string &bytes) { *out = n.read(bytes, {"catalog", "capabilities"}, capabilities); });

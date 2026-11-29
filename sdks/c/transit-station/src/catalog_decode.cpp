@@ -52,6 +52,8 @@ void check_schema(const Json &rule, const Json &v, const Json &root, size_t dept
     } else if (type == "integer") {
         const auto *max = find(rule, "maximum"); const auto number = v.number(max ? max->number(UINT64_MAX) : UINT64_MAX);
         if (const auto *min = find(rule, "minimum")) require(number >= min->number(UINT64_MAX), "catalog-schema-integer");
+    } else if (type == "number") {
+        require(v.kind == Json::Kind::Number, "catalog-schema-number");
     } else if (type == "boolean") (void)v.boolean();
     else { require(type == "null" && v.is_null(), "catalog-schema-null"); }
 }
@@ -144,6 +146,7 @@ Schema decode_schema(const Json &input, Arena &a) {
     const auto &keys = v.at("primary_key").array(out.column_count); auto *owned_keys = a.array<uint64_t>(keys.size()); out.primary_key = owned_keys; out.primary_key_count = keys.size();
     for (size_t i = 0; i < keys.size(); ++i) owned_keys[i] = full(keys[i]); return out;
 }} // namespace
+Connection decode_connection(const Json &value) { return connection(value); }
 bool equal(const Json &a, const Json &b) {
     if (a.kind != b.kind || a.flag != b.flag || a.text != b.text || a.items.size() != b.items.size() || a.members.size() != b.members.size()) return false;
     for (size_t i = 0; i < a.items.size(); ++i) if (!equal(a.items[i], b.items[i])) return false;
@@ -153,11 +156,23 @@ bool equal(const Json &a, const Json &b) {
 void validate(const char *key, const Json &v) {
     // The generated definition directory grows with the closed contract. Its
     // own derived bound does not enlarge the 256-field caller/reply parser.
-    static const Json action = logical_detail::JsonParser(generated::CatalogAction, logical_detail::json_bytes, 96, generated::CatalogActionFields).parse();
-    static const Json result = logical_detail::JsonParser(generated::CatalogResult, logical_detail::json_bytes, 96, generated::CatalogResultFields).parse();
-    require(std::string_view(key) == "CatalogAction" || std::string_view(key) == "CatalogResult", "catalog-schema-name");
-    const auto &root = std::string_view(key) == "CatalogAction" ? action : result;
-    check_schema(root, v, root, 0);
+    const auto name = std::string_view(key);
+#define CHECK_SCHEMA(type) \
+    if (name == #type) { \
+        static const Json root = logical_detail::JsonParser(generated::type, logical_detail::json_bytes, 96, generated::type##Fields).parse(); \
+        check_schema(root, v, root, 0); \
+        return; \
+    }
+    CHECK_SCHEMA(CatalogAction)
+    CHECK_SCHEMA(CatalogResult)
+    CHECK_SCHEMA(BehaviorAction)
+    CHECK_SCHEMA(BehaviorResult)
+    CHECK_SCHEMA(CaptureAction)
+    CHECK_SCHEMA(CaptureResult)
+    CHECK_SCHEMA(ReplayAction)
+    CHECK_SCHEMA(ReplayResult)
+#undef CHECK_SCHEMA
+    fail(TRANSIT_SDK_INVALID_ARGUMENT, "unknown-station-schema");
 }
 bool same_position(Position a, Position b) { return a.partition == b.partition && a.next_lsn == b.next_lsn; }
 void owns(const Json &wire, Connection c, uint64_t principal) { require(equal(wire, connection_wire(c, principal)), "catalog-connection-owner"); }
