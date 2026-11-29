@@ -10,6 +10,7 @@ pkgs.mkShellNoCC {
   inputsFrom = [ base ];
   packages = tools.packages ++ [
     pkgs.stdenv.cc
+    pkgs.nixfmt
     pkgs.protobuf
     (pkgs.python3.withPackages (ps: [
       ps.pyyaml
