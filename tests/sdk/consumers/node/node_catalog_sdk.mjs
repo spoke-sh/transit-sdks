@@ -171,7 +171,7 @@ try {
       await persist('point-pin.json',base.save());
       const meta = await client.lookupDocument('node_docs');
       assert.deepEqual(meta.declaration, entry);
-      assert.deepEqual(entry.policy, policy);
+      assert.deepEqual(entry.policy, {...policy, representation:'tree'});
       assert.deepEqual(entry.limits, limits);
       assert.equal(meta.schema.objectId, schema.objectId);
       const rows = Array.from({length:9}, (_, i) => [
