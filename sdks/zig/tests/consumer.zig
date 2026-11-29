@@ -28,4 +28,23 @@ test "consumer composes shared client, framework and query types" {
     const data = @import("transit_data_client");
     try std.testing.expect(data.catalog == @import("transit_catalog"));
     _ = data.Catalog;
+    _ = data.Context.callDocumentTreeWithAdmission;
+    _ = data.Context.callDocumentWithAdmission;
+    _ = data.DocumentRecovery.observe;
+}
+
+test "Zig consumer saves a Document original with exact principal and partition" {
+    const data = @import("transit_data_client");
+    const catalog = @import("transit_catalog");
+    const scope: protocol.DataLifecycle.Scope = .{ .realm = 1, .resource = 2, .catalog = 3 };
+    const request: catalog.DirectDocumentClient.Saved = .{ .definition = protocol.Growth.current_definition, .connection = .{ .scope = scope, .branch = 1, .audience = 8, .principal = 7, .role = null }, .work = .{ .collection_read = .{ .operation = .{ .scope = scope, .principal = 7, .operation = 9 }, .target = .{ .definition = protocol.Growth.current_definition, .interpretation = .{ .object = .{ .scope = scope, .branch = 1, .object = 5 }, .revision = 1, .digest = @splat(6) }, .partition = 2 }, .max_steps = 16, .max_bytes = 512, .page_heads = 1, .page_bytes = 512 } }, .payload = null };
+    const saved = try request.save(std.testing.allocator);
+    defer std.testing.allocator.free(saved);
+    const decoded = try catalog.DirectDocumentClient.Saved.load(std.testing.allocator, saved);
+    defer decoded.deinit();
+    try std.testing.expectEqualDeep(request, decoded.value);
+    try std.testing.expectEqualDeep(try data.DocumentRecovery.key(request.work.identity()), try data.DocumentRecovery.key(decoded.value.work.identity()));
+    var foreign = request;
+    foreign.connection.principal += 1;
+    try std.testing.expectError(error.CatalogDenied, foreign.save(std.testing.allocator));
 }
