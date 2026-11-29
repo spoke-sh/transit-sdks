@@ -266,7 +266,7 @@ export function action(
   if (!value || !same(value.connection, connection))
     throw new TypeError("Foreign Document operation");
   const work = structuredClone(value.work);
-  return inspect ? { original: work } : { apply: { work, payload: null } };
+  return inspect ? { original: work } : { apply: { work, payload: null, cancel_rows: false } };
 }
 function data(result: DocumentResult): Output {
   if (!("data" in result)) invalid("Unexpected Document result");

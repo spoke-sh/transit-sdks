@@ -371,7 +371,7 @@ type Apply = Extract<Data, { apply: unknown }>["apply"];
 type Work = Extract<Apply["work"], { mutation: unknown }>;
 type Submitted = {
   connection: Connection;
-  apply: { work: Work; payload: NonNullable<Apply["payload"]> };
+  apply: { work: Work; payload: NonNullable<Apply["payload"]>; cancel_rows: false };
 };
 const originals = new WeakMap<Mutation, Submitted>();
 export class Mutation {
@@ -417,13 +417,18 @@ export class Mutation {
     const apply = checked<Apply>(raw.apply, (value) => ({ documents: { data: { apply: value } } }));
     if (
       !("mutation" in apply.work) ||
+      apply.cancel_rows !== false ||
       !apply.payload ||
       !validation.CatalogConfig!({ definition: contract.definition, connection: raw.connection })
     )
       throw new IncompatibleNative("Invalid saved Document mutation");
     return new Mutation({
       connection: raw.connection as Connection,
-      apply: { work: { mutation: apply.work.mutation }, payload: apply.payload },
+      apply: {
+        work: { mutation: apply.work.mutation },
+        payload: apply.payload,
+        cancel_rows: false,
+      },
     });
   }
   save(): string {
@@ -470,7 +475,10 @@ export function bind(
     },
   };
   return Mutation.restore(
-    JSON.stringify({ connection, apply: { work, payload: bytes(change.payload) } }),
+    JSON.stringify({
+      connection,
+      apply: { work, payload: bytes(change.payload), cancel_rows: false },
+    }),
   );
 }
 

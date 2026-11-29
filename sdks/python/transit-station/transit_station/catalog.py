@@ -140,7 +140,7 @@ class _Queries:
     def document_mutation(self, original: changes.Mutation, inspect: bool) -> _Request[changes.MutationReceipt | None]:
         value = original._checked(self.connection, self.principal)
         work = dict(mutation=value['work'])
-        action = dict(original=work) if inspect else dict(apply=dict(work=work, payload=value['payload']))
+        action = dict(original=work) if inspect else dict(apply=dict(work=work, payload=value['payload'], cancel_rows=False))
         return _request({'documents': {'data': action}}, 'documents data',
                         lambda result: changes.receipt(original, result, inspect), None if inspect else original)
 
@@ -170,7 +170,7 @@ class _Queries:
     def acquire_document_revision(self, original: revision.Acquisition, inspect: bool) -> _Request[revision.Receipt | None]:
         saved = original._checked(self.connection, self.principal)
         work = dict(read=saved['request'])
-        action = dict(original=work) if inspect else dict(apply=dict(work=work, payload=None))
+        action = dict(original=work) if inspect else dict(apply=dict(work=work, payload=None, cancel_rows=False))
         return _request({'documents': {'data': action}}, 'documents data',
                         lambda result: revision.acquired(original, result, inspect), None if inspect else original)
 
@@ -182,7 +182,7 @@ class _Queries:
     def release_document_revision(self, original: revision.Release, inspect: bool) -> _Request[Position | None]:
         saved = original._checked(self.connection, self.principal)
         work = dict(read_release=saved['release'])
-        action = dict(original=work) if inspect else dict(apply=dict(work=work, payload=None))
+        action = dict(original=work) if inspect else dict(apply=dict(work=work, payload=None, cancel_rows=False))
         return _request({'documents': {'data': action}}, 'documents data',
                         lambda result: revision.released(original, result, inspect), None if inspect else original)
 
@@ -200,7 +200,7 @@ class _Queries:
     def acquire_document_collection(self, original: collection.Acquisition, inspect_only: bool) -> _Request[collection.Receipt | None]:
         saved = original._checked(self.connection, self.principal)
         work = dict(collection_read=saved['request'])
-        action = dict(original=work) if inspect_only else dict(apply=dict(work=work, payload=None))
+        action = dict(original=work) if inspect_only else dict(apply=dict(work=work, payload=None, cancel_rows=False))
         return _request({'documents': {'data': action}}, 'documents data',
                         lambda value: collection.acquired(original, value, inspect_only), None if inspect_only else original)
 
@@ -222,7 +222,7 @@ class _Queries:
     def release_document_collection(self, original: collection.Release, inspect_only: bool) -> _Request[Position | None]:
         raw = original._checked(self.connection, self.principal)
         work = dict(collection_release=raw['release'])
-        action = dict(original=work) if inspect_only else dict(apply=dict(work=work, payload=None))
+        action = dict(original=work) if inspect_only else dict(apply=dict(work=work, payload=None, cancel_rows=False))
         return _request({'documents': {'data': action}}, 'documents data',
                         lambda value: collection.released(original, value, inspect_only), None if inspect_only else original)
 
