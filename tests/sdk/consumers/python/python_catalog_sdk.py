@@ -76,24 +76,26 @@ async def run(mode, config_file):
     async def merge_versions(base):
         entry = (await resolve(client.lookup_document(document_name))).declaration
         document = base.cut.document
+        # Both modes run under the same principal in one installation.
+        first_operation = 67000 + 100 * offset
         parents = []
         for index, value in enumerate((b'left', b'right'), 1):
             change = await resolve(client.prepare_document_change(document, 1, index,
                                    changes.OrderedChange((changes.OrderedNode(0, 'string', value=value),))))
-            original = client.bind_document_mutation(entry, 0, object_id - 1600 - index, change)
+            original = client.bind_document_mutation(entry, 0, first_operation + index, change)
             assert (await resolve(client.document_mutation(original))).accepted_revision == index + 1
-            read = client.prepare_document_revision(entry, 0, document, index + 1, object_id - 1610 - index,
+            read = client.prepare_document_revision(entry, 0, document, index + 1, first_operation + 10 + index,
                                                     max_steps=4096, max_bytes=65536)
             parents.append(await resolve(client.acquire_document_revision(read)))
         left, right = parents
         proposal = changes.VersionedMerge(right.cut, base, right, left)
         merged = await resolve(client.prepare_document_change(document, 1, 3, proposal))
         assert merged.payload.startswith(b'DMERGE01') and merged.lineage.parent_revision == 2
-        original = client.bind_document_mutation(entry, 0, object_id - 1620, merged)
+        original = client.bind_document_mutation(entry, 0, first_operation + 20, merged)
         accepted = await resolve(client.document_mutation(original))
         assert accepted.accepted_revision == 4 and accepted.unresolved_conflicts == 1
         for index, pin in enumerate(parents):
-            release = client.prepare_document_revision_release(pin, object_id - 1630 - index)
+            release = client.prepare_document_revision_release(pin, first_operation + 30 + index)
             await resolve(client.release_document_revision(release))
         assert await resolve(client.document_mutation(original, inspect_only=True)) == accepted
         return accepted
