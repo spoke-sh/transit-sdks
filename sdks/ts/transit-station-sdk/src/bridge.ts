@@ -19,6 +19,8 @@ import type {
   CatalogAction,
   CatalogResult,
   CatalogConfig,
+  CaptureAction,
+  CaptureResult,
   ReplayAction,
   ReplayResult,
   LogicalCodecAction,
@@ -230,6 +232,12 @@ export class CatalogBridge {
         validator: validation.BehaviorResult,
       },
     )) as BehaviorResult;
+  }
+  async capture(action: CaptureAction): Promise<CaptureResult> {
+    return (await this.#port.request(
+      { capture: action },
+      { phase: "capture", mutation: true, validator: validation.CaptureResult },
+    )) as CaptureResult;
   }
   async replay(action: ReplayAction): Promise<ReplayResult> {
     return (await this.#port.request(

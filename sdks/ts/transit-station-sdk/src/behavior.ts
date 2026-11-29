@@ -1,3 +1,4 @@
+import * as capture from "./capture.ts";
 import { IncompatibleNative, TurnExpired, UnknownOutcome } from "@transit/client";
 import { integer } from "@transit/client/internal";
 import { isDeepStrictEqual } from "node:util";
@@ -477,6 +478,12 @@ export class Turn {
   async emit(value: Uint8Array): Promise<void> {
     done(await this.#work({ emit: bytes(value) }));
   }
+  async freezeRequest(original: capture.Declaration): Promise<void> {
+    done(await this.#work({ freeze_request: original.wire() }));
+  }
+  async completeCaller(original: capture.Declaration) {
+    return capture.outcome(await this.#work({ complete_caller: original.wire() }));
+  }
   async documentHead(document: Uint8Array): Promise<DocumentHead | undefined> {
     const identity = documentId(document);
     const result = await this.#work({ document_head: identity });
@@ -629,6 +636,8 @@ function scoped(turn: Turn, scope: CallbackScope): Callback {
     get: (...args) => scope.operation(() => turn.get(...args)),
     put: (...args) => scope.operation(() => turn.put(...args)),
     delete: (...args) => scope.operation(() => turn.delete(...args)),
+    freezeRequest: (...args) => scope.operation(() => turn.freezeRequest(...args)),
+    completeCaller: (...args) => scope.operation(() => turn.completeCaller(...args)),
     journal: (...args) => scope.operation(() => turn.journal(...args)),
     emit: (...args) => scope.operation(() => turn.emit(...args)),
     documentHead: (...args) => scope.operation(() => turn.documentHead(...args)),

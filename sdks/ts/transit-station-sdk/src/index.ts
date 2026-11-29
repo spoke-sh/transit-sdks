@@ -64,3 +64,5 @@ export * as relational from "./relational.ts";
 export * as behavior from "./behavior.ts";
 
 export * as replay from "./replay.ts";
+
+export * as capture from "./capture.ts";
