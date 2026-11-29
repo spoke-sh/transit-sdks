@@ -1,9 +1,10 @@
-"""Run an installed caller against the runtime's authenticated RPC peer and replacement owner."""
+"""Run an installed caller against authenticated HTTP and gRPC peers across worker replacement."""
 from pathlib import Path
 import shutil
 import subprocess
 import sys
 
+from runtime.station.transactional import exercise_http
 from runtime.station.transactional_rpc import METHODS, qualify
 from sdk.direct_sdk_catalog import c_application, install_beam, install_c, install_dotnet, install_java, install_node, install_python, install_ruby, install_rust
 from sdk.consumers.c.capture_fixture import inputs
@@ -11,7 +12,7 @@ from sdk.paths import ROOT
 from storage.tables.direct_table_service import run
 
 
-def exercise(worker, language, packages, caller, profile, url, restart):
+def exercise(worker, language, packages, caller, profile, url, restart, *, http=None, server=None):
     root = profile.parent / 'installed-capture'
     if language == 'python':
         executable, env, _ = install_python(packages, root)
@@ -28,10 +29,10 @@ def exercise(worker, language, packages, caller, profile, url, restart):
         env, classes = install_beam(packages, root, ('beam_capture_host.erl',), ('elixir_behavior_adapter.ex','elixir_capture_adapter.ex'))
         if language == 'erlang':
             command = ['erl','-noshell','-pa',classes,'-eval',
-                       'beam_capture_host:main(transit_behavior,transit_capture,transit_catalog,transit_grpc,init:get_plain_arguments()), halt().','-extra']
+                       'beam_capture_host:main(transit_behavior,transit_capture,transit_catalog,transit_grpc,transit_http,init:get_plain_arguments()), halt().','-extra']
         else:
             command = ['elixir','-pa',classes,'-e',
-                       ':beam_capture_host.main(ElixirBehaviorAdapter, ElixirCaptureAdapter, ElixirBehaviorAdapter, ElixirCaptureAdapter, System.argv())','--']
+                       ':beam_capture_host.main(ElixirBehaviorAdapter, ElixirCaptureAdapter, ElixirBehaviorAdapter, ElixirCaptureAdapter, ElixirCaptureAdapter, System.argv())','--']
     elif language == 'rust':
         env, executable = install_rust(packages, root, 'capture_host.rs')
         command = [executable]
@@ -56,10 +57,18 @@ def exercise(worker, language, packages, caller, profile, url, restart):
         subprocess.run([*command, phase, endpoint, base, *extra], cwd=root, env=env,
                        check=True, timeout=180)
 
-    qualify(worker, *METHODS[0], caller, profile, url, restart, consumer=consumer)
+    if http is None:
+        qualify(worker, *METHODS[0], caller, profile, url, restart, consumer=consumer)
+    else:
+        outcome = exercise_http(caller, http, server, profile, url, restart, "http_success", (), consumer=consumer)
+        assert outcome['passed'] and outcome['peer_requests'] == 1
+        print(f'{language}: one authenticated HTTP request and one offline replay verified.', flush=True)
 
 
 if __name__ == '__main__':
-    node, caller, worker, language, packages = sys.argv[1:]
+    node, caller, worker, language, packages, *http_tools = sys.argv[1:]
     node, caller, worker, packages = [str(Path(p).resolve(strict=True)) for p in (node, caller, worker, packages)]
     run(node, caller, 'station-transaction', station_case=lambda *args: exercise(worker, language, packages, *args))
+    if http_tools:
+        http, server = (str(Path(p).resolve(strict=True)) for p in http_tools)
+        run(node, caller, 'station-transaction', station_case=lambda *args: exercise(worker, language, packages, *args, http=http, server=server))

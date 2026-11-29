@@ -8,7 +8,7 @@ import struct
 import sys
 
 from transit_client.errors import Busy, Closed, IncompatibleNative, TransitError, UncertainOperation
-from transit_station import behavior, capture, catalog, grpc, replay
+from transit_station import behavior, capture, catalog, grpc, http, replay
 
 
 phase, endpoint, base = sys.argv[1:]
@@ -39,6 +39,7 @@ assert 'site-packages' in str(Path(capture.__file__).resolve())
 binding = behavior.Binding.restore(file('binding').read_text())
 proposal = json.loads(file('proposal').read_text())
 original = capture.Declaration.restore(json.dumps(proposal['capture']))
+protocol = original.protocol
 connection = binding.actor.connection
 if phase == 'replay':
     observed = json.loads(file('replay').read_text())
@@ -48,7 +49,7 @@ if phase == 'replay':
     with seed.open('x') as stream:
         os.fchmod(stream.fileno(), 0o600)
         stream.write('2f' * 32)
-    with catalog.Client(endpoint, principal, seed, connection) as client:
+    with catalog.Client(endpoint, principal, seed, connection, timeout_ms=30000) as client:
         rejected(lambda: client.open_replay(original.replay('00' * 32)))
         reference = original.replay(observed['chain'])
         with client.open_replay(reference) as reader:
@@ -57,9 +58,11 @@ if phase == 'replay':
             count = 0
             for ordinal in range(reader.coverage.members):
                 part = reader.read()
-                assert isinstance(part, replay.Member) and part.ordinal == ordinal and part.protocol == 'grpc'
+                assert isinstance(part, replay.Member) and part.ordinal == ordinal and part.protocol == protocol
                 if part.kind == 'response_body': fragments.extend(part.data)
                 if part.kind == 'response_message': count += 1
+                if protocol == 'http' and part.kind == 'request_head':
+                    assert b'{{secrets.peer@1}}' in part.data
             terminal = reader.read()
             assert isinstance(terminal, replay.Completion) and terminal.coverage == reader.coverage
             assert reader.completion == terminal
@@ -67,7 +70,7 @@ if phase == 'replay':
             except Closed: pass
             else: raise AssertionError('Repeated Exchange terminal')
             assert terminal.status == int(file('status').read_text())
-            assert count == len(expected) and fragments == b''.join(expected)
+            assert count == (len(expected) if protocol == 'grpc' else 0) and fragments == b''.join(expected)
         # A malformed cursor response is terminal for this reader. Reentrant or
         # subsequent operations cannot advance it or disclose a different member.
         attempts = []
@@ -94,24 +97,35 @@ if phase == 'replay':
 
 else:
     assert phase in ('prepare', 'complete')
-    with catalog.Client(endpoint, binding.principal, file('seed'), connection) as client:
+    with catalog.Client(endpoint, binding.principal, file('seed'), connection, timeout_ms=30000) as client:
         if phase == 'prepare':
-            typed = proposal['request']['grpc']
+            typed = proposal['request'][protocol]
             route = typed['route']
-            method = grpc.GrpcMethod(route['scope']['method'], grpc.GrpcShape(route['scope']['shape']),
-                                     bytes.fromhex(route['scope']['descriptor_digest']))
-            headers = (grpc.GrpcMetadata('authorization', grpc.GrpcSecretRef('peer', 1)),
-                       grpc.GrpcMetadata('x-original-bin', bytes([0, 255, 128])))
-            batch = b64decode(typed['batch']['base64'], validate=True)
-            assert batch[:4] == b'GRB1'
-            messages = framed(batch[8:])
-            assert int.from_bytes(batch[4:8], 'little') == len(messages)
-            prepared = grpc.prepare_grpc(connection.scope.resource, int(proposal['capture']['namespace']),
-                                         grpc.GrpcRequest(method, headers), messages,
-                                         endpoint_revision=int(route['revision']),
-                                         reconcile_before_ms=int(proposal['capture']['deadline_ms']))
-            assert prepared.batch == batch and prepared.metadata == b64decode(typed['metadata']['base64'], validate=True)
-            request = capture.Request(original, json.dumps(route), proposal['trust_digest'], prepared.metadata, prepared.batch)
+            if protocol == 'http':
+                body = b64decode(typed['body']['base64'], validate=True)
+                template = http.HttpRequest(http.HttpMethod.POST, (http.Literal('/committed'),),
+                    (http.HttpHeader('Authorization', (http.Literal('Bearer '), http.SecretRef('peer', 1))),))
+                prepared = http.prepare_http(connection.scope.resource, int(proposal['capture']['namespace']), template, body,
+                                             endpoint_revision=int(route['revision']), reconcile_before_ms=int(proposal['capture']['deadline_ms']))
+                data = prepared.body
+                assert data == body
+            else:
+                method = grpc.GrpcMethod(route['scope']['method'], grpc.GrpcShape(route['scope']['shape']),
+                                         bytes.fromhex(route['scope']['descriptor_digest']))
+                headers = (grpc.GrpcMetadata('authorization', grpc.GrpcSecretRef('peer', 1)),
+                           grpc.GrpcMetadata('x-original-bin', bytes([0, 255, 128])))
+                batch = b64decode(typed['batch']['base64'], validate=True)
+                assert batch[:4] == b'GRB1'
+                messages = framed(batch[8:])
+                assert int.from_bytes(batch[4:8], 'little') == len(messages)
+                prepared = grpc.prepare_grpc(connection.scope.resource, int(proposal['capture']['namespace']),
+                                             grpc.GrpcRequest(method, headers), messages,
+                                             endpoint_revision=int(route['revision']),
+                                             reconcile_before_ms=int(proposal['capture']['deadline_ms']))
+                assert prepared.batch == batch and prepared.metadata == b64decode(typed['metadata']['base64'], validate=True)
+                data = prepared.batch
+            assert prepared.metadata == b64decode(typed['metadata']['base64'], validate=True)
+            request = capture.Request(original, json.dumps(route), proposal['trust_digest'], prepared.metadata, data)
             client.create_capture(original)
             rejected(lambda: client.prepare_capture_member(replace(request, trust_digest='00' * 32), 0))
             declaration_digest = None
@@ -125,12 +139,16 @@ else:
         session = client.bind_behavior(binding)
         def handle(turn):
             if phase == 'prepare':
+                if protocol == 'http':
+                    for name in (b'one', b'two', b'three', b'four', b'five'):
+                        turn.put(name, bytes([255])*1024)
                 turn.freeze_request(original)
                 turn.journal(b'capture request')
             else:
                 outcome = turn.complete_caller(original)
                 assert outcome.disposition == 'observed' and outcome.effect > 0 and outcome.attempt > 0
-                assert outcome.coverage.members > 0 and outcome.terminal.code == int(file('status').read_text()) + 1
+                assert outcome.coverage.members > 0 and outcome.terminal.code == int(file('status').read_text()) + (protocol == 'grpc')
+                if protocol == 'http': turn.put(b'http-result', b'observed')
                 assert outcome.coverage.chain == json.loads(file('replay').read_text())['chain']
         result = session.step(handle)
         for _ in range(16):

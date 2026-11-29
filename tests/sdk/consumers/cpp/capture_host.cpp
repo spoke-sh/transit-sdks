@@ -4,6 +4,7 @@
 using namespace transit::sdk;
 using namespace transit::sdk::station;
 namespace {
+Bytes text(const std::string &value) { return Bytes(value.begin(), value.end()); }
 Bytes read(const std::string &base, const char *suffix) {
     std::ifstream file(base + "." + suffix, std::ios::binary);
     assert(file);
@@ -46,6 +47,9 @@ int main(int argc, char **argv) {
     const auto binding = Binding::restore(read(base, "binding"));
     const auto original = Capture::restore(read(base, "c-declaration"));
     const auto [connection, actor] = binding.caller();
+    const auto type = read(base, "c-protocol");
+    const bool http = type == text("http");
+    assert(http || type == text("grpc"));
     const bool replay = phase == "replay";
     const uint64_t principal = replay ? std::stoull(argv[7]) : actor;
     if (replay)
@@ -67,14 +71,14 @@ int main(int argc, char **argv) {
         unsigned messages = 0;
         for (uint32_t i = 0; i < coverage.members; ++i) {
             const auto member = std::get<Replay::Member>(reader.read());
-            assert(member.ordinal == i && member.protocol == TRANSIT_CAPTURE_GRPC);
+            assert(member.ordinal == i && member.protocol == (http ? TRANSIT_CAPTURE_HTTP : TRANSIT_CAPTURE_GRPC));
             if (member.kind == "response_body")
                 body.insert(body.end(), member.data.begin(), member.data.end());
             if (member.kind == "response_message")
                 ++messages;
         }
         const auto terminal = std::get<Replay::Completion>(reader.read());
-        assert(body == all && messages == expected.size() && terminal.status == status &&
+        assert(body == all && messages == (http ? 0 : expected.size()) && terminal.status == status &&
                terminal.coverage.members == coverage.members);
         reader.close();
         return 0;
@@ -82,16 +86,32 @@ int main(int argc, char **argv) {
     const bool prepare = phase == "prepare";
     assert(prepare || phase == "complete");
     if (prepare) {
-        const auto method = read(base, "c-method"), batch = read(base, "batch"), route = read(base, "c-route");
-        const GrpcRequest request{
-            {std::string(method.begin(), method.end()), GrpcShape::Unary, digest(base, "c-descriptor")},
-            {{"authorization", GrpcSecretRef{"peer", 1}}, {"x-original-bin", Bytes{0, 255, 128}}}};
-        const auto prepared = prepare_grpc(connection.scope.resource, std::stoull(argv[4]), request, frames(batch, 8),
-                                           GrpcRequestOptions{std::stoull(argv[5]), std::stoull(argv[6])});
-        assert(prepared.batch() == batch && prepared.metadata() == read(base, "metadata"));
+        const auto route = read(base, "c-route");
+        const auto resource = connection.scope.resource;
         original.create(client);
-        rejected([&] { original.request(route, CaptureDigest{}, prepared).prepare(client, 0); });
-        const auto saved = CaptureRequest::restore(original.request(route, digest(base, "c-trust"), prepared).save());
+        auto save = [&](const auto &prepared) {
+            assert(prepared.metadata() == read(base, "metadata"));
+            rejected([&] { original.request(route, CaptureDigest{}, prepared).prepare(client, 0); });
+            return CaptureRequest::restore(original.request(route, digest(base, "c-trust"), prepared).save());
+        };
+        const auto saved = [&] {
+            const auto id = std::stoull(argv[4]), revision = std::stoull(argv[5]), deadline = std::stoull(argv[6]);
+            if (http) {
+                const auto body = read(base, "c-body");
+                HttpRequest request{HttpMethod::Post, {HttpLiteral{"/committed"}},
+                                    {{"Authorization", {HttpLiteral{"Bearer "}, HttpSecretRef{"peer", 1}}}}};
+                auto prepared = prepare_http(resource, id, request, body, HttpRequestOptions{revision, deadline});
+                assert(prepared.body() == body);
+                return save(prepared);
+            }
+            const auto method = read(base, "c-method"), batch = read(base, "batch");
+            const GrpcRequest request{
+                {std::string(method.begin(), method.end()), GrpcShape::Unary, digest(base, "c-descriptor")},
+                {{"authorization", GrpcSecretRef{"peer", 1}}, {"x-original-bin", Bytes{0, 255, 128}}}};
+            auto prepared = prepare_grpc(resource, id, request, frames(batch, 8), GrpcRequestOptions{revision, deadline});
+            assert(prepared.batch() == batch);
+            return save(prepared);
+        }();
         for (uint32_t i = 0;; ++i) {
             const auto member = saved.prepare(client, i), again = saved.prepare(client, i);
             assert(member.ordinal == i && again.ordinal == i && member.last == again.last &&
@@ -103,14 +123,17 @@ int main(int argc, char **argv) {
     auto session = Behavior::bind(client, binding);
     const auto handler = [&](Turn &turn) {
         if (prepare) {
+            if (http)
+                for (const auto *key : {"one", "two", "three", "four", "five"}) turn.put(text(key), Bytes(1024, 255));
             original.freeze_request(turn);
             const std::string text = "capture request";
             turn.journal({text.begin(), text.end()});
         } else {
             const auto outcome = original.complete_caller(turn);
+            if (http) turn.put(text("http-result"), text("observed"));
             const auto chain = digest(base, "c-chain");
             assert(outcome.disposition == TRANSIT_CAPTURE_OBSERVED && outcome.effect && outcome.attempt &&
-                   outcome.coverage.members && outcome.has_terminal && outcome.terminal_code == status + 1 &&
+                   outcome.coverage.members && outcome.has_terminal && outcome.terminal_code == status + (http ? 0 : 1) &&
                    !std::memcmp(outcome.coverage.chain.bytes, chain.data(), 32));
         }
     };

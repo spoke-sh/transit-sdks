@@ -2,10 +2,11 @@ use std::{env, fs};
 use transit_client::{ClientConfig, Counter, Credential, ErrorKind};
 use transit_station_sdk::{
     GrpcMetadata, GrpcMetadataValue, GrpcMethod, GrpcRequest, GrpcRequestOptions, GrpcShape,
+    HttpHeader, HttpMethod, HttpPiece, HttpRequest, HttpRequestOptions,
     behavior::{Binding, FailurePolicy, Step},
     capture::{CaptureError, Declaration, Disposition, Request},
     catalog::Client,
-    prepare_grpc,
+    prepare_grpc, prepare_http,
     replay::{Item, Policy, Protocol, Reference},
 };
 
@@ -34,6 +35,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let binding = Binding::restore(&fs::read_to_string(file("binding"))?)?;
     let original = Declaration::restore(&fs::read_to_string(file("c-declaration"))?)?;
     let resource = binding.connection().scope().resource();
+    let http = original.protocol() == Protocol::Http;
     let replay = phase == "replay";
     let principal = if replay {
         viewer.parse()?
@@ -72,7 +74,10 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                 panic!("early terminal")
             };
             assert_eq!(ordinal, index);
-            assert_eq!(protocol, Protocol::Grpc);
+            assert_eq!(protocol, original.protocol());
+            if http && kind == "request_head" {
+                assert!(std::str::from_utf8(&data)?.contains("{{secrets.peer@1}}"));
+            }
             if kind == "response_message" {
                 count += 1;
             }
@@ -80,7 +85,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                 bytes.extend_from_slice(&data);
             }
         }
-        assert_eq!(count, messages.len());
+        assert_eq!(count, if http { 0 } else { messages.len() });
         assert_eq!(bytes, messages.concat());
         let Item::Complete(terminal) = reader.read()? else {
             panic!("missing terminal")
@@ -95,48 +100,69 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let prepare = phase == "prepare";
     assert!(prepare || phase == "complete");
     if prepare {
-        let method = GrpcMethod {
-            path: fs::read_to_string(file("c-method"))?,
-            shape: GrpcShape::Unary,
-            descriptor_digest: digest("c-descriptor"),
-        };
-        let metadata = vec![
-            GrpcMetadata {
-                name: "authorization".into(),
-                value: GrpcMetadataValue::Secret {
-                    binding: "peer".into(),
-                    version: 1,
-                },
-            },
-            GrpcMetadata {
-                name: "x-original-bin".into(),
-                value: GrpcMetadataValue::Literal(vec![0, 255, 128]),
-            },
-        ];
-        let batch = read("batch")?;
-        let prepared = prepare_grpc(
-            resource,
-            namespace.parse()?,
-            &GrpcRequest { method, metadata },
-            &frames(&batch[8..]),
-            GrpcRequestOptions {
+        let (metadata, data) = if http {
+            let request = HttpRequest {
+                method: HttpMethod::Post,
+                target: vec![HttpPiece::Literal("/committed".into())],
+                headers: vec![HttpHeader {
+                    name: "Authorization".into(),
+                    value: vec![
+                        HttpPiece::Literal("Bearer ".into()),
+                        HttpPiece::Secret {
+                            binding: "peer".into(),
+                            version: 1,
+                        },
+                    ],
+                }],
+            };
+            let body = read("c-body")?;
+            let options = HttpRequestOptions {
                 endpoint_revision: revision.parse()?,
                 reconcile_before_ms: Counter::new(deadline.parse()?)?,
                 max_attempts: 1,
-            },
-            None,
-        )?;
-        assert_eq!(prepared.batch(), batch);
-        let route = fs::read_to_string(file("c-route"))?;
-        let request = |trust| {
-            Request::new(
-                original.clone(),
-                &route,
-                Some(trust),
-                prepared.metadata(),
-                prepared.batch(),
-            )
+            };
+            let prepared =
+                prepare_http(resource, namespace.parse()?, &request, &body, options, None)?;
+            assert_eq!(prepared.body(), body);
+            (prepared.metadata().to_vec(), prepared.body().to_vec())
+        } else {
+            let method = GrpcMethod {
+                path: fs::read_to_string(file("c-method"))?,
+                shape: GrpcShape::Unary,
+                descriptor_digest: digest("c-descriptor"),
+            };
+            let metadata = vec![
+                GrpcMetadata {
+                    name: "authorization".into(),
+                    value: GrpcMetadataValue::Secret {
+                        binding: "peer".into(),
+                        version: 1,
+                    },
+                },
+                GrpcMetadata {
+                    name: "x-original-bin".into(),
+                    value: GrpcMetadataValue::Literal(vec![0, 255, 128]),
+                },
+            ];
+            let batch = read("batch")?;
+            let prepared = prepare_grpc(
+                resource,
+                namespace.parse()?,
+                &GrpcRequest { method, metadata },
+                &frames(&batch[8..]),
+                GrpcRequestOptions {
+                    endpoint_revision: revision.parse()?,
+                    reconcile_before_ms: Counter::new(deadline.parse()?)?,
+                    max_attempts: 1,
+                },
+                None,
+            )?;
+            assert_eq!(prepared.batch(), batch);
+            (prepared.metadata().to_vec(), prepared.batch().to_vec())
         };
+        assert_eq!(metadata, read("metadata")?);
+        let route = fs::read_to_string(file("c-route"))?;
+        let request = |trust| Request::new(original.clone(), &route, Some(trust), &metadata, &data);
         client.create_capture(&original)?;
         assert!(matches!(
             client.prepare_capture_member(&request(&[0; 32])?, 0),
@@ -177,17 +203,28 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         }
         step = session.step(FailurePolicy::BlockInput, |turn| {
             if prepare {
+                if http {
+                    for key in ["one", "two", "three", "four", "five"] {
+                        turn.put(key.as_bytes(), &[255; 1024])?;
+                    }
+                }
                 turn.freeze_request(&original)?;
                 turn.journal(b"capture request")?;
             } else {
                 let outcome = turn.complete_caller(&original)?;
+                if http {
+                    turn.put(b"http-result", b"observed")?;
+                }
                 assert_eq!(outcome.disposition, Disposition::Observed);
                 assert!(
                     outcome.effect.is_some()
                         && outcome.attempt.is_some()
                         && outcome.coverage.members > 0
                 );
-                assert_eq!(outcome.terminal.unwrap().code, u32::from(status) + 1);
+                assert_eq!(
+                    outcome.terminal.unwrap().code,
+                    u32::from(status) + u32::from(!http)
+                );
                 assert_eq!(outcome.coverage.chain, chain);
             }
             Ok(())

@@ -1,7 +1,8 @@
 defmodule ElixirCaptureAdapter do
   alias Transit.Client
-  alias Transit.Station.Sdk.{Capture, Grpc}
+  alias Transit.Station.Sdk.{Capture, Grpc, Http}
   defdelegate restore(bytes), to: Capture
+  defdelegate protocol(declaration), to: Capture
   defdelegate max_members(declaration), to: Capture
   defdelegate request(declaration, route, trust, prepared), to: Capture
   defdelegate create(client, declaration), to: Capture
@@ -30,6 +31,11 @@ defmodule ElixirCaptureAdapter do
     }
 
     Grpc.prepare(Client.convert(resource), namespace, request, messages, Map.to_list(options))
+  end
+
+  def prepare(resource, namespace, {:transit_http_request, method, target, headers}, body, options) do
+    request = %Http.Request{method: method, target: target, headers: headers}
+    Http.prepare(Client.convert(resource), namespace, request, body, Map.to_list(options))
   end
 
   defp result({:error, %Client.Error{} = e}),

@@ -30,6 +30,7 @@ string Text(string suffix) => File.ReadAllText(PathFor(suffix));
 Bytes Read(string suffix) => new(File.ReadAllBytes(PathFor(suffix)));
 var binding = C.ActorBinding.Restore(Text("binding"));
 var capture = C.CaptureDeclaration.Restore(Text("c-declaration"));
+bool http = capture.Protocol == C.ExchangeProtocol.Http;
 bool replay = phase == "replay";
 ulong principal = replay ? ulong.Parse(args[6]) : binding.Principal;
 Check(!replay || principal != binding.Principal);
@@ -48,13 +49,14 @@ if (replay) {
     int messages = 0;
     for (uint i = 0; i < reader.Coverage.Members; i++) {
         var member = (C.ExchangeMember)await reader.ReadAsync();
-        Check(member.Protocol == C.ExchangeProtocol.Grpc && member.Ordinal == i);
+        Check(member.Protocol == capture.Protocol && member.Ordinal == i);
+        if (http && member.Kind == "request_head") Check(Encoding.UTF8.GetString(member.Data.Copy()).Contains("{{secrets.peer@1}}"));
         if (member.Kind == "response_message") messages++;
         if (member.Kind == "response_body") bytes.Write(member.Data.Copy());
     }
     var terminal = (C.ExchangeCompletion)await reader.ReadAsync();
     Check(terminal.Status == status && terminal.Coverage == reader.Coverage && reader.Completion == terminal);
-    Check(messages == expected.Count && bytes.ToArray().SequenceEqual(expected.SelectMany(v => v.Copy())));
+    Check(messages == (http ? 0 : expected.Count) && bytes.ToArray().SequenceEqual(expected.SelectMany(v => v.Copy())));
     await Rejected(async () => { await reader.ReadAsync(); });
     return;
 }
@@ -62,16 +64,31 @@ if (replay) {
 bool prepare = phase == "prepare";
 Check(prepare || phase == "complete");
 if (prepare) {
-    var method = new Grpc.Method(Text("c-method"), Grpc.Shape.Unary, Read("c-descriptor"));
-    var request = new Grpc.Request(method, new[] {
-        new Grpc.Metadata("authorization", new Grpc.SecretRef("peer",1)),
-        new Grpc.Metadata("x-original-bin", new Grpc.Literal(new Bytes(new byte[] {0,255,128})))
-    });
-    var batch = Read("batch");
-    var prepared = await Grpc.PrepareAsync(resource, ulong.Parse(args[3]), request, Frames(batch.Copy(), 8),
-        new Grpc.Options(ulong.Parse(args[4]), ulong.Parse(args[5]), 1));
-    Check(prepared.Batch.Equals(batch));
-    C.CaptureRequest Proposal(Bytes trust) => new(capture, Text("c-route"), trust, prepared.Metadata, prepared.Batch);
+    Bytes encoded, data;
+    if (http) {
+        var header = new Http.Header("Authorization", new Http.Piece[] { new Http.Literal("Bearer "), new Http.SecretRef("peer", 1) });
+        var request = new Http.Request(Http.Method.Post, new[] { new Http.Literal("/committed") }, new[] { header });
+        var body = Read("c-body");
+        var prepared = await Http.PrepareAsync(resource, ulong.Parse(args[3]), request, body.Copy(),
+            new Http.Options(ulong.Parse(args[4]), ulong.Parse(args[5]), 1));
+        Check(prepared.Body.Equals(body));
+        encoded = prepared.Metadata;
+        data = prepared.Body;
+    } else {
+        var method = new Grpc.Method(Text("c-method"), Grpc.Shape.Unary, Read("c-descriptor"));
+        var request = new Grpc.Request(method, new[] {
+            new Grpc.Metadata("authorization", new Grpc.SecretRef("peer",1)),
+            new Grpc.Metadata("x-original-bin", new Grpc.Literal(new Bytes(new byte[] {0,255,128})))
+        });
+        var batch = Read("batch");
+        var prepared = await Grpc.PrepareAsync(resource, ulong.Parse(args[3]), request, Frames(batch.Copy(), 8),
+            new Grpc.Options(ulong.Parse(args[4]), ulong.Parse(args[5]), 1));
+        Check(prepared.Batch.Equals(batch));
+        encoded = prepared.Metadata;
+        data = prepared.Batch;
+    }
+    Check(encoded.Equals(Read("metadata")));
+    C.CaptureRequest Proposal(Bytes trust) => new(capture, Text("c-route"), trust, encoded, data);
     await client.CreateCaptureAsync(capture);
     await Rejected(() => client.PrepareCaptureMemberAsync(Proposal(new Bytes(new byte[32])),0));
     var original = Proposal(Read("c-trust"));
@@ -91,12 +108,18 @@ var step = C.Step.Recovering;
 for (int i = 0; i < 16 && step == C.Step.Recovering; i++) {
     step = await session.StepAsync(turn => {
         if (prepare) {
+            if (http) {
+                byte[] value = new byte[1024];
+                Array.Fill(value, (byte)255);
+                foreach (string key in new[] { "one", "two", "three", "four", "five" }) turn.Put(Encoding.UTF8.GetBytes(key), value);
+            }
             turn.FreezeRequest(capture);
             turn.Journal(Encoding.UTF8.GetBytes("capture request"));
         } else {
             var outcome = turn.CompleteCaller(capture);
+            if (http) turn.Put("http-result"u8.ToArray(), "observed"u8.ToArray());
             Check(outcome.Disposition == C.CaptureDisposition.Observed && outcome.Effect > 0 && outcome.Attempt > 0);
-            Check(outcome.Coverage.Members > 0 && outcome.Terminal?.Code == status + 1);
+            Check(outcome.Coverage.Members > 0 && outcome.Terminal?.Code == status + (http ? 0u : 1u));
             Check(outcome.Coverage.Chain == Convert.ToHexString(Read("c-chain").Copy()).ToLowerInvariant());
         }
     });

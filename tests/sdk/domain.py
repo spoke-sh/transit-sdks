@@ -16,8 +16,10 @@ def run(schedule, arguments):
     host = clients / "bin/transit-station-host"
     prefix = ROOT / ".cache/fixtures" / optimize
     if schedule == "native":
-        driver = "tests/sdk/bindings.py"
-        args = [node, clients / "tests/native-client-fixture", station, clients / "lib/libtransit_client.so", host]
+        targets = ["direct-table-proof", "transit-query-host"]
+        driver = "upstream/tests/interfaces/native/bindings.py"
+        args = [node, prefix / "bin/transit-direct-table-proof", station, host,
+                prefix / "bin/transit-query-host", authority / "bin/transit"]
     else:
         targets = ["test-operation-fixture"]
         if schedule == "unified":
@@ -35,14 +37,15 @@ def run(schedule, arguments):
             elif schedule == "capture":
                 driver = "tests/sdk/station_capture.py"
                 args.append(clients / "bin/transit-station-grpc-worker")
+                arguments.extend([clients / "bin/transit-station-http-worker", authority / "bin/transit"])
             elif schedule == "examples":
                 driver = "tests/sdk/station_examples.py"
             elif schedule == "behavior":
                 driver = "tests/sdk/station_behavior.py"
             elif schedule == "relational":
                 args.extend(["relational-" + arguments.pop(0), station, host])
-        subprocess.run(["zig", "build", *targets, "-Dsdk-examples=false", f"-Doptimize={optimize}",
-                        "--prefix", prefix], check=True, cwd=TRANSIT)
+    subprocess.run(["zig", "build", *targets, "-Dsdk-examples=false", f"-Doptimize={optimize}",
+                    "--prefix", prefix], check=True, cwd=TRANSIT)
     subprocess.run([sys.executable, "-B", "tests/runner/launch.py", driver, *args, *arguments], cwd=ROOT, check=True)
 
 

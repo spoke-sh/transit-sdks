@@ -57,11 +57,18 @@ static transit_capture_digest digest_file(const char *name) {
     free((void *)data.data);
     return d;
 }
-static void prepare(transit_station_catalog_client *client, transit_station_capture *capture,
-                    transit_sdk_resource resource, uint64_t namespace_id, uint64_t revision, uint64_t deadline) {
-    transit_sdk_bytes method = read_file("c-method"), route = read_file("c-route"), batch = read_file("batch"),
-                      canonical = read_file("metadata");
-    transit_capture_digest descriptor = digest_file("c-descriptor"), trust = digest_file("c-trust"), bad = {{0}};
+static transit_sdk_bytes text_bytes(const char *s) {
+    return (transit_sdk_bytes){(const uint8_t *)s, strlen(s)};
+}
+static void assert_same(transit_sdk_bytes left, transit_sdk_bytes right) {
+    assert(left.size == right.size && (!left.size || !memcmp(left.data, right.data, left.size)));
+}
+static transit_station_capture_request *prepare_grpc_request(
+    transit_station_catalog_client *client, transit_station_capture *capture, transit_sdk_resource resource,
+    uint64_t namespace_id, uint64_t revision, uint64_t deadline, transit_sdk_bytes route,
+    transit_sdk_bytes canonical, transit_capture_digest trust) {
+    transit_sdk_bytes method = read_file("c-method"), batch = read_file("batch");
+    transit_capture_digest descriptor = digest_file("c-descriptor"), bad = {{0}};
     transit_station_grpc_template call = {0};
     assert(method.size < sizeof(call.method.path));
     memcpy(call.method.path, method.data, method.size);
@@ -84,14 +91,54 @@ static void prepare(transit_station_catalog_client *client, transit_station_capt
     checked(transit_station_grpc_request_inspect(prepared, &v));
     assert(v.metadata.size == canonical.size && !memcmp(v.metadata.data, canonical.data, canonical.size) &&
            v.batch.size == batch.size && !memcmp(v.batch.data, batch.data, batch.size));
-    checked(transit_station_capture_create(client, capture));
     transit_station_capture_request *request = NULL;
-    transit_capture_receipt receipt, again;
+    transit_capture_receipt receipt;
     checked(transit_station_capture_grpc(capture, route, &bad, prepared, &request));
     rejected(transit_station_capture_prepare_member(client, request, 0, &receipt));
     transit_station_capture_request_destroy(request);
     checked(transit_station_capture_grpc(capture, route, &trust, prepared, &request));
     transit_station_grpc_request_destroy(prepared);
+    free((void *)method.data);
+    free((void *)batch.data);
+    return request;
+}
+static transit_station_capture_request *prepare_http_request(
+    transit_station_catalog_client *client, transit_station_capture *capture, transit_sdk_resource resource,
+    uint64_t namespace_id, uint64_t revision, uint64_t deadline, transit_sdk_bytes route,
+    transit_sdk_bytes canonical, transit_capture_digest trust) {
+    transit_sdk_bytes body = read_file("c-body");
+    transit_station_http_piece target = {.kind=TRANSIT_HTTP_LITERAL, .value=text_bytes("/committed")};
+    transit_station_http_piece pieces[] = {{.kind=TRANSIT_HTTP_LITERAL, .value=text_bytes("Bearer ")},
+                                           {.kind=TRANSIT_HTTP_SECRET, .name=text_bytes("peer"), .version=1}};
+    transit_station_http_header header = {"Authorization", pieces, 2};
+    transit_station_http_template call = {TRANSIT_HTTP_POST, &target, 1, &header, 1};
+    transit_station_http_options options = {resource, namespace_id, revision, deadline, 1};
+    transit_station_http_request *prepared = NULL;
+    checked(transit_station_http_prepare(&call, body, &options, NULL, &prepared));
+    transit_station_http_request_view view;
+    checked(transit_station_http_request_inspect(prepared, &view));
+    assert_same(view.metadata, canonical);
+    assert_same(view.body, body);
+    transit_capture_digest bad = {{0}};
+    transit_capture_receipt receipt;
+    transit_station_capture_request *request = NULL;
+    checked(transit_station_capture_http(capture, route, &bad, prepared, &request));
+    rejected(transit_station_capture_prepare_member(client, request, 0, &receipt));
+    transit_station_capture_request_destroy(request);
+    checked(transit_station_capture_http(capture, route, &trust, prepared, &request));
+    transit_station_http_request_destroy(prepared);
+    free((void *)body.data);
+    return request;
+}
+static void prepare(transit_station_catalog_client *client, transit_station_capture *capture,
+                    transit_sdk_resource resource, uint64_t namespace_id, uint64_t revision, uint64_t deadline,
+                    transit_capture_protocol protocol) {
+    transit_sdk_bytes route = read_file("c-route"), canonical = read_file("metadata");
+    transit_capture_digest trust = digest_file("c-trust");
+    checked(transit_station_capture_create(client, capture));
+    transit_station_capture_request *request = (protocol == TRANSIT_CAPTURE_HTTP ? prepare_http_request : prepare_grpc_request)(
+        client, capture, resource, namespace_id, revision, deadline, route, canonical, trust);
+    transit_capture_receipt receipt, again;
     transit_sdk_buffer saved;
     checked(transit_station_capture_request_export(request, &saved));
     transit_station_capture_request_destroy(request);
@@ -109,13 +156,12 @@ static void prepare(transit_station_catalog_client *client, transit_station_capt
             break;
     }
     transit_station_capture_request_destroy(request);
-    free((void *)method.data);
     free((void *)route.data);
-    free((void *)batch.data);
     free((void *)canonical.data);
 }
 typedef struct context {
     bool preparing;
+    transit_capture_protocol protocol;
     transit_station_capture *capture;
     unsigned status;
 } context;
@@ -123,6 +169,13 @@ static transit_sdk_error handle(void *p, transit_station_turn *turn, const trans
     (void)input;
     context *ctx = p;
     if (ctx->preparing) {
+        if (ctx->protocol == TRANSIT_CAPTURE_HTTP) {
+            uint8_t value[1024];
+            memset(value, 255, sizeof(value));
+            const char *keys[] = {"one", "two", "three", "four", "five"};
+            for (size_t i = 0; i < 5; ++i)
+                checked(transit_station_turn_put(turn, text_bytes(keys[i]), (transit_sdk_bytes){value, sizeof(value)}));
+        }
         checked(transit_station_turn_freeze_request(turn, ctx->capture));
         return transit_station_turn_journal(turn, (transit_sdk_bytes){(const uint8_t *)"capture request", 15});
     }
@@ -131,10 +184,12 @@ static transit_sdk_error handle(void *p, transit_station_turn *turn, const trans
     transit_capture_digest chain = digest_file("c-chain");
     assert(outcome.disposition == TRANSIT_CAPTURE_OBSERVED && outcome.effect && outcome.attempt &&
            outcome.coverage.members && outcome.has_terminal && !memcmp(chain.bytes, outcome.coverage.chain.bytes, 32) &&
-           outcome.terminal_code == ctx->status + 1);
+           outcome.terminal_code == ctx->status + (ctx->protocol == TRANSIT_CAPTURE_GRPC));
+    if (ctx->protocol == TRANSIT_CAPTURE_HTTP)
+        return transit_station_turn_put(turn, text_bytes("http-result"), text_bytes("observed"));
     return (transit_sdk_error){0};
 }
-static void replay(transit_station_catalog_client *client, transit_station_capture *capture, unsigned status) {
+static void replay(transit_station_catalog_client *client, transit_station_capture *capture, unsigned status, transit_capture_protocol protocol) {
     transit_capture_digest bad = {{0}}, chain = digest_file("c-chain");
     transit_station_replay *reader = NULL;
     rejected(transit_station_replay_open(client, capture, bad, TRANSIT_CAPTURE_RECORDED, &reader));
@@ -148,7 +203,7 @@ static void replay(transit_station_catalog_client *client, transit_station_captu
     for (uint32_t i = 0; i < coverage.members; ++i) {
         transit_replay_item part;
         checked(transit_station_replay_read(reader, &part));
-        assert(!part.complete && part.ordinal == i && part.protocol == TRANSIT_CAPTURE_GRPC);
+        assert(!part.complete && part.ordinal == i && part.protocol == protocol);
         if (!strcmp(part.kind, "response_message"))
             ++heads;
         if (!strcmp(part.kind, "response_body")) {
@@ -168,7 +223,7 @@ static void replay(transit_station_catalog_client *client, transit_station_captu
     }
     transit_replay_item terminal;
     checked(transit_station_replay_read(reader, &terminal));
-    assert(next == count && heads == count && terminal.complete && terminal.status == status &&
+    assert(next == count && heads == (protocol == TRANSIT_CAPTURE_GRPC ? count : 0) && terminal.complete && terminal.status == status &&
            terminal.coverage.members == coverage.members && !memcmp(terminal.coverage.chain.bytes, chain.bytes, 32));
     transit_replay_item after = {0};
     assert(transit_station_replay_read(reader, &after).kind == TRANSIT_SDK_CLOSED && !after.complete);
@@ -180,6 +235,10 @@ int main(int argc, char **argv) {
     assert(argc == 8);
     const char *phase = argv[1];
     base = argv[3];
+    transit_sdk_bytes type = read_file("c-protocol");
+    assert(!strcmp((const char *)type.data,"http") || !strcmp((const char *)type.data,"grpc"));
+    transit_capture_protocol protocol = !strcmp((const char *)type.data,"http") ? TRANSIT_CAPTURE_HTTP : TRANSIT_CAPTURE_GRPC;
+    free((void *)type.data);
     transit_sdk_bytes original = read_file("binding"), saved = read_file("c-declaration"), code = read_file("status");
     transit_station_binding *binding = NULL;
     checked(transit_station_binding_restore(original, &binding));
@@ -205,13 +264,13 @@ int main(int argc, char **argv) {
     transit_station_catalog_client *client = NULL;
     checked(transit_station_catalog_open(&config, &credential, connection, NULL, &client));
     if (reading)
-        replay(client, capture, status);
+        replay(client, capture, status, protocol);
     else {
-        context ctx = {!strcmp(phase, "prepare"), capture, status};
+        context ctx = {!strcmp(phase, "prepare"), protocol, capture, status};
         assert(ctx.preparing || !strcmp(phase, "complete"));
         if (ctx.preparing)
             prepare(client, capture, connection.scope.resource, strtoull(argv[4], NULL, 10),
-                    strtoull(argv[5], NULL, 10), strtoull(argv[6], NULL, 10));
+                    strtoull(argv[5], NULL, 10), strtoull(argv[6], NULL, 10), protocol);
         transit_station_behavior *session = NULL;
         checked(transit_station_behavior_bind(client, binding, &session));
         transit_station_step_result result = TRANSIT_STATION_RECOVERING;

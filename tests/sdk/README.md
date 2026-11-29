@@ -78,3 +78,5 @@ schedules over the portable packages produced by `bindings/release.py`.
 and reuses the installation/replacement proof against the static runtime.
 These focused checks belong to the release workflow; their presence is not
 evidence of a passing publication.
+
+The installed capture schedule prepares HTTP and gRPC requests through each SDK. A separate reader reopens the sealed response after replacement, using its own signed grant. The HTTP case checks all 8,193 response bytes and the worker verifies that expanded credentials are absent from durable storage. [Installed capture callers](station_capture.py)
