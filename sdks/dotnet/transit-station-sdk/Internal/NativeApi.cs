@@ -3,7 +3,7 @@ using System.Runtime.InteropServices;
 namespace Transit.Station.Sdk.Internal;
 internal sealed class NativeApi {
     internal const uint Version = 1;
-    internal const string Definition = "87b057e07325c72d354ecfaf3fa1daac518975b014f6012634904bf8ee550beb";
+    internal const string Definition = "2c69b62e9e3320c0c4febb3c75554e38848bd65a9594ce2c6c96801fa824018a";
     internal const int MinimumStackBytes = 8388608;
     [UnmanagedFunctionPointer(CallingConvention.Cdecl)]
     internal delegate uint station_diagnostic_validateDelegate([In] byte[] arg0, nuint arg1);
