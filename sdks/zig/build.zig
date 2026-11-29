@@ -9,7 +9,7 @@ pub fn build(b: *std.Build) void {
         "transit_client",
         "transit_protocol",
         "transit_station",
-        "transit_station_document",
+        "transit_document",
         "transit_station_http",
         "transit_station_grpc",
         "transit_query",

@@ -7,7 +7,7 @@
         .transit_client = .{ .path = "../../upstream/packages/zig/transit-client" },
         .transit_protocol = .{ .path = "../../upstream/packages/zig/transit-protocol" },
         .transit_station = .{ .path = "../../upstream/packages/zig/transit-station" },
-        .transit_station_document = .{ .path = "../../upstream/packages/zig/transit-station-document" },
+        .transit_document = .{ .path = "../../upstream/packages/zig/transit-document" },
         .transit_station_http = .{ .path = "../../upstream/packages/zig/transit-station-http" },
         .transit_station_grpc = .{ .path = "../../upstream/packages/zig/transit-station-grpc" },
         .transit_query_direct = .{ .path = "../../upstream/packages/zig/transit-query-direct" },

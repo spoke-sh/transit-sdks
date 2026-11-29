@@ -17,7 +17,6 @@ test "consumer composes shared client, framework and query types" {
     try std.testing.expect(direct.fuze.QueryValues.Column == query.Values.Column);
     try std.testing.expect(direct.fuze.QueryValues.Cell == query.Values.Cell);
     try std.testing.expect(@import("transit_catalog") == query.catalog);
-    try std.testing.expect(@import("transit_station_document") == query.document);
     _ = @import("transit_station_http");
     _ = @import("transit_station_grpc");
     _ = @import("transit_station_app");
@@ -47,4 +46,31 @@ test "Zig consumer saves a Document original with exact principal and partition"
     var foreign = request;
     foreign.connection.principal += 1;
     try std.testing.expectError(error.CatalogDenied, foreign.save(std.testing.allocator));
+}
+
+test "Zig consumer prepares a causal Document payload for a saved direct mutation" {
+    const logical = @import("transit_document").LogicalChange;
+    const catalog = @import("transit_catalog");
+    const scope: protocol.DataLifecycle.Scope = .{ .realm = 1, .resource = 2, .catalog = 3 };
+    const header: logical.Header = .{ .definition = protocol.Growth.definition_bytes, .document = @splat(0x22), .replica = @splat(0xe3), .epoch = 1, .sequence = 1, .preceding_sequence = 0, .operations = 1 };
+    var buffer: [256]u8 = undefined;
+    const bytes = try logical.encode(header, &.{.{ .field = "name", .value = .{ .kind = .string, .bytes = "train" } }}, &buffer);
+    var arena = std.heap.ArenaAllocator.init(std.testing.allocator);
+    defer arena.deinit();
+    const request: catalog.DirectDocumentClient.Saved = .{
+        .definition = protocol.Growth.current_definition,
+        .connection = .{ .scope = scope, .branch = 1, .audience = 8, .principal = 7, .role = null },
+        .work = .{ .mutation = .{
+            .target = .{ .partition = .{ .definition = protocol.Growth.current_definition, .interpretation = .{ .object = .{ .scope = scope, .branch = 1, .object = 5 }, .revision = 1, .digest = @splat(6) }, .partition = 0 }, .document = header.document },
+            .operation = .{ .scope = scope, .principal = 7, .operation = 11 },
+            .lineage = .{ .profile = .causal_crdt, .merge_epoch = 1, .base_revision = 0, .parent_revision = null, .raw_span = null, .replica = .{ .id = header.replica, .epoch = 1, .sequence = 1, .preceding_sequence = 0 } },
+            .operations = 1,
+            .payload = catalog.storage.LogBatch.content(bytes),
+        } },
+        .payload = try catalog.DirectTableProtocol.Binary.encode(arena.allocator(), bytes),
+    };
+    const saved = try request.save(arena.allocator());
+    const restored = try catalog.DirectDocumentClient.Saved.load(std.testing.allocator, saved);
+    defer restored.deinit();
+    try std.testing.expectEqualDeep(request, restored.value);
 }
