@@ -63,17 +63,17 @@
         "zig-overlay": "zig-overlay"
       },
       "locked": {
-        "lastModified": 1795817003,
-        "narHash": "sha256-QtTZrqxLWtYC3xh3iQXxiyVNnnTSCuHFaRxxolOpMiE=",
+        "lastModified": 1795921006,
+        "narHash": "sha256-oZfhlRqntMzsWPx3lPm3t+dr/BheiVAs9QSOrpxB5Wk=",
         "owner": "spoke-sh",
         "repo": "transit",
-        "rev": "f769f960618e53ce10ab3f1c016dc9f489b237e3",
+        "rev": "2f510cb77a830aadacce69729c748265141df9c9",
         "type": "github"
       },
       "original": {
         "owner": "spoke-sh",
         "repo": "transit",
-        "rev": "f769f960618e53ce10ab3f1c016dc9f489b237e3",
+        "rev": "2f510cb77a830aadacce69729c748265141df9c9",
         "type": "github"
       }
     },
