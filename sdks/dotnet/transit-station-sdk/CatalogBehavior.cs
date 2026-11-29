@@ -29,7 +29,7 @@ public static partial class Catalog
             Principal = Zero(activation["principal"]);
             Generation = Wide(activation["generation"]);
             TableName = V.String(actor["table_name"]);
-            if (Wide(activation["realm"]) != Connection.Scope.Resource.Realm || Wide(activation["pid"]) != Pid ||
+            if (Wide(activation["realm"]) != Connection.Scope.Resource.Realm || V.Number(actor["connection"]!["principal"], 0) != Principal || Wide(activation["pid"]) != Pid ||
                 !JsonNode.DeepEquals(actor["workload"], activation["workload"]) ||
                 !JsonNode.DeepEquals(actor["code"], activation["code"]) || activation["input"] != null)
                 throw new ArgumentException("Activation does not match the actor");
@@ -54,7 +54,7 @@ public static partial class Catalog
         {
             Owner(binding.Connection, binding.Principal);
             return worker.Invoke(bridge => {
-                Result(bridge.StationCall(V.Obj(("bind", binding.Wire())), false, false), "done");
+                Result(bridge.StationCall(V.Obj(("bind", binding.Wire())), B.StationFamily.Behavior, false), "done");
                 var session = new Behavior(this, binding);
                 activeBehavior = session;
                 return session;
@@ -73,7 +73,7 @@ public static partial class Catalog
         private T Apply<T>(B bridge, JsonObject action, IRecovery original, Func<JsonObject,T> decode)
         {
             JsonObject reply;
-            try { reply = bridge.StationCall(action, false, true); }
+            try { reply = bridge.StationCall(action, B.StationFamily.Behavior, true); }
             catch (TransitException e) when (e.Kind == ErrorKind.UnknownOutcome) { throw new Uncertain(original, e); }
             try { return decode(reply); }
             catch (Exception e) { throw new Uncertain(original, e); }
@@ -84,7 +84,7 @@ public static partial class Catalog
         public Task RetryBlockedAsync(CancellationToken cancellation = default) => Command("retry_blocked", cancellation);
         public Task<ActorProgress> InspectAsync(CancellationToken cancellation = default) =>
             client.InBehavior(this, b => {
-                var state = V.Object(Result(b.StationCall(V.Obj(("inspect", V.Obj())), false, false), "state"));
+                var state = V.Object(Result(b.StationCall(V.Obj(("inspect", V.Obj())), B.StationFamily.Behavior, false), "state"));
                 return new ActorProgress(V.Boolean(state["initialized"]), Wide(state["next_turn"]), Zero(state["completed"]),
                     V.Boolean(state["blocked"]), V.Boolean(state["retired"]), state["pending"]?.ToJsonString());
             }, cancellation);
@@ -154,7 +154,7 @@ public static partial class Catalog
         {
             if (!active) throw new TransitException(ErrorKind.TurnExpired, "behavior-turn");
             if (thread != Environment.CurrentManagedThreadId) throw new TransitException(ErrorKind.Busy, "behavior-thread");
-            var reply = bridge.StationCall(V.Obj(("apply", V.Obj(("scope", Scope.DeepClone()), ("work", V.Obj((tag, args)))))), false, false);
+            var reply = bridge.StationCall(V.Obj(("apply", V.Obj(("scope", Scope.DeepClone()), ("work", V.Obj((tag, args)))))), B.StationFamily.Behavior, false);
             return Result(reply, result);
         }
         public Bytes? Get(byte[] key) => Work("get", Blob(key), "value") is {} value ? ReadBlob(value, 65536) : null;

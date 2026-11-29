@@ -83,16 +83,21 @@ internal sealed class Bridge : IWorkerState<object?>
         return Result(status, buffer, "catalog", mutation && (status is 0 or 6), "CatalogResult", Sdk.Catalog.Limit("catalog_action_bytes"), 96);
     }
     internal static void Validate(string schema, JsonNode action) => Schema.Require(Value.Object(Schemas[schema]), action);
-    internal JsonObject StationCall(JsonObject action, bool replay, bool mutation)
+    internal enum StationFamily { Behavior, Capture, Replay }
+    internal JsonObject StationCall(JsonObject action, StationFamily surface, bool mutation)
     {
-        string family = replay ? "Replay" : "Behavior";
+        string family = surface.ToString();
         Validate(family + "Action", action);
         byte[] bytes = Value.Utf8.GetBytes(action.ToJsonString(Sdk.Catalog.CatalogJson));
         int bound = Sdk.Catalog.Limit("handler_action_bytes");
         if (bytes.Length > bound) throw new ArgumentException("Station action exceeds its bound");
-        uint status = replay
-            ? Api.station_replay_call(catalogClient, bytes, (nuint)bytes.Length, out var buffer)
-            : Api.station_behavior_call(catalogClient, bytes, (nuint)bytes.Length, out buffer);
+        IntPtr buffer;
+        uint status = surface switch {
+            StationFamily.Behavior => Api.station_behavior_call(catalogClient, bytes, (nuint)bytes.Length, out buffer),
+            StationFamily.Replay => Api.station_replay_call(catalogClient, bytes, (nuint)bytes.Length, out buffer),
+            StationFamily.Capture => Api.station_capture_call(catalogClient, bytes, (nuint)bytes.Length, out buffer),
+            _ => throw new ArgumentOutOfRangeException(nameof(surface))
+        };
         return Result(status, buffer, family, mutation && (status is 0 or 6), family + "Result", bound, 96);
     }
     internal JsonObject UnifiedQuery(JsonObject action, bool mutation = false)

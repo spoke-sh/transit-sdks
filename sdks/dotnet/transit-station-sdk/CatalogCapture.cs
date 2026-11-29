@@ -1,0 +1,127 @@
+using System.Text.Json.Nodes;
+using Transit.Client;
+using V = Transit.Client.Internal.Value;
+using B = Transit.Station.Sdk.Internal.Bridge;
+
+namespace Transit.Station.Sdk;
+
+public static partial class Catalog
+{
+    public sealed class CaptureDeclaration : SavedValue
+    {
+        public ExchangeProtocol Protocol { get; }
+        public uint MaxMembers { get; }
+        private CaptureDeclaration(JsonObject saved) : base(saved)
+        {
+            B.Validate("CaptureAction", V.Obj(("create", saved.DeepClone())));
+            Current(V.String(saved["definition"]));
+            foreach (string key in new[] { "namespace", "id", "pid", "deadline_ms" }) Wide(saved[key]);
+            Zero(saved["writer"]);
+            DigestHex(saved["endpoint"]);
+            DigestHex(saved["policy"]);
+            Protocol = Small(saved["protocol"]) switch {
+                1 => ExchangeProtocol.Http, 2 => ExchangeProtocol.Grpc, _ => throw new ArgumentException("Unknown capture protocol")
+            };
+            var limits = V.Object(saved["limits"]);
+            MaxMembers = Small(limits["segments"], 1);
+            Small(limits["segment_bytes"], 1);
+            Wide(limits["capture_bytes"]);
+        }
+        public static CaptureDeclaration Restore(string saved) => new(ParseSaved(V.Text(saved, 16384)));
+        public ReplayReference Replay(Bytes chain) => ReplayReference.Restore(V.Obj(("capture", Wire()),
+            ("chain", V.Hex(Digest(chain).Copy()))).ToJsonString(CatalogJson));
+    }
+    public sealed class CaptureRequest
+    {
+        private readonly CaptureDeclaration declaration;
+        private readonly string request;
+        private readonly string? trust;
+        public CaptureRequest(CaptureDeclaration declaration, string savedRoute, Bytes? trustDigest, Bytes metadata, Bytes data)
+        {
+            this.declaration = declaration;
+            var route = ParseSaved(V.Text(savedRoute, 65536));
+            if (V.Object(route["endpoint"])["ca_file"] != null) throw new ArgumentException("Use the installed trust digest");
+            bool grpc = declaration.Protocol == ExchangeProtocol.Grpc;
+            if (metadata.Length is < 1 or > 8192 || data.Length > (grpc ? 65544 : 65536))
+                throw new ArgumentException("Invalid capture request length");
+            trust = trustDigest == null ? null : V.Hex(Digest(trustDigest).Copy());
+            var payload = V.Obj(("route", route), ("metadata", Blob(metadata.Copy())),
+                (grpc ? "batch" : "body", V.Obj(("base64", Convert.ToBase64String(data.Copy())))));
+            request = V.Obj((grpc ? "grpc" : "http", payload)).ToJsonString(CatalogJson);
+        }
+        internal JsonObject Action(uint ordinal)
+        {
+            if (ordinal >= declaration.MaxMembers) throw new ArgumentOutOfRangeException(nameof(ordinal));
+            return V.Obj(("prepare", V.Obj(("capture", declaration.Wire()), ("ordinal", ordinal),
+                ("trust_digest", trust), ("request", ParseSaved(request)))));
+        }
+    }
+    public sealed record CaptureReceipt(Bytes Declaration, uint Ordinal, bool Last);
+    public sealed record CaptureTerminal(uint Ordinal, uint Kind, uint Code);
+    public sealed record CaptureFailure(string Reason, Coverage Prefix);
+    public enum CaptureDisposition { Observed, ClosedUnknown, Cancelled, Abandoned }
+    public sealed record CaptureOutcome(Bytes Declaration, ulong? Effect, ulong? Attempt, CaptureDisposition Disposition,
+                                        Coverage Coverage, CaptureTerminal? Terminal, CaptureFailure? Failure)
+    {
+        internal static CaptureOutcome Parse(JsonNode? value)
+        {
+            var row = V.Object(value);
+            var coverage = Catalog.Coverage.Parse(row["coverage"]);
+            CaptureTerminal? terminal = null;
+            if (row["terminal"] is JsonObject t) {
+                terminal = new(Small(t["ordinal"]), Small(t["kind"]), Small(t["code"]));
+                if ((ulong)terminal.Ordinal + 1 != coverage.Members) throw V.Incompatible("capture-terminal-ordinal");
+            }
+            ulong? effect = row["effect"] == null ? null : Wide(row["effect"]);
+            ulong? attempt = row["attempt"] == null ? null : Wide(row["attempt"]);
+            var disposition = Variant<CaptureDisposition>(row["disposition"]);
+            if (disposition == CaptureDisposition.Observed && (terminal == null || effect == null || attempt == null))
+                throw V.Incompatible("capture-observation");
+            CaptureFailure? failure = row["failure"] is JsonObject f
+                ? new(V.String(f["cause"]!["reason"]), Catalog.Coverage.Parse(f["prefix"])) : null;
+            return new(DigestHex(row["capture"]), effect, attempt, disposition, coverage, terminal, failure);
+        }
+    }
+    public sealed class SavedCaptureAction : SavedValue, IRecovery
+    {
+        internal SavedCaptureAction(JsonObject value) : base(value) { B.Validate("CaptureAction", value); }
+    }
+    public sealed partial class Client
+    {
+        private Task<T> CaptureWork<T>(JsonObject action, Func<JsonObject,T> decode, CancellationToken cancellation)
+        {
+            cancellation.ThrowIfCancellationRequested();
+            var original = new SavedCaptureAction(action);
+            return worker.Invoke(b => {
+                JsonObject reply;
+                try { reply = b.StationCall(action, B.StationFamily.Capture, true); }
+                catch (TransitException error) when (error.Kind == ErrorKind.UnknownOutcome) { throw new Uncertain(original, error); }
+                catch (OutOfMemoryException error) { throw new Uncertain(original, error); }
+                try { return decode(reply); } catch (Exception error) { throw new Uncertain(original, error); }
+            });
+        }
+        private Task CaptureControl(string operation, CaptureDeclaration declaration, CancellationToken cancellation) =>
+            CaptureWork(V.Obj((operation, declaration.Wire())), reply => {
+                if (V.Object(Result(reply, "done")).Count != 0) throw V.Incompatible("capture-receipt");
+                return true;
+            }, cancellation);
+        public Task CreateCaptureAsync(CaptureDeclaration declaration, CancellationToken cancellation = default) =>
+            CaptureControl("create", declaration, cancellation);
+        public Task AbandonCaptureAsync(CaptureDeclaration declaration, CancellationToken cancellation = default) =>
+            CaptureControl("abandon", declaration, cancellation);
+        public Task RetireCaptureAsync(CaptureDeclaration declaration, CancellationToken cancellation = default) =>
+            CaptureControl("retire", declaration, cancellation);
+        public Task<CaptureReceipt> PrepareCaptureMemberAsync(CaptureRequest request, uint ordinal, CancellationToken cancellation = default) =>
+            CaptureWork(request.Action(ordinal), reply => {
+                var receipt = V.Object(Result(reply, "prepared"));
+                if (Small(receipt["ordinal"]) != ordinal) throw V.Incompatible("capture-member-ordinal");
+                return new CaptureReceipt(DigestHex(receipt["declaration"]), ordinal, V.Boolean(receipt["last"]));
+            }, cancellation);
+    }
+    public sealed partial class BehaviorTurn
+    {
+        public void FreezeRequest(CaptureDeclaration declaration) => Work("freeze_request", declaration.Wire(), "done");
+        public CaptureOutcome CompleteCaller(CaptureDeclaration declaration) =>
+            CaptureOutcome.Parse(Work("complete_caller", declaration.Wire(), "outcome"));
+    }
+}

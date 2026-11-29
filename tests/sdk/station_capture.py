@@ -5,7 +5,7 @@ import subprocess
 import sys
 
 from runtime.station.transactional_rpc import METHODS, qualify
-from sdk.direct_sdk_catalog import c_application, install_c, install_java, install_node, install_python, install_ruby, install_rust
+from sdk.direct_sdk_catalog import c_application, install_c, install_dotnet, install_java, install_node, install_python, install_ruby, install_rust
 from sdk.consumers.c.capture_fixture import inputs
 from sdk.paths import ROOT
 from storage.tables.direct_table_service import run
@@ -21,6 +21,9 @@ def exercise(worker, language, packages, caller, profile, url, restart):
         env, _ = install_node(packages, root)
         host = root / 'capture_host.mjs'
         command = ['node', host]
+    elif language == 'dotnet':
+        env, app = install_dotnet(packages, root, ('CaptureHost.cs',))
+        command = ['dotnet', app / 'Consumer.dll']
     elif language == 'rust':
         env, executable = install_rust(packages, root, 'capture_host.rs')
         command = [executable]
@@ -41,7 +44,7 @@ def exercise(worker, language, packages, caller, profile, url, restart):
         shutil.copy2(ROOT / 'tests/sdk/consumers' / language / host.name, host)
 
     def consumer(phase, endpoint, base):
-        extra = inputs(phase, base) if language in ('c', 'cpp', 'java', 'ruby', 'rust') else []
+        extra = inputs(phase, base) if language in ('c', 'cpp', 'java', 'ruby', 'rust', 'dotnet') else []
         subprocess.run([*command, phase, endpoint, base, *extra], cwd=root, env=env,
                        check=True, timeout=180)
 

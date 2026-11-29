@@ -648,6 +648,7 @@ direct-catalog-dotnet:
     fi
     python3 -B tests/runner/launch.py tests/sdk/domain.py catalog sdk-dotnet .cache/bindings/ReleaseSafe/dotnet
     python3 -B tests/runner/launch.py tests/sdk/domain.py behavior dotnet .cache/bindings/ReleaseSafe/dotnet
+    python3 -B tests/runner/launch.py tests/sdk/domain.py capture dotnet .cache/bindings/ReleaseSafe/dotnet
 
 # Installed .NET catalog tasks, generated ABI validation and joined ownership.
 catalog-dotnet: direct-catalog-dotnet
