@@ -1,9 +1,10 @@
 """An installed application retained across a real process and authority replacement."""
+from concurrent.futures import ThreadPoolExecutor
 import os
 from pathlib import Path
 import sys
 
-from transit_client.errors import TurnExpired
+from transit_client.errors import Busy, TurnExpired
 from transit_station import behavior, catalog, logical_values as logical
 
 case, endpoint, seed, original = sys.argv[1:]
@@ -18,6 +19,12 @@ with catalog.Client(endpoint, binding.principal, Path(seed), actor.connection, t
     assert session.inspect().completed == 0
     def handle(turn):
         handled.append(turn)
+        with ThreadPoolExecutor(max_workers=1) as pool:
+            for operation in (lambda: turn.put(b'detached', expected), turn.finish):
+                try: pool.submit(operation).result(timeout=5)
+                except Busy: pass
+                else: raise AssertionError('Another thread modified the live callback')
+        assert turn.get(b'detached') is None
         assert turn.input.queue == actor.inbox and turn.input.kind == 'cast' and turn.input.body == expected
         assert turn.get(b'value') is None
         for key in ((b'value', b'two', b'three', b'four', b'five', b'six') if case == 'large' else (b'value',)):

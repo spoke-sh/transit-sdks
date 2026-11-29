@@ -1,3 +1,4 @@
+import * as capture from "./capture.ts";
 import * as replay from "./replay.ts";
 import * as revision from "./document-revision.ts";
 import * as documentChanges from "./document-changes.ts";
@@ -1948,6 +1949,18 @@ export class Client {
         config.nativeHost,
       ),
     );
+  }
+  createCapture(original: capture.Declaration): Promise<void> {
+    return capture.control((action) => this.#bridge.capture(action), "create", original);
+  }
+  prepareCaptureMember(request: capture.Request, ordinal: number) {
+    return capture.prepareMember((action) => this.#bridge.capture(action), request, ordinal);
+  }
+  abandonCapture(original: capture.Declaration): Promise<void> {
+    return capture.control((action) => this.#bridge.capture(action), "abandon", original);
+  }
+  retireCapture(original: capture.Declaration): Promise<void> {
+    return capture.control((action) => this.#bridge.capture(action), "retire", original);
   }
   openReplay(
     reference: replay.Reference,

@@ -547,6 +547,7 @@ direct-catalog-python:
     fi
     python3 -B tests/runner/launch.py tests/sdk/domain.py catalog sdk-python .cache/bindings/ReleaseSafe/wheels
     python3 -B tests/runner/launch.py tests/sdk/domain.py behavior python .cache/bindings/ReleaseSafe/wheels
+    python3 -B tests/runner/launch.py tests/sdk/domain.py capture python .cache/bindings/ReleaseSafe/wheels
 
 # Build matching ReleaseSafe packages and qualify the TypeScript direct caller.
 direct-catalog-node:
@@ -558,6 +559,7 @@ direct-catalog-node:
     fi
     python3 -B tests/runner/launch.py tests/sdk/domain.py catalog sdk-node .cache/bindings/ReleaseSafe/node
     python3 -B tests/runner/launch.py tests/sdk/domain.py behavior node .cache/bindings/ReleaseSafe/node
+    python3 -B tests/runner/launch.py tests/sdk/domain.py capture node .cache/bindings/ReleaseSafe/node
 
 # Installed Python sync/async direct catalog and exact saved-operation recovery.
 catalog-python: direct-catalog-python

@@ -45,7 +45,7 @@ export interface Coverage {
   readonly bytes: bigint;
   readonly chain: string;
 }
-function coverage(value: WireCoverage): Coverage {
+export function coverage(value: WireCoverage): Coverage {
   return Object.freeze({
     members: integer(value.members, "members", 0, 0xffffffff),
     bytes: nativeWide(value.bytes),
