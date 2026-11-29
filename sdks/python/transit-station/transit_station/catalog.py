@@ -1,5 +1,6 @@
 """Direct Table lifecycle; Zig owns acceptance, current authority and execution."""
 from __future__ import annotations
+from concurrent.futures import Future
 import ctypes as c
 from dataclasses import dataclass
 from pathlib import Path
@@ -7,7 +8,7 @@ from types import TracebackType
 from typing import Any, Callable, Generic, TypeAlias, TypeVar, cast
 from transit_client._native import Library, encode, seed
 from transit_client._worker import Worker, owned_await
-from transit_client.errors import IncompatibleNative, UncertainOperation, UnsupportedCapability, native_error
+from transit_client.errors import Busy, IncompatibleNative, UncertainOperation, UnsupportedCapability, native_error
 from transit_client.types import integer, owned_bytes
 from . import capture
 from . import catalog_values as v
@@ -481,13 +482,17 @@ class Client:
 
     def bind_behavior(self, binding: behavior.Binding) -> behavior.Session:
         """Bind one Queue-backed behavior, retaining the original activation for recovery."""
+        call = self._behavior_action(binding)
+        return behavior.Session(lambda action: self._worker.call(lambda: call(action)), binding)
+
+    def _behavior_action(self, binding: behavior.Binding) -> behavior.Call:
         if not isinstance(binding, behavior.Binding): raise TypeError('Expected Station binding')
         recovery = binding.save().encode()
         def call(action: dict[str, object]) -> Any:
             data = encode(action)
             original = encode(dict(binding=binding._wire(), claim_turn=action['release_input'])) if 'release_input' in action else recovery
-            return self._worker.call(lambda: self._api.call('station_behavior_call', self._handle, data, len(data), recovery=original))
-        return behavior.Session(call, binding)
+            return self._api.call('station_behavior_call', self._handle, data, len(data), recovery=original)
+        return call
 
     def _invoke(self, request: _Request[T]) -> T:
         try:
@@ -714,6 +719,24 @@ class AsyncClient:
     def __init__(self, url: str, principal: int, seed_file: Path, connection: Connection, *,
                  timeout_ms: int = 5000, native_directory: Path | None = None, service_url: str | None = None) -> None:
         self._owner = Client(url, principal, seed_file, connection, timeout_ms=timeout_ms, native_directory=native_directory, service_url=service_url)
+        self._behavior: tuple[behavior.Binding, Future[behavior.AsyncSession]] | None = None
+
+    async def bind_behavior(self, binding: behavior.Binding) -> behavior.AsyncSession:
+        """Await the signed binding. Cancelling the wait preserves its original handle."""
+        if self._behavior is not None:
+            saved, future = self._behavior
+            if future.done() and future.exception() is not None:
+                self._behavior = None
+            elif saved == binding:
+                return await owned_await(future)
+            else:
+                raise Busy('This catalog client already owns a behavior binding')
+        owner = self._owner
+        call = owner._behavior_action(binding)
+        future = owner._worker.submit(lambda: behavior.AsyncSession(owner._worker, behavior.Session(call, binding)))
+        self._behavior = binding, future
+        return await owned_await(future)
+
     @property
     def connection(self) -> Connection: return self._owner.connection
     async def _call(self, request: _Request[T]) -> T:
@@ -912,6 +935,8 @@ class AsyncClient:
     async def release_snapshot(self, original: Snapshot) -> None:
         return await self._call(self._owner._queries.release_snapshot(original))
 
-    async def close(self) -> None: await self._owner._worker.aclose(self._owner._destroy)
+    async def close(self) -> None:
+        self._behavior = None
+        await self._owner._worker.aclose(self._owner._destroy)
     async def __aenter__(self) -> AsyncClient: return self
     async def __aexit__(self, kind: type[BaseException] | None, value: BaseException | None, traceback: TracebackType | None) -> None: await self.close()

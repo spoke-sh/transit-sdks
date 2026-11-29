@@ -101,4 +101,11 @@ class Worker:
 
 
 async def owned_await(future: Future[T]) -> T:
-    return await asyncio.shield(asyncio.wrap_future(future))
+    waiting = asyncio.wrap_future(future)
+    try:
+        return await asyncio.shield(waiting)
+    except asyncio.CancelledError:
+        # The native owner retains its result. Observe any eventual exception on
+        # the abandoned event-loop wrapper as well.
+        waiting.add_done_callback(lambda result: None if result.cancelled() else result.exception())
+        raise

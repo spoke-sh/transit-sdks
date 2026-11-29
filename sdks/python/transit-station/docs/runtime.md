@@ -22,3 +22,11 @@ Calls record the destination inbox and return a durable correlation. Save it
 in the behavior state. Authenticate the origin and check that correlation when
 consuming the later reply. Advisory cancellation and timeout are independent
 of the remote application's outcome.
+
+With `catalog.AsyncClient`, await `bind_behavior(binding)` and
+`session.step(handler)`. The synchronous handler and its decision run on the
+client's owned worker. Other client operations report `Busy` while the worker
+is occupied. Cancelling the await leaves the admitted step running. Await
+`session.last_step()` to observe its result or exception again, including after
+`await client.close()` joins the worker. This observation lives in the current
+process. After replacement, inspect the saved binding at the authority.

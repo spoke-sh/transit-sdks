@@ -1,6 +1,7 @@
 """Queue-backed Station callbacks. Only the signed database owner settles a turn."""
 from __future__ import annotations
 
+from concurrent.futures import Future
 from dataclasses import dataclass
 from enum import Enum
 import inspect
@@ -8,6 +9,7 @@ import threading
 from typing import Any, Callable, Literal
 
 from transit_client._native import encode
+from transit_client._worker import Worker, owned_await
 from transit_client.errors import Busy, HandlerError, IncompatibleNative, TurnExpired, UncertainOperation
 from transit_client.types import integer
 
@@ -292,6 +294,40 @@ class Session:
             turn._settle('fail')
             raise
         return turn._settle('finish')
+
+
+class AsyncSession:
+    """The catalog worker owns the entire callback and its native settlement."""
+    def __init__(self, worker: Worker, session: Session):
+        self.binding = session.binding
+        self._worker = worker
+        self._session = session
+        self._last: Future[Result] | None = None
+
+    async def bootstrap(self) -> None:
+        await owned_await(self._worker.submit(self._session.bootstrap))
+
+    async def inspect(self) -> State:
+        return await owned_await(self._worker.submit(self._session.inspect))
+
+    async def retry_blocked(self) -> None:
+        await owned_await(self._worker.submit(self._session.retry_blocked))
+
+    async def release_input(self, claim_turn: int) -> v.Position:
+        return await owned_await(self._worker.submit(lambda: self._session.release_input(claim_turn)))
+
+    async def step(self, handler: Callable[[Turn], None], failure: Literal['block_input', 'stop'] = 'block_input') -> Result:
+        operation = self._worker.submit(lambda: self._session.step(handler, failure))
+        self._last = operation
+        return await owned_await(operation)
+
+    async def last_step(self) -> Result | None:
+        """Observe the latest admitted local step again, including its exception."""
+        operation = self._last
+        if operation is None:
+            return None
+        outcome = await owned_await(operation)
+        return outcome
 
 
 class Turn:

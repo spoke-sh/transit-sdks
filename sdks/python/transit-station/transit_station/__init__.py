@@ -1,6 +1,6 @@
 """Station handlers bound to declared Queues, Streams and transaction participants."""
 from .models import Codec as Codec
-from .behavior import Binding as Binding, Session as Session, Turn as Turn, Result as Result
+from .behavior import AsyncSession as AsyncSession, Binding as Binding, Session as Session, Turn as Turn, Result as Result
 from .replay import Reference as ReplayReference, Reader as ReplayReader
 from .document_changes import prepare as prepare_document
 from .framing import encode_cast as encode_cast
