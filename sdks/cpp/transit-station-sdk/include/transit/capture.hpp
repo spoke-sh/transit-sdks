@@ -120,6 +120,18 @@ class Capture {
     void freeze_request(Turn &turn) const {
         check(transit_station_turn_freeze_request(turn.native(), original_.get()));
     }
+    std::optional<transit_capture_preparation_failure> preparation_failure(catalog::Client &client) const {
+        bool found = false;
+        transit_capture_preparation_failure failure{};
+        check(transit_station_capture_preparation_failure(client.native(), original_.get(), &found, &failure));
+        if (found) return failure;
+        return std::nullopt;
+    }
+    transit_capture_preparation_failure complete_preparation(Turn &turn) const {
+        transit_capture_preparation_failure failure{};
+        check(transit_station_turn_complete_preparation(turn.native(), original_.get(), &failure));
+        return failure;
+    }
     transit_capture_outcome complete_caller(Turn &turn) const {
         transit_capture_outcome outcome{};
         check(transit_station_turn_complete_caller(turn.native(), original_.get(), &outcome));

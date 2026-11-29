@@ -177,6 +177,11 @@ module Transit
             raise ArgumentError, 'Expected an Exchange declaration' unless capture.is_a?(Capture::Declaration)
             done({ 'freeze_request' => capture.wire })
           end
+          def complete_preparation(capture)
+            raise ArgumentError, 'Expected an Exchange declaration' unless capture.is_a?(Capture::Declaration)
+            response = work({ 'complete_preparation' => capture.wire })
+            Capture::PreparationFailure.read(Values.result(response, 'not_dispatched'), capture)
+          end
           def complete_caller(capture)
             raise ArgumentError, 'Expected an Exchange declaration' unless capture.is_a?(Capture::Declaration)
             Capture::Outcome.read(work({ 'complete_caller' => capture.wire }))

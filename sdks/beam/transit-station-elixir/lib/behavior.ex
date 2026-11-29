@@ -58,6 +58,8 @@ defmodule Transit.Station.Sdk.Behavior do
   def freeze_request(turn, declaration),
     do: result(:transit_behavior.freeze_request(turn, declaration))
 
+  def complete_preparation(turn, declaration), do: result(:transit_behavior.complete_preparation(turn, declaration))
+
   def complete_caller(turn, declaration),
     do: result(:transit_behavior.complete_caller(turn, declaration))
 

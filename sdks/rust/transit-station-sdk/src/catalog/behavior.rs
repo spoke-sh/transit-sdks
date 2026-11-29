@@ -333,6 +333,13 @@ impl Turn<'_> {
     pub fn freeze_request(&mut self, declaration: &capture::Declaration) -> Result<()> {
         self.done(json!({"freeze_request": declaration.wire()}))
     }
+    pub fn complete_preparation(
+        &mut self,
+        original: &capture::Declaration,
+    ) -> Result<capture::PreparationFailure> {
+        let reply = self.work(json!({"complete_preparation":original.wire()}))?;
+        capture::PreparationFailure::read(result(&reply, "not_dispatched")?, original)
+    }
     pub fn complete_caller(
         &mut self,
         declaration: &capture::Declaration,

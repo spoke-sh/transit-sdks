@@ -62,6 +62,24 @@ void check_declaration(const Json &v) {
 transit_capture_coverage coverage(const Json &v) {
     return {static_cast<uint32_t>(v.at("members").number(UINT32_MAX)), ld::wide(v.at("bytes")), digest(v.at("chain"))};
 }
+transit_capture_preparation_failure preparation_failure(const Json &value, const Json &original) {
+    const auto &input = value.at("input"), &diagnostic = value.at("diagnostic");
+    const auto &id = diagnostic.at("identity");
+    require(diagnostic.at("code").string() == "exchange.preparation_failed" &&
+            diagnostic.at("stage").string() == "prepare" && diagnostic.at("outcome").string() == "not_applicable" &&
+            diagnostic.at("evidence").string() == "domain_status" && id.at("domain").string() == "exchange" &&
+            equal(id.at("id"), original.at("id")) && equal(input, original.at("input")), "capture-preparation-evidence");
+    transit_capture_preparation_failure out{};
+    out.declaration = digest(value.at("declaration"));
+    out.proposal = digest(value.at("proposal"));
+    out.queue = sd::read_partition(input.at("target"));
+    out.operation = sd::read_operation(input.at("operation"));
+    out.ordinal = static_cast<uint32_t>(input.at("ordinal").number(UINT32_MAX));
+    const auto bytes = ld::encode(diagnostic, sizeof(out.diagnostic.json) - 1);
+    std::copy(bytes.begin(), bytes.end(), out.diagnostic.json);
+    out.diagnostic.size = bytes.size();
+    return out;
+}
 void control(transit_station_catalog_client *client, const transit_station_capture *capture, const char *name) {
     require(capture, "capture-original");
     const auto result = station_action(client, StationSurface::capture, tag(name, capture->declaration), true);
@@ -238,6 +256,32 @@ transit_sdk_error transit_station_capture_request_restore(transit_sdk_bytes save
     });
 }
 void transit_station_capture_request_destroy(transit_station_capture_request *request) { delete request; }
+transit_sdk_error transit_station_capture_preparation_failure(transit_station_catalog_client *client,
+                                                         const transit_station_capture *capture, bool *found,
+                                                         transit_capture_preparation_failure *out) {
+    if (found) *found = false;
+    if (out) *out = {};
+    return boundary([&] {
+        require(capture && found && out, "capture-preparation");
+        const auto result = station_action(client, StationSurface::capture, tag("preparation_failure", capture->declaration), false);
+        const auto &value = result.at("preparation_failure");
+        if (!value.is_null()) {
+            *out = preparation_failure(value, capture->declaration);
+            *found = true;
+        }
+    });
+}
+
+transit_sdk_error transit_station_turn_complete_preparation(transit_station_turn *turn, const transit_station_capture *capture,
+                                                         transit_capture_preparation_failure *out) {
+    if (out) *out = {};
+    return boundary([&] {
+        require(capture && out, "capture-complete-preparation");
+        const auto result = sd::apply_work(turn, tag("complete_preparation", capture->declaration));
+        *out = preparation_failure(result.at("not_dispatched"), capture->declaration);
+    });
+}
+
 transit_sdk_error transit_station_capture_prepare_member(transit_station_catalog_client *client,
                                                          const transit_station_capture_request *request,
                                                          uint32_t ordinal, transit_capture_receipt *out) {
@@ -253,6 +297,16 @@ transit_sdk_error transit_station_capture_prepare_member(transit_station_catalog
                                                          {"trust_digest", original.at("trust_digest")},
                                                          {"ordinal", Json::integer(ordinal)}}));
         const auto result = station_action(client, StationSurface::capture, action, true);
+        if (result.variant().first == "preparation_failure") {
+            auto refusal = sd::error(TRANSIT_SDK_REJECTED, "prepare");
+            try {
+                refusal.diagnostic = preparation_failure(result.at("preparation_failure"), original.at("capture")).diagnostic;
+                std::strcpy(refusal.code, "exchange.preparation_failed");
+            } catch (...) {
+                fail(TRANSIT_SDK_UNKNOWN_OUTCOME, "capture-preparation-receipt");
+            }
+            throw sd::Failure{refusal};
+        }
         try {
             const auto &v = result.at("prepared");
             require(v.at("ordinal").number(UINT32_MAX) == ordinal, "capture-receipt");
@@ -288,6 +342,8 @@ transit_sdk_error transit_station_turn_complete_caller(transit_station_turn *tur
         const auto &disposition = v.at("disposition").string();
         if (disposition == "observed")
             value.disposition = TRANSIT_CAPTURE_OBSERVED;
+        else if (disposition == "not_dispatched")
+            value.disposition = TRANSIT_CAPTURE_NOT_DISPATCHED;
         else if (disposition == "closed_unknown")
             value.disposition = TRANSIT_CAPTURE_CLOSED_UNKNOWN;
         else if (disposition == "cancelled")

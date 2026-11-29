@@ -146,6 +146,7 @@ pub struct Receipt {
 pub enum Disposition {
     Observed,
     ClosedUnknown,
+    NotDispatched,
     Cancelled,
     Abandoned,
 }
@@ -190,6 +191,7 @@ impl Outcome {
                 Disposition::Observed
             }
             Some("closed_unknown") => Disposition::ClosedUnknown,
+            Some("not_dispatched") => Disposition::NotDispatched,
             Some("cancelled") => Disposition::Cancelled,
             Some("abandoned") => Disposition::Abandoned,
             _ => return Err(malformed()),
@@ -213,13 +215,44 @@ impl Outcome {
     }
 }
 
+#[derive(Clone, PartialEq, Eq)]
+pub struct PreparationFailure {
+    pub declaration: [u8; 32],
+    pub proposal: [u8; 32],
+    pub input: String,
+    pub diagnostic: Value,
+}
+impl PreparationFailure {
+    pub(super) fn read(value: &Value, original: &Declaration) -> Result<Self> {
+        let diagnostic = &value["diagnostic"];
+        let saved = original.wire();
+        if diagnostic["code"] != "exchange.preparation_failed"
+            || diagnostic["stage"] != "prepare"
+            || diagnostic["outcome"] != "not_applicable"
+            || diagnostic["evidence"] != "domain_status"
+            || diagnostic["identity"]["domain"] != "exchange"
+            || diagnostic["identity"]["id"] != saved["id"]
+            || value["input"] != saved["input"]
+        {
+            return Err(malformed());
+        }
+        Ok(Self {
+            declaration: digest(&value["declaration"])?,
+            proposal: digest(&value["proposal"])?,
+            input: value["input"].to_string(),
+            diagnostic: diagnostic.clone(),
+        })
+    }
+}
 pub enum CaptureError {
+    PreparationRefused(PreparationFailure),
     Definite(Error),
     Uncertain { cause: Error, saved_action: String },
 }
 impl std::fmt::Debug for CaptureError {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
+            Self::PreparationRefused(_) => f.write_str("PreparationRefused"),
             Self::Definite(e) => f.debug_tuple("Definite").field(e).finish(),
             Self::Uncertain { cause, .. } => f.debug_tuple("Uncertain").field(cause).finish(),
         }
@@ -228,6 +261,7 @@ impl std::fmt::Debug for CaptureError {
 impl std::fmt::Display for CaptureError {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
+            Self::PreparationRefused(_) => f.write_str("Exchange preparation was refused"),
             Self::Definite(e) => e.fmt(f),
             Self::Uncertain { cause, .. } => {
                 write!(f, "Inspect the original Exchange action after {cause}")
@@ -333,17 +367,38 @@ impl Client {
     pub fn retire_capture(&mut self, original: &Declaration) -> Change<()> {
         self.capture_control("retire", original)
     }
+    pub fn preparation_failure(
+        &mut self,
+        original: &Declaration,
+    ) -> Result<Option<PreparationFailure>> {
+        let response = self.station_call(
+            json!({"preparation_failure":original.wire()}),
+            StationApi::Capture,
+            false,
+        )?;
+        let value = result(&response, "preparation_failure")?;
+        if value.is_null() {
+            Ok(None)
+        } else {
+            Ok(Some(PreparationFailure::read(value, original)?))
+        }
+    }
     pub fn prepare_capture_member(&mut self, request: &Request, ordinal: u32) -> Change<Receipt> {
         self.capture_change(request.action(ordinal)?, |value| {
+            if let Some(failure) = value.get("preparation_failure") {
+                return Ok(Err(CaptureError::PreparationRefused(
+                    PreparationFailure::read(failure, &request.declaration)?,
+                )));
+            }
             let receipt = result(value, "prepared")?;
             if n(&receipt["ordinal"], true)? != u64::from(ordinal) {
                 return Err(malformed());
             }
-            Ok(Receipt {
+            Ok(Ok(Receipt {
                 declaration: digest(&receipt["declaration"])?,
                 ordinal,
                 last: receipt["last"].as_bool().ok_or_else(malformed)?,
-            })
-        })
+            }))
+        })?
     }
 }

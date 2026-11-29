@@ -1959,6 +1959,9 @@ export class Client {
   followupCapture(parent: capture.Request, reason: capture.Reason, child: capture.Request) {
     return capture.followup((action) => this.#bridge.capture(action), parent, reason, child);
   }
+  preparationFailure(original: capture.Declaration) {
+    return capture.preparationFailure((action) => this.#bridge.capture(action), original);
+  }
   prepareCaptureMember(request: capture.Request, ordinal: number) {
     return capture.prepareMember((action) => this.#bridge.capture(action), request, ordinal);
   }

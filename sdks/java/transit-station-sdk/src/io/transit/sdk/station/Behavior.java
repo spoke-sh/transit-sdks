@@ -230,6 +230,9 @@ public final class Behavior {
         public void delete(Bytes key) { done(work("delete", binary(key))); }
         public void journal(Bytes bytes) { done(work("journal", binary(bytes))); }
         public void freezeRequest(Capture.Declaration capture) { done(work("freeze_request", capture.wire())); }
+        public Capture.PreparationFailure completePreparation(Capture.Declaration capture) {
+            return Capture.PreparationFailure.read(result(work("complete_preparation", capture.wire()), "not_dispatched"), capture);
+        }
         public Capture.Outcome completeCaller(Capture.Declaration capture) {
             return Capture.Outcome.decode(work("complete_caller", capture.wire()));
         }

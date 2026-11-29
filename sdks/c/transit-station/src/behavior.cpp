@@ -133,6 +133,8 @@ struct Active {
     ~Active() { session.busy.store(false); }
 };
 } // namespace
+transit_station_operation station_detail::read_operation(const Json &v) { return operation(v); }
+transit_station_partition station_detail::read_partition(const Json &v) { return partition(v); }
 Json station_detail::binary_value(transit_sdk_bytes value, size_t limit) { return binary(value, limit); }
 Bytes station_detail::read_binary_value(const Json &value) { return bytes(value); }
 

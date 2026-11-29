@@ -174,7 +174,7 @@ class Outcome:
     declaration: str
     effect: int | None
     attempt: int | None
-    disposition: Literal['observed', 'closed_unknown', 'cancelled', 'abandoned']
+    disposition: Literal['observed', 'closed_unknown', 'not_dispatched', 'cancelled', 'abandoned']
     coverage: Coverage
     terminal: Terminal | None
     failure_reason: str | None
@@ -184,7 +184,7 @@ class Outcome:
     def _read(cls, value: object) -> Outcome:
         row = v._object(v._object(value, 'outcome')['outcome'], 'capture effect attempt disposition coverage terminal failure')
         disposition = row['disposition']
-        if disposition not in ('observed', 'closed_unknown', 'cancelled', 'abandoned'): raise ValueError('Invalid Exchange disposition')
+        if disposition not in ('observed', 'closed_unknown', 'not_dispatched', 'cancelled', 'abandoned'): raise ValueError('Invalid Exchange disposition')
         terminal = None
         coverage = Coverage._read(row['coverage'])
         if row['terminal'] is not None:

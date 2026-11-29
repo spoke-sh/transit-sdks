@@ -13,7 +13,7 @@ import static io.transit.sdk.station.CatalogValues.*;
 public final class Capture {
     private Capture() {}
     public enum Protocol { HTTP, GRPC }
-    public enum Disposition { OBSERVED, CLOSED_UNKNOWN, CANCELLED, ABANDONED }
+    public enum Disposition { OBSERVED, CLOSED_UNKNOWN, NOT_DISPATCHED, CANCELLED, ABANDONED }
 
     public static final class Declaration {
         private final JsonObject original;
@@ -70,6 +70,37 @@ public final class Capture {
     public record Lineage(BigInteger root, BigInteger parent, BigInteger child, long ordinal, Reason reason,
                           BigInteger policy, BigInteger policyRevision, Bytes rootDigest, Bytes parentDigest,
                           Bytes childDigest, Bytes requestDigest, String rootInput) {}
+    public record PreparationFailure(Bytes declaration, Bytes proposal, String input, JsonObject diagnostic) {
+        public PreparationFailure { diagnostic = diagnostic.deepCopy(); }
+        @Override public JsonObject diagnostic() { return diagnostic.deepCopy(); }
+        static PreparationFailure read(JsonElement value, Declaration original) {
+            var row = object(value);
+            var diagnostic = object(row.get("diagnostic"));
+            var id = object(diagnostic.get("identity"));
+            if (!"exchange.preparation_failed".equals(string(diagnostic.get("code"))) || !"prepare".equals(string(diagnostic.get("stage")))
+                    || !"not_applicable".equals(string(diagnostic.get("outcome"))) || !"domain_status".equals(string(diagnostic.get("evidence")))
+                    || !"exchange".equals(string(id.get("domain"))) || !original.wire().get("id").equals(id.get("id"))
+                    || !original.wire().get("input").equals(row.get("input"))) throw incompatible("capture-preparation");
+            return new PreparationFailure(digestHex(row.get("declaration")), digestHex(row.get("proposal")), object(row.get("input")).toString(), diagnostic);
+        }
+    }
+    public static final class PreparationRefused extends RuntimeException {
+        private static final long serialVersionUID = 1L;
+        @SuppressWarnings("serial")
+        private final PreparationFailure failure;
+        PreparationRefused(PreparationFailure failure) { super("Exchange preparation was refused"); this.failure = failure; }
+        public PreparationFailure failure() { return failure; }
+        @java.io.Serial private void writeObject(java.io.ObjectOutputStream out) throws java.io.IOException {
+            throw new java.io.NotSerializableException("Inspect the original capture preparation evidence");
+        }
+    }
+    static CompletableFuture<Optional<PreparationFailure>> preparationFailure(Catalog.Client client, Declaration original) {
+        var action = obj("preparation_failure", original.wire());
+        return client.behaviorWork(bridge -> {
+            var response = object(bridge.port.request(obj("capture", action), "capture-preparation", false, "CaptureResult"));
+            return optional(result(response, "preparation_failure"), v -> PreparationFailure.read(v, original));
+        });
+    }
     public record Receipt(Bytes declaration, long ordinal, boolean last) {}
     public record Coverage(long members, BigInteger bytes, Bytes chain) {
         static Coverage decode(JsonElement raw) {
@@ -124,6 +155,7 @@ public final class Capture {
                 throw error;
             } catch (OutOfMemoryError error) { throw new Uncertain(saved, error); }
             try { return decode.apply(object(response)); }
+            catch (PreparationRefused refusal) { throw refusal; }
             catch (RuntimeException | OutOfMemoryError error) { throw new Uncertain(saved, error); }
         });
     }
@@ -160,6 +192,7 @@ public final class Capture {
     }
     static CompletableFuture<Receipt> prepare(Catalog.Client client, Request request, long ordinal) {
         return change(client, request.action(ordinal), v -> {
+            if (v.has("preparation_failure")) throw new PreparationRefused(PreparationFailure.read(v.get("preparation_failure"), request.declaration));
             var prepared = object(result(v, "prepared"));
             if (number(prepared.get("ordinal"), 0) != ordinal) throw incompatible("capture-member-ordinal");
             return new Receipt(digestHex(prepared.get("declaration")), ordinal, bool(prepared.get("last")));

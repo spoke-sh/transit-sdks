@@ -414,6 +414,9 @@ public final class Catalog {
         public CompletableFuture<Capture.Lineage> followupCapture(Capture.Request parent, Capture.Reason reason, Capture.Request child) {
             return Capture.followup(this, parent, reason, child);
         }
+        public CompletableFuture<Optional<Capture.PreparationFailure>> preparationFailure(Capture.Declaration original) {
+            return Capture.preparationFailure(this, original);
+        }
         public CompletableFuture<Capture.Receipt> prepareCaptureMember(Capture.Request request, long ordinal) {
             return Capture.prepare(this, request, ordinal);
         }

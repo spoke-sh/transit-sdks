@@ -24,6 +24,8 @@ defmodule Transit.Station.Sdk.Capture do
     result(:transit_capture.request(declaration, route, trust || :undefined, prepared))
   end
 
+  def preparation_failure(client, declaration), do: result(:transit_capture.preparation_failure(client, declaration))
+
   def create(client, declaration), do: result(:transit_capture.create(client, declaration))
 
   def configure_attempts(client, original, limit),
@@ -48,6 +50,7 @@ defmodule Transit.Station.Sdk.Capture do
   defdelegate coverage(reader), to: :transit_capture
   def read(reader), do: result(:transit_capture.read(reader))
   def close(reader), do: result(:transit_capture.close(reader))
+  defp result({:preparation_refused, failure}), do: {:preparation_refused, failure}
   defp result({:ok, value}), do: {:ok, value}
   defp result({:uncertain, original, error}), do: {:uncertain, original, Client.convert(error)}
   defp result(error), do: Client.convert(error)

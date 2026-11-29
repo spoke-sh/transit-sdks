@@ -2,7 +2,7 @@
 -module(transit_capture).
 -include("transit_catalog.hrl").
 -export([restore/1,save/1,wire/1,protocol/1,max_members/1,request/4,
-         create/2,configure_attempts/3,followup/4,prepare_member/3,retire/2,abandon/2,outcome/1,execute/2]).
+         create/2,configure_attempts/3,followup/4,prepare_member/3,preparation_failure/2,failure/2,retire/2,abandon/2,outcome/1,execute/2]).
 -export([reference/2,save_reference/1,restore_reference/1,open/3,read/1,close/1,coverage/1,replay/3]).
 -record(declaration,{saved,wire,protocol,max}).
 -record(request,{declaration,route,trust,metadata,data}).
@@ -68,8 +68,15 @@ member(#request{declaration=D,route=R,trust=Trust,metadata=M,data=Body},Ordinal)
     Req = #{atom_to_binary(Protocol)=>#{<<"route">>=>R,<<"metadata">>=>M,Key=>Body}},
     #{<<"capture">>=>wire(D),<<"ordinal">>=>Ordinal,<<"trust_digest">>=>Trust,<<"request">>=>Req}.
 prepare_member(C,#request{declaration=D}=Req,Ordinal) when is_integer(Ordinal),Ordinal>=0,Ordinal<D#declaration.max ->
-    action(C,#{<<"prepare">>=>member(Req,Ordinal)},Ordinal);
+    action(C,#{<<"prepare">>=>member(Req,Ordinal)},{member,Ordinal,D});
 prepare_member(_,_,_) -> {error,transit_sdk_value:error(invalid_argument,capture_ordinal)}.
+preparation_failure(C,#declaration{}=D) ->
+    action(C,#{<<"preparation_failure">>=>wire(D)},{failure,D}).
+failure(#{<<"declaration">>:=Decl,<<"proposal">>:=Proposal,<<"input">>:=Input,<<"diagnostic">>:=Diagnostic},D) ->
+    #{<<"id">>:=Id,<<"input">>:=Input}=wire(D),
+    #{<<"code">>:=<<"exchange.preparation_failed">>,<<"stage">>:=<<"prepare">>,<<"outcome">>:=<<"not_applicable">>,
+      <<"evidence">>:=<<"domain_status">>,<<"identity">>:=#{<<"domain">>:=<<"exchange">>,<<"id">>:=Id}}=Diagnostic,
+    #{declaration=>digest(Decl),proposal=>digest(Proposal),input=>Input,diagnostic=>Diagnostic}.
 action({transit_catalog_client,W,Context,_,_},Action,Check) ->
     case checked(fun()->transit_catalog_value:with_context(Context,fun()->
         transit_catalog_value:validate(<<"CaptureAction">>,Action),
@@ -78,6 +85,7 @@ action({transit_catalog_client,W,Context,_,_},Action,Check) ->
         {ok,Saved} ->
             case transit_sdk_worker:invoke(W,{signed_capture,Action,Check}) of
                 {error,#transit_error{kind=unknown_outcome}=E} -> {uncertain,Saved,E};
+                {ok,{preparation_refused,F}} -> {preparation_refused,F};
                 Other -> Other
             end;
         Error -> Error
@@ -94,13 +102,16 @@ execute(B,{Action,Check}) ->
               root_digest=>digest(maps:get(<<"root_digest">>,Link)),parent_digest=>digest(maps:get(<<"parent_digest">>,Link)),
               child_digest=>digest(maps:get(<<"child_digest">>,Link)),request_digest=>digest(maps:get(<<"context">>,Decision)),
               root_input=>maps:get(<<"root_input">>,Link)};
-        {N,#{<<"prepared">> := #{<<"ordinal">> := N,<<"declaration">> := H,<<"last">> := Last}}} ->
+        {{failure,_},#{<<"preparation_failure">>:=null}} -> undefined;
+        {{failure,D},#{<<"preparation_failure">>:=F}} -> failure(F,D);
+        {{member,_,D},#{<<"preparation_failure">>:=F}} -> {preparation_refused,failure(F,D)};
+        {{member,N,_},#{<<"prepared">> := #{<<"ordinal">> := N,<<"declaration">> := H,<<"last">> := Last}}} ->
             #{declaration=>digest(H),ordinal=>N,last=>transit_sdk_value:boolean(Last)}
     end catch _:_ -> transit_sdk_value:fail(unknown_outcome,capture_receipt) end.
 outcome(#{<<"capture">> := D,<<"effect">> := E,<<"attempt">> := A,<<"disposition">> := Disp,
           <<"coverage">> := C,<<"terminal">> := T,<<"failure">> := F}) ->
     Coverage = decode_coverage(C), Effect = optional_number(E), Attempt = optional_number(A),
-    Disposition = case Disp of <<"observed">> -> observed; <<"closed_unknown">> -> closed_unknown;
+    Disposition = case Disp of <<"observed">> -> observed; <<"closed_unknown">> -> closed_unknown; <<"not_dispatched">> -> not_dispatched;
         <<"cancelled">> -> cancelled; <<"abandoned">> -> abandoned end,
     Terminal = case T of null -> undefined; #{<<"ordinal">> := Ord,<<"kind">> := K,<<"code">> := Code} ->
         true = Ord+1 =:= maps:get(members,Coverage), #{ordinal=>Ord,kind=>K,code=>Code} end,

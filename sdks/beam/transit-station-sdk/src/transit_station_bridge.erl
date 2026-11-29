@@ -46,7 +46,7 @@ behavior(#bridge{port=Port}, Action, Mutation) ->
     transit_sdk_port:request(Port, #{<<"behavior">> => Action}, behavior, Mutation, <<"BehaviorResult">>,
         {transit_sdk_port:limit(Port, <<"handler_action_bytes">>),96}).
 capture(#bridge{port=Port}, Action) ->
-    transit_sdk_port:request(Port, #{<<"capture">> => Action}, capture, true, <<"CaptureResult">>,
+    transit_sdk_port:request(Port, #{<<"capture">> => Action}, capture, not maps:is_key(<<"preparation_failure">>,Action), <<"CaptureResult">>,
         {transit_sdk_port:limit(Port, <<"handler_action_bytes">>),96}).
 replay(#bridge{port=Port}, Action) ->
     transit_sdk_port:request(Port, #{<<"replay">> => Action}, replay, false, <<"ReplayResult">>,

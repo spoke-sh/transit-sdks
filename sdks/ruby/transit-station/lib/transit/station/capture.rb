@@ -51,6 +51,28 @@ module Transit
           def inspect = '#<Transit::Station::Catalog::Capture::Request>'
         end
 
+        PreparationFailure = Data.define(:declaration, :proposal, :input, :diagnostic) do
+          def self.read(row, original)
+            diagnostic = row.fetch('diagnostic')
+            identity = diagnostic.fetch('identity')
+            saved = original.wire
+            unless diagnostic.fetch('code') == 'exchange.preparation_failed' && diagnostic.fetch('stage') == 'prepare' &&
+                diagnostic.fetch('outcome') == 'not_applicable' && diagnostic.fetch('evidence') == 'domain_status' &&
+                identity.fetch('domain') == 'exchange' && identity.fetch('id') == saved.fetch('id') && row.fetch('input') == saved.fetch('input')
+              raise IncompatibleNative, 'Foreign capture preparation evidence'
+            end
+            new(declaration: Values.digest_hex(row.fetch('declaration')).unpack1('H*').freeze,
+              proposal: Values.digest_hex(row.fetch('proposal')).unpack1('H*').freeze,
+              input: JSON.generate(row.fetch('input')).freeze, diagnostic: JSON.parse(JSON.generate(diagnostic), freeze: true))
+          end
+        end
+        class PreparationRefused < Transit::Error
+          attr_reader :failure
+          def initialize(failure)
+            @failure = failure
+            super('Exchange preparation was refused', phase: :prepare, code: 'exchange.preparation_failed', diagnostic: failure.diagnostic)
+          end
+        end
         Receipt = Data.define(:declaration, :ordinal, :last)
         Terminal = Data.define(:ordinal, :kind, :code)
         Failure = Data.define(:reason, :prefix)
@@ -63,7 +85,7 @@ module Transit
               raise IncompatibleNative, 'Terminal ordinal differs from capture coverage' unless ordinal + 1 == coverage.members
               Terminal.new(ordinal: ordinal, kind: Internal.integer(entry.fetch('kind')), code: Internal.integer(entry.fetch('code')))
             end
-            disposition = Values.enum(row.fetch('disposition'), %i[observed closed_unknown cancelled abandoned])
+            disposition = Values.enum(row.fetch('disposition'), %i[observed closed_unknown not_dispatched cancelled abandoned])
             effect = row.fetch('effect')&.then { |v| Values.decimal(v) }
             attempt = row.fetch('attempt')&.then { |v| Values.decimal(v) }
             if disposition == :observed && !(effect && attempt && terminal)
@@ -124,9 +146,18 @@ module Transit
               root_input: JSON.generate(link.fetch('root_input')).freeze)
           end
         end
+        def preparation_failure(original)
+          raise ArgumentError, 'Expected an Exchange declaration' unless original.is_a?(Capture::Declaration)
+          response = @worker.call { |bridge| bridge.capture({ 'preparation_failure' => original.wire }) }
+          value = Values.result(response, 'preparation_failure')
+          value && Capture::PreparationFailure.read(value, original)
+        end
         def prepare_capture_member(request, ordinal)
           raise ArgumentError, 'Expected an Exchange request' unless request.is_a?(Capture::Request)
           capture_action({ 'prepare' => request.wire(ordinal) }) do |response|
+            if response['preparation_failure']
+              raise Capture::PreparationRefused.new(Capture::PreparationFailure.read(response.fetch('preparation_failure'), request.declaration))
+            end
             member = Values.result(response, 'prepared')
             raise IncompatibleNative, 'Foreign Exchange member receipt' unless member.fetch('ordinal') == ordinal
             Capture::Receipt.new(declaration: Values.digest_hex(member.fetch('declaration')).unpack1('H*').freeze,

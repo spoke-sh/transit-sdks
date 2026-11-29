@@ -54,7 +54,7 @@ module Transit
         port.request({ 'behavior' => action }, phase: :behavior, mutation: mutation, response: 'BehaviorResult')
       end
       def capture(action)
-        port.request({ 'capture' => action }, phase: :capture, mutation: true, response: 'CaptureResult')
+        port.request({ 'capture' => action }, phase: :capture, mutation: !action.key?('preparation_failure'), response: 'CaptureResult')
       end
       def replay(action)
         port.request({ 'replay' => action }, phase: :replay, response: 'ReplayResult')

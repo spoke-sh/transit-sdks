@@ -491,6 +491,12 @@ export class Turn {
   async freezeRequest(original: capture.Declaration): Promise<void> {
     done(await this.#work({ freeze_request: original.wire() }));
   }
+  async completePreparation(original: capture.Declaration) {
+    const result = await this.#work({ complete_preparation: original.wire() });
+    if (!("not_dispatched" in result))
+      throw new IncompatibleNative("Missing preparation settlement");
+    return capture.failure(result.not_dispatched, original);
+  }
   async completeCaller(original: capture.Declaration) {
     return capture.outcome(await this.#work({ complete_caller: original.wire() }));
   }
@@ -656,6 +662,7 @@ function scoped(turn: Turn, scope: CallbackScope): Callback {
     put: (...args) => scope.operation(() => turn.put(...args)),
     delete: (...args) => scope.operation(() => turn.delete(...args)),
     freezeRequest: (...args) => scope.operation(() => turn.freezeRequest(...args)),
+    completePreparation: (...args) => scope.operation(() => turn.completePreparation(...args)),
     completeCaller: (...args) => scope.operation(() => turn.completeCaller(...args)),
     journal: (...args) => scope.operation(() => turn.journal(...args)),
     emit: (...args) => scope.operation(() => turn.emit(...args)),

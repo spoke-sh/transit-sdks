@@ -1,4 +1,5 @@
-import { IncompatibleNative, UnknownOutcome } from "@transit/client";
+import { isDeepStrictEqual } from "node:util";
+import { IncompatibleNative, TransitError, UnknownOutcome } from "@transit/client";
 import { integer } from "@transit/client/internal";
 import { digest, nativeWide } from "./catalog.ts";
 import { PreparedGrpcRequest } from "./grpc.ts";
@@ -185,9 +186,65 @@ export async function followup(call: Call, parent: Request, reason: Reason, chil
   });
 }
 
+type Refusal = NonNullable<
+  Extract<CaptureResult, { preparation_failure: unknown }>["preparation_failure"]
+>;
+
+export function failure(value: Refusal, original: Declaration) {
+  const wire = original.wire();
+  const diagnostic = value.diagnostic;
+  if (
+    diagnostic.code !== "exchange.preparation_failed" ||
+    diagnostic.stage !== "prepare" ||
+    diagnostic.outcome !== "not_applicable" ||
+    diagnostic.evidence !== "domain_status" ||
+    diagnostic.identity?.domain !== "exchange" ||
+    diagnostic.identity.id !== wire.id ||
+    !isDeepStrictEqual(value.input, wire.input)
+  )
+    throw new IncompatibleNative("Foreign capture preparation evidence");
+  return Object.freeze({
+    declaration: digest(value.declaration),
+    proposal: digest(value.proposal),
+    input: JSON.stringify(value.input),
+    diagnostic: structuredClone(diagnostic),
+  });
+}
+export type PreparationFailure = ReturnType<typeof failure>;
+export class PreparationRefused extends TransitError {
+  readonly failure: PreparationFailure;
+  constructor(failure: PreparationFailure) {
+    super("Exchange preparation was refused", {
+      phase: "prepare",
+      code: failure.diagnostic.code,
+      diagnostic: failure.diagnostic,
+    });
+    this.failure = failure;
+  }
+}
+
+export async function preparationFailure(call: Call, original: Declaration) {
+  const result = await call({ preparation_failure: original.wire() });
+  if (!("preparation_failure" in result))
+    throw new IncompatibleNative("Missing preparation evidence");
+  return result.preparation_failure === null ? null : failure(result.preparation_failure, original);
+}
+
 export async function prepareMember(call: Call, request: Request, ordinal: number) {
   const action = { prepare: request.member(ordinal) };
   const result = await send(call, action);
+  if ("preparation_failure" in result && result.preparation_failure !== null) {
+    let refusal;
+    try {
+      refusal = failure(result.preparation_failure, request.declaration);
+    } catch {
+      throw new Uncertain(
+        JSON.stringify(action),
+        new IncompatibleNative("Invalid preparation evidence"),
+      );
+    }
+    throw new PreparationRefused(refusal);
+  }
   if (
     !("prepared" in result) ||
     result.prepared.ordinal !== ordinal ||

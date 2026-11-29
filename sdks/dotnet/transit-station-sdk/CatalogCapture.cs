@@ -34,6 +34,7 @@ public static partial class Catalog
     public sealed class CaptureRequest
     {
         private readonly CaptureDeclaration declaration;
+        internal CaptureDeclaration Declaration => declaration;
         private readonly string request;
         private readonly string? trust;
         public CaptureRequest(CaptureDeclaration declaration, string savedRoute, Bytes? trustDigest, Bytes metadata, Bytes data)
@@ -59,10 +60,30 @@ public static partial class Catalog
     public enum CaptureReason { Retry, Redirect, Reconcile, Cancel }
     public sealed record CaptureLineage(ulong Root, ulong Parent, ulong Child, uint Ordinal, CaptureReason Reason,
         ulong Policy, ulong PolicyRevision, Bytes RootDigest, Bytes ParentDigest, Bytes ChildDigest, Bytes RequestDigest, string RootInput);
+    public sealed record PreparationFailure(Bytes Declaration, Bytes Proposal, string Input, string DiagnosticJson)
+    {
+        public JsonObject Diagnostic => JsonNode.Parse(DiagnosticJson)!.AsObject();
+        internal static PreparationFailure Parse(JsonNode? raw, CaptureDeclaration original)
+        {
+            var row = V.Object(raw);
+            var diagnostic = V.Object(row["diagnostic"]);
+            var id = V.Object(diagnostic["identity"]);
+            var saved = original.Wire();
+            if (V.String(diagnostic["code"]) != "exchange.preparation_failed" || V.String(diagnostic["stage"]) != "prepare" ||
+                V.String(diagnostic["outcome"]) != "not_applicable" || V.String(diagnostic["evidence"]) != "domain_status" ||
+                V.String(id["domain"]) != "exchange" || !JsonNode.DeepEquals(id["id"], saved["id"]) ||
+                !JsonNode.DeepEquals(row["input"], saved["input"])) throw V.Incompatible("capture-preparation");
+            return new(DigestHex(row["declaration"]), DigestHex(row["proposal"]), V.Object(row["input"]).ToJsonString(CatalogJson), diagnostic.ToJsonString(CatalogJson));
+        }
+    }
+    public sealed class PreparationRefused(PreparationFailure failure) : Exception("Exchange preparation was refused")
+    {
+        public PreparationFailure Failure { get; } = failure;
+    }
     public sealed record CaptureReceipt(Bytes Declaration, uint Ordinal, bool Last);
     public sealed record CaptureTerminal(uint Ordinal, uint Kind, uint Code);
     public sealed record CaptureFailure(string Reason, Coverage Prefix);
-    public enum CaptureDisposition { Observed, ClosedUnknown, Cancelled, Abandoned }
+    public enum CaptureDisposition { Observed, ClosedUnknown, NotDispatched, Cancelled, Abandoned }
     public sealed record CaptureOutcome(Bytes Declaration, ulong? Effect, ulong? Attempt, CaptureDisposition Disposition,
                                         Coverage Coverage, CaptureTerminal? Terminal, CaptureFailure? Failure)
     {
@@ -100,7 +121,7 @@ public static partial class Catalog
                 try { reply = b.StationCall(action, B.StationFamily.Capture, true); }
                 catch (TransitException error) when (error.Kind == ErrorKind.UnknownOutcome) { throw new Uncertain(original, error); }
                 catch (OutOfMemoryException error) { throw new Uncertain(original, error); }
-                try { return decode(reply); } catch (Exception error) { throw new Uncertain(original, error); }
+                try { return decode(reply); } catch (PreparationRefused) { throw; } catch (Exception error) { throw new Uncertain(original, error); }
             });
         }
         private Task CaptureControl(string operation, CaptureDeclaration declaration, CancellationToken cancellation) =>
@@ -144,8 +165,18 @@ public static partial class Catalog
                     DigestHex(link["child_digest"]), DigestHex(decision["context"]), V.Object(link["root_input"]).ToJsonString(CatalogJson));
             }, cancellation);
         }
+        public Task<PreparationFailure?> PreparationFailureAsync(CaptureDeclaration original, CancellationToken cancellation = default)
+        {
+            cancellation.ThrowIfCancellationRequested();
+            return worker.Invoke(b => {
+                var reply = b.StationCall(V.Obj(("preparation_failure", original.Wire())), B.StationFamily.Capture, false);
+                var value = Result(reply, "preparation_failure");
+                return value == null ? null : PreparationFailure.Parse(value, original);
+            });
+        }
         public Task<CaptureReceipt> PrepareCaptureMemberAsync(CaptureRequest request, uint ordinal, CancellationToken cancellation = default) =>
             CaptureWork(request.Action(ordinal), reply => {
+                if (reply.ContainsKey("preparation_failure")) throw new PreparationRefused(PreparationFailure.Parse(reply["preparation_failure"], request.Declaration));
                 var receipt = V.Object(Result(reply, "prepared"));
                 if (Small(receipt["ordinal"]) != ordinal) throw V.Incompatible("capture-member-ordinal");
                 return new CaptureReceipt(DigestHex(receipt["declaration"]), ordinal, V.Boolean(receipt["last"]));
@@ -154,6 +185,8 @@ public static partial class Catalog
     public sealed partial class BehaviorTurn
     {
         public void FreezeRequest(CaptureDeclaration declaration) => Work("freeze_request", declaration.Wire(), "done");
+        public PreparationFailure CompletePreparation(CaptureDeclaration declaration) =>
+            PreparationFailure.Parse(Work("complete_preparation", declaration.Wire(), "not_dispatched"), declaration);
         public CaptureOutcome CompleteCaller(CaptureDeclaration declaration) =>
             CaptureOutcome.Parse(Work("complete_caller", declaration.Wire(), "outcome"));
     }

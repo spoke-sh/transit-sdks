@@ -236,7 +236,11 @@ export class CatalogBridge {
   async capture(action: CaptureAction): Promise<CaptureResult> {
     return (await this.#port.request(
       { capture: action },
-      { phase: "capture", mutation: true, validator: validation.CaptureResult },
+      {
+        phase: "capture",
+        mutation: !("preparation_failure" in action),
+        validator: validation.CaptureResult,
+      },
     )) as CaptureResult;
   }
   async replay(action: ReplayAction): Promise<ReplayResult> {

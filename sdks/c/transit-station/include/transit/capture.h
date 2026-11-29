@@ -22,6 +22,13 @@ typedef struct transit_capture_receipt {
     uint32_t ordinal;
     bool last;
 } transit_capture_receipt;
+typedef struct transit_capture_preparation_failure {
+    transit_capture_digest declaration, proposal;
+    transit_station_partition queue;
+    transit_station_operation operation;
+    uint32_t ordinal;
+    transit_sdk_diagnostic diagnostic;
+} transit_capture_preparation_failure;
 typedef enum transit_capture_reason {
     TRANSIT_CAPTURE_RETRY = 1,
     TRANSIT_CAPTURE_REDIRECT,
@@ -38,7 +45,8 @@ typedef enum transit_capture_disposition {
     TRANSIT_CAPTURE_OBSERVED,
     TRANSIT_CAPTURE_CLOSED_UNKNOWN,
     TRANSIT_CAPTURE_CANCELLED,
-    TRANSIT_CAPTURE_ABANDONED
+    TRANSIT_CAPTURE_ABANDONED,
+    TRANSIT_CAPTURE_NOT_DISPATCHED
 } transit_capture_disposition;
 typedef struct transit_capture_outcome {
     transit_capture_digest declaration;
@@ -90,6 +98,11 @@ transit_sdk_error transit_station_capture_request_export(const transit_station_c
 transit_sdk_error transit_station_capture_request_restore(transit_sdk_bytes saved,
                                                           transit_station_capture_request **out);
 void transit_station_capture_request_destroy(transit_station_capture_request *);
+transit_sdk_error transit_station_capture_preparation_failure(transit_station_catalog_client *,
+                                                          const transit_station_capture *, bool *found,
+                                                          transit_capture_preparation_failure *out);
+transit_sdk_error transit_station_turn_complete_preparation(transit_station_turn *, const transit_station_capture *,
+                                                          transit_capture_preparation_failure *out);
 transit_sdk_error transit_station_capture_prepare_member(transit_station_catalog_client *,
                                                          const transit_station_capture_request *, uint32_t ordinal,
                                                          transit_capture_receipt *);
