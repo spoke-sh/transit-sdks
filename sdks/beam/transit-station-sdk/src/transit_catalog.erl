@@ -25,7 +25,7 @@
 -type predicate() :: all | negate | conjunction | disjunction |
     {state,pos_integer(),missing | null | type_error | value | conflict} |
     {compare,pos_integer(),eq | ne | lt | le | gt | ge,transit_logical:atom_value()}.
--record(state,{bridge,connection,principal,context}).
+-record(state,{bridge,connection,principal,context,replay=undefined}).
 open(Config,Credential,Connection) -> open(Config,Credential,Connection,undefined).
 open(Config,Credential,Connection,ServiceUrl) ->
     case transit_sdk_value:protect(fun transit_catalog_value:context/0) of
@@ -75,6 +75,11 @@ stage(C,I)->call(C,{stage,I}).
 admit(C,R)->call(C,{admit,R}).
 inspect(C,R)->call(C,{operation,R,inspect,1}).
 execute(C,R) when is_tuple(C),element(1,C)=:=transit_catalog_client->execute(C,R,256);
+execute({signed_capture,Action,Check},#state{bridge=Bridge}=State) ->
+    {{ok,transit_capture:execute(Bridge,{Action,Check})},State};
+execute({signed_replay,Action},#state{bridge=Bridge,replay=Current}=State) ->
+    {Reply,Next} = transit_capture:replay(Bridge,Action,Current),
+    {Reply,State#state{replay=Next}};
 execute({signed_behavior,Binding,Action},#state{bridge=Bridge,context=Context}=State) ->
     Reply=transit_catalog_value:with_context(Context,fun()->transit_behavior:execute(Bridge,Binding,Action) end),
     {Reply,State};

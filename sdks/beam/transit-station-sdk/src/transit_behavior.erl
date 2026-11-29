@@ -5,7 +5,7 @@
          progress/1,retry_blocked/1,release_input/2,step/3,execute/3]).
 -export([input/1,get/2,put/3,delete/2,journal/2,emit/2,read_table/2,table/3,
          document_head/2,change_document/6,write_document/2,delete_document/2,
-         cast/3,call/5,reply/3,waiting/2,cancel_wait/2]).
+         freeze_request/2,complete_caller/2,cast/3,call/5,reply/3,waiting/2,cancel_wait/2]).
 -record(binding,{saved,connection,principal,actor,activation}).
 -record(session,{worker,binding}).
 -record(turn,{owner,ref,active,event}).
@@ -181,3 +181,6 @@ optional(undefined) -> null;
 optional(V) -> decimal(V).
 waiting(T,Correlation) -> work(T,waiting,fun()->decimal(Correlation) end,waiting,fun(null)->undefined; (V)->V end).
 cancel_wait(T,Correlation) -> write(T,cancel_wait,fun()->decimal(Correlation) end).
+
+freeze_request(T,D) -> write(T,freeze_request,fun()->transit_capture:wire(D) end).
+complete_caller(T,D) -> work(T,complete_caller,fun()->transit_capture:wire(D) end,outcome,fun transit_capture:outcome/1).

@@ -19,6 +19,8 @@ owned binaries and joined disposal through the Erlang SDK.
 M16 adds [finite RPC calls and captured replay](docs/grpc.md), including local
 descriptor binding and explicit status-zero/unknown outcomes.
 
+`Transit.Station.Sdk.Capture` prepares canonical HTTP and gRPC members and reads a sealed Exchange under the reader’s current grant. Save the original action on an uncertain write. A replay reader verifies the chain, member ordinals, byte count and terminal status.
+
 Signed callbacks support [atomic Document changes and guarded deletes](docs/documents.md).
 
 M18 adds [typed unified state queries](docs/unified-query.md), with owned nested

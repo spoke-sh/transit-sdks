@@ -3,7 +3,13 @@ defmodule ElixirBehaviorAdapter do
   alias Transit.Station.Sdk.{Behavior, Catalog, Document}
 
   def open(config, credential, connection),
-    do: Catalog.open(Client.convert(config), Client.convert(credential), Catalog.convert(connection))
+    do:
+      Catalog.open(
+        Client.convert(config),
+        Client.convert(credential),
+        Catalog.convert(connection)
+      )
+
   defdelegate close(client), to: Catalog
   defdelegate restore(saved), to: Behavior
   defdelegate save(binding), to: Behavior
@@ -19,6 +25,8 @@ defmodule ElixirBehaviorAdapter do
   def get(turn, key), do: result(Behavior.get(turn, key))
   def read_table(turn, key), do: result(Behavior.read_table(turn, Catalog.convert(key)))
   defdelegate table(turn, sql, parameters), to: Behavior
+  defdelegate freeze_request(turn, declaration), to: Behavior
+  defdelegate complete_caller(turn, declaration), to: Behavior
   defdelegate emit(turn, value), to: Behavior
   defdelegate journal(turn, value), to: Behavior
   def document_head(turn, id), do: result(Behavior.document_head(turn, id))
@@ -32,8 +40,15 @@ defmodule ElixirBehaviorAdapter do
 
   defp result({:ok, nil}), do: {:ok, :undefined}
   defp result({:ok, rows}) when is_list(rows), do: {:ok, Catalog.native(rows)}
-  defp result({:uncertain, original, claim, error}), do: {:uncertain, original, claim, native_error(error)}
+
+  defp result({:uncertain, original, claim, error}),
+    do: {:uncertain, original, claim, native_error(error)}
+
   defp result({:error, error}), do: {:error, native_error(error)}
   defp result(value), do: value
-  defp native_error(%Client.Error{} = e), do: {:transit_error, e.kind, e.phase, e.status || :undefined, e.code || :undefined, e.diagnostic || :undefined, e.diagnostic_invalid}
+
+  defp native_error(%Client.Error{} = e),
+    do:
+      {:transit_error, e.kind, e.phase, e.status || :undefined, e.code || :undefined,
+       e.diagnostic || :undefined, e.diagnostic_invalid}
 end

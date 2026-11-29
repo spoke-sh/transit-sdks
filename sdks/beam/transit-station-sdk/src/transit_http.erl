@@ -33,24 +33,12 @@ piece({variable, Name, Value}) -> #{<<"variable">> => #{<<"name">> => transit_sd
 piece({secret, Binding, Version}) -> #{<<"secret">> => #{<<"binding">> => transit_sdk_value:text(Binding, 128), <<"version">> => integer_to_binary(positive(Version))}};
 piece(_) -> transit_sdk_value:fail(invalid_argument, http_piece).
 positive(Value) -> transit_sdk_value:integer(Value, 1, 18446744073709551615).
-local(Action, Override) -> local(Action, Override, <<"http_requests">>).
-local(Action, Override, Capability) ->
-    case transit_sdk_worker:open(transit_station_runner, {local, Override}, false) of
-        {ok, Worker} ->
-            try
-                case transit_sdk_worker:invoke(Worker, {http_codec, Action, Capability}) of
-                    {ok, Result} -> Result;
-                    {error, Error} -> throw({transit_sdk, Error})
-                end
-            after transit_sdk_worker:close(Worker) end;
-        {error, Error} -> throw({transit_sdk, Error})
-    end.
+local(Action,Override) -> transit_station_bridge:codec(Override,http_codec,Action).
 decode_reply(Realm, Bytes) -> decode_reply(Realm, Bytes, undefined).
 decode_reply(Realm, Bytes, Override) -> transit_sdk_value:protect(fun() ->
     transit_sdk_value:counter(Realm),
     Owned = transit_sdk_value:bytes(Bytes, 232),
-    Capability = case Owned of <<"HTK1", _/binary>> -> <<"http_release">>; _ -> <<"http_requests">> end,
-    Value = local(#{<<"outcome">> => transit_sdk_value:hex(Owned)}, Override, Capability),
+    Value = local(#{<<"outcome">> => transit_sdk_value:hex(Owned)}, Override),
     case Value of
         #{<<"rejected">> := Rejection} -> #transit_http_rejected{reason = known(maps:get(<<"reason">>, Rejection), [denied, invalid_request, busy]), diagnostic = maps:get(<<"diagnostic">>, Rejection)};
         #{<<"released">> := Released} -> #transit_http_released{

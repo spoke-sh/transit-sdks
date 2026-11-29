@@ -663,7 +663,9 @@ direct-catalog-beam:
     fi
     python3 -B tests/runner/launch.py tests/sdk/domain.py catalog sdk-beam .cache/bindings/ReleaseSafe/beam
     python3 -B tests/runner/launch.py tests/sdk/domain.py behavior erlang .cache/bindings/ReleaseSafe/beam
+    python3 -B tests/runner/launch.py tests/sdk/domain.py capture erlang .cache/bindings/ReleaseSafe/beam
     python3 -B tests/runner/launch.py tests/sdk/domain.py behavior elixir .cache/bindings/ReleaseSafe/beam
+    python3 -B tests/runner/launch.py tests/sdk/domain.py capture elixir .cache/bindings/ReleaseSafe/beam
 
 # Installed Erlang/Elixir catalog values and joined native-port ownership.
 catalog-beam: direct-catalog-beam

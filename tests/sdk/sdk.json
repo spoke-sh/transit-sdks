@@ -809,6 +809,11 @@
           "anchor": "consumer=consumer"
         },
         {
+          "task": "bindings::direct-catalog-beam",
+          "source": "tests/sdk/station_capture.py",
+          "anchor": "qualify(worker"
+        },
+        {
           "task": "bindings::direct-catalog-rust",
           "source": "tests/sdk/station_capture.py",
           "anchor": "consumer=consumer"

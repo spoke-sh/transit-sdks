@@ -53,6 +53,13 @@ defmodule Transit.Station.Sdk.Behavior do
 
   def write_document(turn, prepared), do: result(:transit_behavior.write_document(turn, prepared))
   def delete_document(turn, head), do: result(:transit_behavior.delete_document(turn, head))
+
+  def freeze_request(turn, declaration),
+    do: result(:transit_behavior.freeze_request(turn, declaration))
+
+  def complete_caller(turn, declaration),
+    do: result(:transit_behavior.complete_caller(turn, declaration))
+
   def cast(turn, peer, bytes), do: result(:transit_behavior.cast(turn, peer, bytes))
 
   def call(turn, peer, bytes, deadline \\ nil, observer \\ nil),
