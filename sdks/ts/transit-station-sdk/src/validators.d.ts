@@ -30,3 +30,5 @@ export const UnifiedQueryResult: Validator;
 export const CatalogConfig: Validator;
 export const CatalogAction: Validator;
 export const CatalogResult: Validator;
+export const BehaviorAction: Validator;
+export const BehaviorResult: Validator;
