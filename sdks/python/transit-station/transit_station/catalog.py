@@ -11,7 +11,7 @@ from transit_client.errors import IncompatibleNative, UncertainOperation, Unsupp
 from transit_client.types import integer, owned_bytes
 from . import catalog_values as v
 from . import document_changes as changes
-from . import behavior
+from . import behavior, replay
 from . import document_catalog as documents
 from . import document_collection as collection
 from . import document_revision as revision
@@ -441,6 +441,13 @@ class Client:
 
     @property
     def connection(self) -> Connection: return self._queries.connection
+
+    def open_replay(self, reference: replay.Reference, policy: replay.Policy = 'captured') -> replay.Reader:
+        """Read the retained transcript under this catalog caller's current grants."""
+        def call(action: dict[str, object]) -> Any:
+            data = encode(action)
+            return self._worker.call(lambda: self._api.call('station_replay_call', self._handle, data, len(data)))
+        return replay.Reader(call, reference, policy)
 
     def bind_behavior(self, binding: behavior.Binding) -> behavior.Session:
         """Bind one Queue-backed behavior, retaining the original activation for recovery."""

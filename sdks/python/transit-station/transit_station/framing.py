@@ -13,8 +13,7 @@ def encode_cast(value: T, codec: Codec[T], *, native_directory: Path | None = No
     worker = Worker(api.contract['minimum_stack_bytes'])
     try:
         def encode() -> bytes:
-            caps = api.call('station_growing_capabilities')
-            payload = encoded(codec, value, caps['message_bytes'])
+            payload = encoded(codec, value, api.contract['limits']['frame_payload_bytes'])
             result = api.call('station_frame_encode', 1, 0, payload, len(payload))
             return bytes.fromhex(result)
         return worker.call(encode)
