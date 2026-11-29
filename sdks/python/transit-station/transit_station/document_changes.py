@@ -6,9 +6,11 @@ import builtins
 import hashlib
 from dataclasses import dataclass
 import math
+from pathlib import Path
 from typing import Any, Literal, TYPE_CHECKING
 
-from transit_client._native import encode
+from transit_client._native import Library, encode
+from transit_client._worker import Worker
 from transit_client.types import integer, owned_bytes
 from . import catalog_values as v, document_collection as documents, document_catalog as catalog
 
@@ -218,6 +220,20 @@ def request(document: bytes, merge_epoch: int, base_revision: int, change: Chang
     return dict(definition=v.DEFINITION, document=documents._nonzero(owned_bytes(document, 16).hex(), 16).hex(),
                 merge_epoch=_wide(merge_epoch), base_revision=_wide(base_revision, 0), change=change._wire(),
                 byte_limit=integer(byte_limit, 'encoded change bytes', maximum=65536))
+
+
+def prepare(document: bytes, merge_epoch: int, base_revision: int, change: Change, *,
+            byte_limit: int = 65536, native_directory: Path | None = None) -> Prepared:
+    """Prepare a catalog Document proposal before connecting to its partition."""
+    original = request(document, merge_epoch, base_revision, change, byte_limit)
+    data = encode({'prepare': original})
+    api = Library('station', Path(__file__).with_name('station-abi.json'), native_directory)
+    worker = Worker(api.contract['minimum_stack_bytes'])
+    try:
+        response = worker.call(lambda: api.call('station_document_codec', data, len(data)))
+        return prepared(original, v._object(response, 'prepared')['prepared'])
+    finally:
+        worker.close(lambda: None)
 
 
 def prepared(original: dict[str, Any], raw: object) -> Prepared:
