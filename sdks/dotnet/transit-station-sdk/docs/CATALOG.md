@@ -117,3 +117,19 @@ One worker admits one operation at a time. A cancelled `CancellationToken`
 abandons a local wait without cancelling native ownership. `DisposeAsync()` joins
 active work and native cleanup before returning. Responses own their nested data;
 mutable JSON representations remain behind the SDK boundary.
+
+## Document declarations
+
+`PrepareDocumentAsync` returns a `Catalog.DocumentOriginal` for a create,
+alter, rename or drop. Supply the target schema, owner role, policy and limits
+for creation. Bind other changes to the current interpretation from
+`LookupDocumentAsync`. Persist `original.Save()` before admission and recover
+it with `Catalog.DocumentOriginal.Restore(text)`.
+
+`PreviewDocumentAsync` reads the proposed change. Submit the original with
+`DocumentOperationAsync(original, DocumentCommand.Admit)`, then use
+`DocumentCommand.Execute` and a bounded step count to advance initialization.
+Use `DocumentCommand.Inspect` after reconnecting. Inspection returns null for
+an absent operation. Each completed operation retains its own result after a
+later rename or retirement. An uncertain dispatch carries the original through
+`Catalog.Uncertain`.

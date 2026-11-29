@@ -15,7 +15,7 @@ public static partial class Catalog
     internal static byte[] ActionBytes(JsonObject action) {
         ValidateAction(action); return V.Utf8.GetBytes(V.Text(action.ToJsonString(CatalogJson), Limit("catalog_action_bytes")));
     }
-    public sealed class Client : IAsyncDisposable {
+    public sealed partial class Client : IAsyncDisposable {
         private readonly Worker<StationBridge, object?> worker;
         private readonly ulong principal;
         public Connection Connection { get; }

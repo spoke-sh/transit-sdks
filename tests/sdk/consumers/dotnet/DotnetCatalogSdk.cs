@@ -41,6 +41,15 @@ static class Program
         } throw new Exception("Expected original operation uncertainty");
     }
     static C.Snapshot Snapshot(string directory) => C.Snapshot.Restore(File.ReadAllText(Path.Combine(directory,"snapshot.json")));
+    static async Task<C.DocumentDeclaration> SettleDocument(C.Client client, C.DocumentOriginal original) {
+        var op = (await client.DocumentOperationAsync(original, C.DocumentCommand.Admit))!;
+        for (int i=0; i<16; i++) {
+            if (op.Phase == C.DocumentPhase.Complete) return op.Resulting!;
+            Check(op.Phase is C.DocumentPhase.Admitted or C.DocumentPhase.Initializing);
+            op = (await client.DocumentOperationAsync(original, C.DocumentCommand.Execute, 1))!;
+        }
+        throw new Exception("Document declaration did not settle");
+    }
     static async Task Main(string[] args) {
         if (args[0] == "values") { LogicalValues.Run(); SchemaValues.Run(); await CatalogValues.Run(args[1]); return; }
         var config = JsonNode.Parse(File.ReadAllText(args[0]))!; string directory = Path.Combine(Path.GetDirectoryName(args[0])!,"dotnet"); Directory.CreateDirectory(directory);
@@ -56,6 +65,17 @@ static class Program
                         Check((await client.NamespaceAsync(1))!.Name == "public"); Check((await client.NamespacesAsync()).Entries.Any(v => v.Id == 1));
                         await Complete(client,await client.CompileSqlAsync($"CREATE TABLE {name} (id BIGINT PRIMARY KEY, payload BINARY)",new C.Identity(1),objectId),directory);
                         var current = (await client.LookupAsync(name))!; Check(current.RowCount == 0 && current.Basis.ObjectId == objectId);
+                        var schema = new C.Schema(objectId-400, current.Schema.Revision, current.Schema.NextColumn, current.Schema.Columns);
+                        var policy = new C.DocumentPolicy(1, schema.Columns[0].Id, C.DocumentProfile.Versioned, 8, 4, C.DocumentCollation.Utf8Binary);
+                        var limits = new C.DocumentLimits(65536, 32, 16, 4096, 262144, 16);
+                        var doc = await client.PrepareDocumentAsync("dotnet_docs", new(objectId-1000),
+                            new C.CreateDocument(Number(config["connection"]!, "role"), schema, policy, limits));
+                        Check(await client.DocumentOperationAsync(doc, C.DocumentCommand.Inspect) is null);
+                        Check((await client.PreviewDocumentAsync(doc)).Reason == C.DocumentReason.None);
+                        Persist(Path.Combine(directory,"document.json"), doc.Save());
+                        var entry = await SettleDocument(client, doc);
+                        var metadata = (await client.LookupDocumentAsync(entry.Name))!;
+                        Check(entry.Policy == policy && entry.Limits == limits && entry == metadata.Declaration && metadata.Schema == schema);
                         List<IReadOnlyList<C.Assignment>> rows = [];
                         for (int i=0;i<9;i++) {
                             byte[] bytes = new byte[32768]; Array.Fill(bytes,(byte)i);
@@ -72,6 +92,20 @@ static class Program
                         var original = C.Reference.Restore(File.ReadAllText(Path.Combine(directory,"original.json"))); var observed = await client.InspectAsync(original); var commit = observed.Commit!;
                         Check(observed.State == C.OperationState.Committed && commit.Matched == 9 && commit.Affected == 9 && commit.LiveRows == 9);
                         Check(await client.ExecuteAsync(original,32) == observed); var current = (await client.LookupAsync(name))!;
+                        var doc = C.DocumentOriginal.Restore(File.ReadAllText(Path.Combine(directory,"document.json")));
+                        var observedDoc = (await client.DocumentOperationAsync(doc, C.DocumentCommand.Inspect))!;
+                        var entry = (await client.LookupDocumentAsync("dotnet_docs"))!.Declaration;
+                        Check(observedDoc.Phase == C.DocumentPhase.Complete && observedDoc.Initialized == 1 && observedDoc.Resulting == entry);
+                        var successor = entry.Policy with { FrequentPathThreshold = 16 };
+                        var altered = await SettleDocument(client, await client.PrepareDocumentAsync(entry.Name, new(objectId-1001),
+                            new C.AlterDocument(entry.Interpretation, successor, entry.Limits)));
+                        Check(altered.Policy == successor && altered.Interpretation.Revision == 2);
+                        var renamed = await SettleDocument(client, await client.PrepareDocumentAsync(altered.Name, new(objectId-1002),
+                            new C.RenameDocument(altered.Interpretation, "dotnet_docs_old")));
+                        Check(renamed.Interpretation.Object == entry.Interpretation.Object && await client.LookupDocumentAsync(entry.Name) is null);
+                        var retired = await SettleDocument(client, await client.PrepareDocumentAsync(renamed.Name, new(objectId-1003), new C.DropDocument(renamed.Interpretation)));
+                        Check(retired.Retired && await client.LookupDocumentAsync(renamed.Name) is null &&
+                            await client.DocumentOperationAsync(doc, C.DocumentCommand.Execute) == observedDoc);
                         var acquisition = client.PrepareSnapshot(current,90000); Persist(Path.Combine(directory,"basis.json"),current.Basis.Save()); Persist(Path.Combine(directory,"acquisition.json"),acquisition.Save());
                         await Uncertain(acquisition,() => client.AcquireSnapshotAsync(acquisition)); result = Obj(("retention_uncertain",true)); break;
                     }
