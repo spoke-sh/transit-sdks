@@ -44,6 +44,10 @@ public static partial class Catalog
 
     public enum Step { Idle, Recovering, Committed, Blocked }
     public sealed record ActorProgress(bool Initialized, ulong NextTurn, ulong Completed, bool Blocked, bool Retired, string? Pending);
+    public sealed record TurnSettlement(ActorBinding Actor, ulong ClaimTurn) : IRecovery
+    {
+        public string Save() => V.Obj(("binding", Actor.Wire()), ("claim_turn", Decimal(ClaimTurn))).ToJsonString(CatalogJson);
+    }
     public sealed record InputRelease(ActorBinding Actor, ulong ClaimTurn) : IRecovery
     {
         public string Save() => V.Obj(("binding", Actor.Wire()), ("claim_turn", Decimal(ClaimTurn))).ToJsonString(CatalogJson);
@@ -114,12 +118,17 @@ public static partial class Catalog
                 var reply = Apply(bridge, V.Obj(("open", failure)), Binding, r => r);
                 if (reply.ContainsKey("result")) return Variant<Step>(Result(reply, "result"));
                 var turn = new BehaviorTurn(bridge, Binding, V.Object(Result(reply, "ready")));
+                var original = new TurnSettlement(Binding, turn.ClaimTurn);
                 try { handler(turn); }
-                catch {
-                    Apply(bridge, V.Obj(("fail", turn.Scope.DeepClone())), Binding, r => Result(r, "result"));
+                catch (Exception callback) {
+                    try { Apply(bridge, V.Obj(("fail", turn.Scope.DeepClone())), original, r => Result(r, "result")); }
+                    catch (Uncertain uncertain) {
+                        uncertain.Data["StationCallback"] = callback;
+                        throw;
+                    }
                     throw;
                 } finally { turn.Expire(); }
-                return Apply(bridge, V.Obj(("finish", turn.Scope.DeepClone())), Binding, r => Variant<Step>(Result(r, "result")));
+                return Apply(bridge, V.Obj(("finish", turn.Scope.DeepClone())), original, r => Variant<Step>(Result(r, "result")));
             }, cancellation);
         }
     }

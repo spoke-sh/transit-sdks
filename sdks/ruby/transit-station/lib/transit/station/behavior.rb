@@ -60,10 +60,10 @@ module Transit
           attr_reader :binding
           def initialize(binding, &send_action)
             @binding = binding
-            @invoke = lambda do |action|
+            @invoke = lambda do |action, claim_turn = nil|
               send_action.call(action)
             rescue UnknownOutcome => cause
-              claim_turn = action['release_input']&.to_i
+              claim_turn ||= action['release_input']&.to_i
               raise Uncertain.new(binding, claim_turn, cause), cause: cause
             end
             Values.result(@invoke.call({ 'bind' => JSON.parse(binding.save) }), 'done')
@@ -109,9 +109,9 @@ module Transit
               completed = true
             ensure
               turn.expire
-              @invoke.call({ 'fail' => event.fetch('scope') }) unless completed
+              @invoke.call({ 'fail' => event.fetch('scope') }, turn.claim_turn) unless completed
             end
-            Values.result(@invoke.call({ 'finish' => event.fetch('scope') }), 'result').to_sym
+            Values.result(@invoke.call({ 'finish' => event.fetch('scope') }, turn.claim_turn), 'result').to_sym
           end
         end
         class DocumentHead
@@ -192,7 +192,12 @@ module Transit
             raise ArgumentError, 'Too many key columns' unless key.is_a?(Array) && key.length.between?(1,128)
             args = key.map { |v| { 'field' => Logical.field_wire(v.fetch(:field)), 'cell' => Logical.cell_wire(v.fetch(:cell)) } }
             row = Values.result(work({ 'read_table' => args }), 'row')
-            row&.map { |v| {field: Logical.field_from_wire(v.fetch('field')), cell: Logical.cell_from_wire(v.fetch('cell'))}.freeze }&.freeze
+            return nil if row.nil?
+            raise Transit::IncompatibleNative, 'Invalid Station Table row' unless row.is_a?(Array) && row.length <= 128
+            row.map do |v|
+              raise Transit::IncompatibleNative, 'Invalid Station Table cell' unless v.is_a?(Hash) && v.keys.sort == %w[cell field]
+              { field: Logical.field_from_wire(v.fetch('field')), cell: Logical.cell_from_wire(v.fetch('cell')) }.freeze
+            end.freeze
           end
           def document_head(document)
             identity = doc_id(document)

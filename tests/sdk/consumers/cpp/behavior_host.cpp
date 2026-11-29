@@ -24,6 +24,7 @@ int main(int argc, char **argv) {
     const Bytes value_key = {'v', 'a', 'l', 'u', 'e'};
     std::optional<Turn> retained;
     unsigned calls = 0;
+    struct CallbackFailure {};
     const auto handler = [&](Turn &turn) {
         assert(++calls == 1 && turn.input().kind == TRANSIT_STATION_CAST && turn.input().body == expected);
         retained = turn;
@@ -52,7 +53,7 @@ int main(int argc, char **argv) {
         turn.table("INSERT INTO " + binding.table_name() + " (id) VALUES ($1)", {std::make_pair(type, atom)});
         const auto row = turn.read_table(key);
         assert(row && row->size() == 1 && row->front().second.encode() == key.front().second.encode());
-        if (schedule == "decision") {
+        if (schedule == "decision" || schedule == "exception") {
             for (const uint8_t byte : {13, 14}) {
                 DocumentId id;
                 id.fill(byte);
@@ -85,11 +86,35 @@ int main(int argc, char **argv) {
         }
         turn.journal({'h', 'a', 'n', 'd', 'l', 'e', 'd'});
         turn.emit(expected);
+        if (schedule == "stop" || schedule == "exception")
+            throw CallbackFailure{};
+        if (schedule == "poison") {
+            try {
+                turn.get(Bytes(1025, 1));
+                throw std::logic_error("Oversized key accepted");
+            } catch (const Error &error) {
+                assert(!std::strcmp(error.detail().code, "TablePayloadTooLarge"));
+            }
+        }
     };
     Step step = Step::Recovering;
-    for (unsigned i = 0; i < 16 && step == Step::Recovering; ++i)
-        step = session.step(handler);
-    assert(step == Step::Committed && calls == 1 && session.inspect().completed == 1);
+    bool aborted = false;
+    try {
+        for (unsigned i = 0; i < 16 && step == Step::Recovering; ++i)
+            step = session.step(handler, schedule == "stop" ? FailurePolicy::Stop : FailurePolicy::BlockInput);
+    } catch (const CallbackFailure &) {
+        assert(schedule == "stop" || schedule == "exception");
+        aborted = true;
+    } catch (const Error &error) {
+        assert(schedule == "stop" && error.detail().kind == TRANSIT_SDK_UNKNOWN_OUTCOME);
+        aborted = true;
+    }
+    const auto progress = session.inspect();
+    const bool poison = schedule == "poison";
+    assert(calls == 1 && aborted == (schedule == "stop" || schedule == "exception"));
+    assert(progress.completed == (aborted || poison ? 0u : 1u));
+    if (poison || schedule == "exception") assert(progress.blocked);
+    if (!aborted) assert(step == (poison ? Step::Blocked : Step::Committed));
     if (schedule == "large") {
         const auto first = session.release_input(retained->input().claim_turn);
         assert(!first.empty() && first == session.release_input(retained->input().claim_turn));

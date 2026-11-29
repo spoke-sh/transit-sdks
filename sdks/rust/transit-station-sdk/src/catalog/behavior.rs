@@ -265,13 +265,15 @@ impl Session<'_> {
             document: &self.binding.saved["actor"]["document"],
         };
         match catch_unwind(AssertUnwindSafe(|| handler(&mut turn))) {
-            Ok(Ok(())) => Ok(Step::read(&self.invoke(json!({"finish":scope}), None)?)?),
+            Ok(Ok(())) => Ok(Step::read(
+                &self.invoke(json!({"finish":scope}), Some(claim_turn))?,
+            )?),
             Ok(Err(error)) => {
-                self.invoke(json!({"fail":scope}), None)?;
+                self.invoke(json!({"fail":scope}), Some(claim_turn))?;
                 Err(error.into())
             }
             Err(panic) => {
-                let _ = self.invoke(json!({"fail":scope}), None);
+                let _ = self.invoke(json!({"fail":scope}), Some(claim_turn));
                 resume_unwind(panic);
             }
         }

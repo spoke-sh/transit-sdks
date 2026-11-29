@@ -102,10 +102,18 @@ static transit_sdk_error handle(void *pointer, transit_station_turn *turn, const
            cells[0].cell.state == TRANSIT_LOGICAL_VALUE && cells[0].cell.as.value.kind == TRANSIT_VALUE_ATOM &&
            cells[0].cell.as.value.as.atom.as.signed_value.low == 42);
     transit_station_row_destroy(row);
-    if (!strcmp(ctx->schedule, "decision"))
+    if (!strcmp(ctx->schedule, "decision") || !strcmp(ctx->schedule, "exception"))
         documents(turn);
     checked(transit_station_turn_journal(turn, string_bytes("handled")));
-    return transit_station_turn_emit(turn, input->body);
+    checked(transit_station_turn_emit(turn, input->body));
+    if (!strcmp(ctx->schedule, "exception") || !strcmp(ctx->schedule, "stop"))
+        return (transit_sdk_error){.kind = TRANSIT_SDK_HANDLER_ERROR, .phase = "application"};
+    if (!strcmp(ctx->schedule, "poison")) {
+        uint8_t oversized[1025] = {0};
+        transit_sdk_error error = transit_station_turn_get(turn, (transit_sdk_bytes){oversized, sizeof(oversized)}, &found, &value);
+        assert(!strcmp(error.code, "TablePayloadTooLarge") && !found && !value.data);
+    }
+    return (transit_sdk_error){0};
 }
 int main(int argc, char **argv) {
     assert(argc == 5);
@@ -141,11 +149,23 @@ int main(int argc, char **argv) {
     checked(transit_station_behavior_inspect(session, &state));
     assert(!state.completed);
     transit_station_step_result result = TRANSIT_STATION_RECOVERING;
-    for (size_t i = 0; i < 16 && result == TRANSIT_STATION_RECOVERING; ++i)
-        checked(transit_station_behavior_step(session, TRANSIT_STATION_BLOCK_INPUT, handle, &ctx, &result));
-    assert(result == TRANSIT_STATION_COMMITTED && ctx.calls == 1);
+    bool stop = !strcmp(ctx.schedule, "stop"), exception = !strcmp(ctx.schedule, "exception"), poison = !strcmp(ctx.schedule, "poison");
+    transit_sdk_error status = {0};
+    for (size_t i = 0; i < 16 && result == TRANSIT_STATION_RECOVERING; ++i) {
+        status = transit_station_behavior_step(session, stop ? TRANSIT_STATION_STOP : TRANSIT_STATION_BLOCK_INPUT, handle, &ctx, &result);
+        if (status.kind != TRANSIT_SDK_OK) break;
+    }
+    assert(ctx.calls == 1);
     checked(transit_station_behavior_inspect(session, &state));
-    assert(state.completed == 1);
+    if (stop || exception) {
+        assert((stop && status.kind == TRANSIT_SDK_UNKNOWN_OUTCOME) ||
+               (status.kind == TRANSIT_SDK_HANDLER_ERROR && !strcmp(status.phase, "application")));
+        assert(!state.completed && (stop || state.blocked));
+    } else {
+        checked(status);
+        assert(result == (poison ? TRANSIT_STATION_BLOCKED : TRANSIT_STATION_COMMITTED));
+        assert(state.completed == (poison ? 0u : 1u) && state.blocked == poison);
+    }
     if (!strcmp(ctx.schedule, "large")) {
         transit_sdk_buffer first, second;
         checked(transit_station_behavior_release_input(session, ctx.claim_turn, &first));

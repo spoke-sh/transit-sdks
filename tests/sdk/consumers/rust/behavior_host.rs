@@ -1,8 +1,8 @@
 use serde_json::json;
 use std::{env, fs};
-use transit_client::{ClientConfig, Credential};
+use transit_client::{ClientConfig, Credential, Error, ErrorKind};
 use transit_station_sdk::{
-    behavior::{Binding, FailurePolicy, Step, Turn},
+    behavior::{BehaviorError, Binding, FailurePolicy, Step, Turn},
     catalog::{Client, document::MutationProposal},
     logical::{Atom, Cell, CellValue, Descriptor, Field, ScalarType},
 };
@@ -22,6 +22,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         seed,
     )?;
     let mut client = Client::open(config, credential, binding.connection().clone(), None)?;
+    let saved = binding.save();
     let sql = format!("INSERT INTO {} (id) VALUES ($1)", binding.table_name());
     let mut session = client.bind_behavior(binding)?;
     assert_eq!(session.progress()?.completed, 0);
@@ -61,7 +62,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         assert!(turn.read_table(&key)?.is_none());
         turn.table(&sql, &[Some((datatype, atom))])?;
         assert_eq!(turn.read_table(&key)?, Some(key));
-        if scenario == "decision" {
+        if scenario == "decision" || scenario == "exception" {
             for number in [13, 14] {
                 let id = [number; 16];
                 assert!(turn.document_head(id)?.is_none());
@@ -87,18 +88,65 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             }
         }
         turn.journal(b"handled")?;
-        turn.emit(&expected)
+        turn.emit(&expected)?;
+        if matches!(scenario.as_str(), "stop" | "exception") {
+            return Err(Error::new(ErrorKind::Handler, "application"));
+        }
+        if scenario == "poison" {
+            assert_eq!(
+                turn.get(&[1; 1025]).unwrap_err().code.as_deref(),
+                Some("TablePayloadTooLarge")
+            );
+        }
+        Ok(())
     };
-    let mut result = session.step(FailurePolicy::BlockInput, &mut handle)?;
+    let mut result = Ok(Step::Recovering);
     for _ in 0..16 {
-        if result != Step::Recovering {
+        if !matches!(result, Ok(Step::Recovering)) {
             break;
         }
-        result = session.step(FailurePolicy::BlockInput, &mut handle)?;
+        let policy = if scenario == "stop" {
+            FailurePolicy::Stop
+        } else {
+            FailurePolicy::BlockInput
+        };
+        result = session.step(policy, &mut handle);
     }
-    assert_eq!(result, Step::Committed);
-    assert_eq!(session.progress()?.completed, 1);
     let claim = claim.expect("dispatched callback");
+    let progress = session.progress()?;
+    match scenario.as_str() {
+        "stop" | "exception" => {
+            match result {
+                Err(BehaviorError::Definite(error)) => {
+                    assert_eq!(error.kind, ErrorKind::Handler);
+                    assert_eq!(error.phase, "application");
+                }
+                Err(BehaviorError::Uncertain {
+                    binding,
+                    claim_turn,
+                    ..
+                }) if scenario == "stop" => {
+                    assert_eq!(binding.save(), saved);
+                    assert_eq!(claim_turn, Some(claim));
+                }
+                other => panic!("Unexpected callback outcome: {other:?}"),
+            }
+            assert_eq!(progress.completed, 0);
+            if scenario == "stop" {
+                assert!(progress.pending.is_some());
+            } else {
+                assert!(progress.blocked);
+            }
+        }
+        "poison" => {
+            assert_eq!(result?, Step::Blocked);
+            assert!(progress.blocked && progress.completed == 0);
+        }
+        _ => {
+            assert_eq!(result?, Step::Committed);
+            assert_eq!(progress.completed, 1);
+        }
+    }
     if scenario == "large" {
         assert_eq!(session.release_input(claim)?, session.release_input(claim)?);
     }

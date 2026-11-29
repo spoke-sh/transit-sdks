@@ -742,12 +742,16 @@
       "steps": [
         "Restore the declared actor and original activation in the installed language package.",
         "Stage KV, Table and guarded Document work and interrupt a callback before its decision.",
+        "Abort a callback after staging private edits, stop its host, and poison a bounded read before settlement.",
         "Replace the host and disk owner, inspect the original outcome twice, and resolve its input."
       ],
       "expected": {
         "committed_large_state_keys": 6,
         "committed_document_tombstone_revision": 2,
-        "interrupted_private_edits_visible": false
+        "interrupted_private_edits_visible": false,
+        "schedules_per_language": 7,
+        "blocked_callbacks_consumed": 0,
+        "stopped_callbacks_consumed": 0
       },
       "proofs": [
         {

@@ -15,6 +15,7 @@ var session = await client.BindBehaviorAsync(binding);
 Check((await session.InspectAsync()).Completed == 0);
 byte[] body = scenario == "large" ? Enumerable.Repeat((byte)255, 1024).ToArray() : Enumerable.Range(0,128).Select(i => (byte)(i * 31 + 7)).ToArray();
 C.BehaviorTurn? expired = null;
+var failure = new InvalidOperationException("deliberate callback failure");
 void Handle(C.BehaviorTurn turn)
 {
     Check(expired is null && turn.Kind == "cast" && turn.Body.Copy().SequenceEqual(body));
@@ -35,7 +36,7 @@ void Handle(C.BehaviorTurn turn)
     Check(turn.ReadTable((field,cell)) is null);
     turn.Table($"INSERT INTO {binding.TableName} (id) VALUES ($1)", (type,atom));
     Check(turn.ReadTable((field,cell))!.Single() == (field,cell));
-    if (scenario == "decision") {
+    if (scenario is "decision" or "exception") {
         foreach (byte number in new byte[] {13,14}) {
             byte[] id = Enumerable.Repeat(number,16).ToArray();
             Check(turn.ReadDocument(id) == null);
@@ -53,10 +54,26 @@ void Handle(C.BehaviorTurn turn)
     }
     turn.Journal("handled"u8.ToArray());
     turn.Emit(body);
+    if (scenario is "stop" or "exception") throw failure;
+    if (scenario == "poison") {
+        try { turn.Get(new byte[1025]); throw new InvalidOperationException("Oversized key accepted"); }
+        catch (TransitException e) when (e.Code == "TablePayloadTooLarge") { }
+    }
 }
-var result = await session.StepAsync(Handle);
-for (int i = 0; result == C.Step.Recovering && i < 16; ++i) result = await session.StepAsync(Handle);
-Check(result == C.Step.Committed && expired != null && (await session.InspectAsync()).Completed == 1);
+var result = C.Step.Recovering;
+try {
+    for (int i = 0; result == C.Step.Recovering && i < 16; ++i)
+        result = await session.StepAsync(Handle, scenario == "stop" ? FailurePolicy.Stop : FailurePolicy.BlockInput);
+} catch (C.Uncertain e) when (scenario == "stop") {
+    Check(e.Original is C.TurnSettlement original && original.Actor.Equals(binding) && original.ClaimTurn == expired!.ClaimTurn);
+    Check(ReferenceEquals(e.Data["StationCallback"], failure));
+} catch (InvalidOperationException e) when (ReferenceEquals(e, failure) && scenario is "exception" or "stop") {}
+var progress = await session.InspectAsync();
+Check(expired != null);
+if (scenario is "stop" or "exception" or "poison") {
+    Check(progress.Completed == 0 && (scenario == "stop" ? progress.Pending != null : progress.Blocked));
+    if (scenario == "poison") Check(result == C.Step.Blocked);
+} else Check(result == C.Step.Committed && progress.Completed == 1);
 if (scenario == "large") Check(await session.ReleaseInputAsync(expired!.ClaimTurn) == await session.ReleaseInputAsync(expired.ClaimTurn));
 try { expired!.Put("late"u8.ToArray(),body); throw new Exception("Expired write accepted"); }
 catch (TransitException e) when (e.Kind == ErrorKind.TurnExpired) { }

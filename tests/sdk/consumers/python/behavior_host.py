@@ -1,10 +1,11 @@
 """An installed application retained across a real process and authority replacement."""
 from concurrent.futures import ThreadPoolExecutor
+import json
 import os
 from pathlib import Path
 import sys
 
-from transit_client.errors import Busy, TurnExpired
+from transit_client.errors import Busy, TransitError, TurnExpired, UncertainOperation
 from transit_station import behavior, catalog, logical_values as logical
 
 case, endpoint, seed, original = sys.argv[1:]
@@ -19,6 +20,10 @@ with catalog.Client(endpoint, binding.principal, Path(seed), actor.connection, t
     assert session.inspect().completed == 0
     def handle(turn):
         handled.append(turn)
+        for settle in (turn.finish, turn.fail):
+            try: settle()
+            except Busy: pass
+            else: raise AssertionError('Handler settled its own turn')
         with ThreadPoolExecutor(max_workers=1) as pool:
             for operation in (lambda: turn.put(b'detached', expected), turn.finish):
                 try: pool.submit(operation).result(timeout=5)
@@ -37,7 +42,7 @@ with catalog.Client(endpoint, binding.principal, Path(seed), actor.connection, t
         assert turn.read_table(key) is None
         turn.table(f'INSERT INTO {actor.table_name} (id) VALUES ($1)', ((field.type, atom),))
         assert turn.read_table(key) == key
-        if case == 'decision':
+        if case in ('decision', 'exception'):
             for byte in (13, 14):
                 identity = bytes([byte]) * 16
                 assert turn.document_head(identity) is None
@@ -51,12 +56,33 @@ with catalog.Client(endpoint, binding.principal, Path(seed), actor.connection, t
         turn.journal(b'handled')
         turn.emit(expected)
 
-    result = session.step(handle)
-    for _ in range(16):
-        if result != behavior.Result.RECOVERING: break
-        result = session.step(handle)
-    assert result == behavior.Result.COMMITTED and len(handled) == 1
-    assert session.inspect().completed == 1
+        if case in ('exception', 'stop'):
+            raise callback_failure
+        if case == 'poison':
+            try: turn.get(bytes(1025))
+            except TransitError as error: assert error.code == 'TablePayloadTooLarge', error
+            else: raise AssertionError('Oversized key accepted')
+
+    callback_failure = RuntimeError('deliberate callback failure')
+    result = behavior.Result.RECOVERING
+    try:
+        for _ in range(16):
+            if result != behavior.Result.RECOVERING: break
+            result = session.step(handle, 'stop' if case == 'stop' else 'block_input')
+    except UncertainOperation as uncertain:
+        assert case == 'stop' and json.loads(uncertain.recovery) == dict(
+            binding=json.loads(binding.save()), claim_turn=str(handled[0].input.claim_turn))
+    except RuntimeError as error:
+        assert case in ('exception', 'stop') and error is callback_failure
+    progress = session.inspect()
+    assert len(handled) == 1
+    if case in ('exception', 'stop', 'poison'):
+        assert progress.completed == 0
+        if case == 'stop': assert progress.pending is not None
+        else: assert progress.blocked
+        if case == 'poison': assert result == behavior.Result.BLOCKED
+    else:
+        assert result == behavior.Result.COMMITTED and progress.completed == 1
     if case == 'large':
         first = session.release_input(handled[0].input.claim_turn)
         assert session.release_input(handled[0].input.claim_turn) == first

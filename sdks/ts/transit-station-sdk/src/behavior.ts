@@ -264,6 +264,7 @@ export class Uncertain extends UnknownOutcome {
     });
     this.binding = binding;
     this.claimTurn = claimTurn;
+    this.cause = cause;
   }
 }
 export class BehaviorSession {
@@ -356,7 +357,16 @@ export class BehaviorSession {
       await scope.invoke(async () => handler(callback));
     } catch (error) {
       await scope.seal();
-      await turn.fail();
+      try {
+        await turn.fail();
+      } catch (settlement) {
+        if (settlement instanceof Uncertain)
+          settlement.cause = new AggregateError(
+            [error, settlement.cause],
+            "Callback and settlement failed",
+          );
+        throw settlement;
+      }
       throw error;
     }
     const failureReason = await scope.seal();
@@ -618,12 +628,21 @@ export class Turn {
   async finish(): Promise<Result> {
     this.#check();
     this.#closed = true;
-    return settled(await this.#call({ finish: this.#scope }));
+    return this.#settle({ finish: this.#scope });
   }
   async fail(): Promise<Result> {
     this.#check();
     this.#closed = true;
-    return settled(await this.#call({ fail: this.#scope }));
+    return this.#settle({ fail: this.#scope });
+  }
+  async #settle(action: { finish: Ready["scope"] } | { fail: Ready["scope"] }): Promise<Result> {
+    try {
+      return settled(await this.#call(action));
+    } catch (error) {
+      if (error instanceof Uncertain)
+        throw new Uncertain(error.binding, this.input.claimTurn, error);
+      throw error;
+    }
   }
 }
 

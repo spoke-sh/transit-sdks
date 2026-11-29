@@ -280,6 +280,7 @@ class Session:
     def step(self, handler: Callable[[Turn], None], failure: Literal['block_input', 'stop'] = 'block_input') -> Result:
         turn = self.open(failure)
         if isinstance(turn, Result): return turn
+        turn._managed = True
         try:
             callback: Callable[[Turn], object] = handler
             returned = callback(turn)
@@ -288,9 +289,9 @@ class Session:
             if returned is not None:
                 raise HandlerError('A synchronous Station callback must return None')
         except BaseException:
-            turn.fail()
+            turn._settle('fail')
             raise
-        return turn.finish()
+        return turn._settle('finish')
 
 
 class Turn:
@@ -315,6 +316,7 @@ class Turn:
                            None if event['origin'] is None else Origin._decode(event['origin']))
         self._scope, self._call, self._binding, self._closed = scope, call, binding, False
         self._owner = threading.current_thread()
+        self._managed = False
 
     def _check_scope(self) -> None:
         if self._closed: raise TurnExpired('Station turn is closed')
@@ -360,7 +362,7 @@ class Turn:
         _done(self._work('document_delete', expected._live_cut()))
 
     def read_table(self, key: tuple[tuple[logical.Field, logical.Cell], ...]) -> tuple[tuple[logical.Field, logical.Cell], ...] | None:
-        if len(key) > 128: raise ValueError('Too many Table key columns')
+        if not 1 <= len(key) <= 128: raise ValueError('Expected 1–128 Table key columns')
         raw = self._work('read_table', [dict(field=logical.field_wire(f), cell=logical.cell_wire(c)) for f, c in key])
         row = v._object(raw, 'row')['row']
         if row is None: return None
@@ -399,11 +401,21 @@ class Turn:
 
     def _settle(self, name: str) -> Result:
         self._check_scope()
+        recovery = encode(dict(binding=self._binding._wire(), claim_turn=_wide(self.input.claim_turn)))
         self._closed = True
-        result = self._call({name: self._scope})
+        try:
+            result = self._call({name: self._scope})
+        except UncertainOperation as cause:
+            raise UncertainOperation(phase=cause.phase, recovery=recovery, code=cause.code,
+                                     diagnostic=cause.diagnostic, diagnostic_invalid=cause.diagnostic_invalid) from cause
         try: return Result(v._object(result, 'result')['result'])
         except (TypeError, ValueError) as cause:
-            raise UncertainOperation(phase='behavior_' + name, recovery=self._binding.save().encode()) from cause
+            raise UncertainOperation(phase='behavior_' + name, recovery=recovery) from cause
 
-    def finish(self) -> Result: return self._settle('finish')
-    def fail(self) -> Result: return self._settle('fail')
+    def _manual(self, name: str) -> Result:
+        self._check_scope()
+        if self._managed: raise Busy('The session settles its callback after it returns')
+        return self._settle(name)
+
+    def finish(self) -> Result: return self._manual('finish')
+    def fail(self) -> Result: return self._manual('fail')
