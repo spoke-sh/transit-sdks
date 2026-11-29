@@ -1,31 +1,23 @@
 # TypeScript public SDK examples
 
-This installable package contains `Counter`, `Requester`, `TableService` and
-`QueryRequester`, plus the shared version-one counter, u64 and query codecs.
-All full-width values use `bigint`. The codec specification and cross-language
-fixtures live in the parent example guide.
+The counter and requester share versioned application codecs. Each role has a
+saved Station binding and an independently declared inbox. The counter reads or
+updates its bound state KV. The requester records its correlation, checks the
+reply origin and stores the total in the same transaction that acknowledges its
+Queue input.
 
-Build with `nix develop --command just bindings::node-build`. Install the generated
-tarballs with their matching `@transit/client`, `@transit/station` and native
-dependencies. For local unpublished artifacts, use ordinary package-manager
-overrides as described in the client package guide.
+Run `transit-node-counter CONFIG service --commits 1` for the counter. Use
+`requester` for its peer. CONFIG contains the authority `url`, `seed_file`,
+`binding` and `peer_binding`. Each binding is a saved declaration and activation.
+The deployment provisions the named KV, Table, Streams and Queues, the peer
+mailbox routes, and the corresponding grants before starting the roles.
 
-Run `transit-node-counter CONFIG service --commits 1` or replace `service` with
-`requester`. CONFIG supplies `url`, `profile: "native_v1"`, `realm`, `pid`,
-`principal`, `generation`, `seed_file` and the other role's `peer` PID. Provision
-the activation, grants and `data` association first. The CLI explicitly requires
-fresh ownership after host loss. Applications that need exact retry across a
-crash provide the public runner's persistence hooks instead.
+`TableService` executes Insert, Update and Delete casts against the Table named
+by the binding. Supply the declared BIGINT primary key `id` and nullable BIGINT
+`value` columns. The shared SQL owner binds parameters and commits the Table change
+with the input. For a read, open the relational query using the caller's original
+Table binding and retained snapshot. `readRows` takes the resulting reference,
+a starting ordinal and a row callback. It returns the terminal row count when the
+shared reader verifies completion. The caller closes the original query.
 
-Requester correlation is stored with its wait and outgoing call, then checked
-against authenticated reply provenance in a later turn. Handler object fields
-hold configuration only. The query example reads the verified manifest and
-streams bounded original IPC segments; it does not retain an entire result.
-
-The Table service implements the [durable FIFO contract](../TABLES.md): four
-typed columns, explicit creation quotas, original input identities, and one
-bounded native step per recorded self continuation. Insert, update and delete
-wait in durable state until their terminal outcomes are recorded. Queries receive
-NotReady while work is pending, allowing a later explicit Start. Table completion
-and queue bookkeeping can commit in separate turns without replacing the original
-mutation. Each turn keeps the four-write budget.
+[Application codecs and cross-language examples](../README.md)

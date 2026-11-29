@@ -1,10 +1,10 @@
 import { inspect } from "node:util";
-import { ResourceRef, Closed, IncompatibleNative, UnsupportedCapability } from "@transit/client";
+import { ResourceRef, IncompatibleNative } from "@transit/client";
 import { integer, owned, text } from "@transit/client/internal";
 import { Bridge } from "./bridge.ts";
 import { hex, unhex } from "./framing.ts";
 import { nativeWide, wide } from "./values.ts";
-import type { HttpCodecAction, HttpCodecResult, HttpReadAction, HttpReadResult } from "./wire.ts";
+import type { HttpCodecAction, HttpCodecResult } from "./wire.ts";
 
 export type HttpMethod = "GET" | "HEAD" | "POST" | "PUT" | "PATCH" | "DELETE" | "OPTIONS";
 export type HttpPiece =
@@ -193,8 +193,6 @@ export async function decodeHttpWithBridge(
   bytes: Uint8Array,
 ): Promise<HttpReply> {
   integer(realm, "realm");
-  if (Buffer.from(bytes.subarray(0, 4)).toString("hex") === "48544b31" && !bridge.caps.http_release)
-    throw new UnsupportedCapability("Native HTTP disposal is unavailable");
   const result = await bridge.httpCodec({ outcome: hex(bytes, 232) });
   if ("rejected" in result)
     return Object.freeze({
@@ -223,53 +221,5 @@ export async function decodeHttpReply(
     return await decodeHttpWithBridge(bridge, realm, copied);
   } finally {
     await bridge.close();
-  }
-}
-export type HttpReplayPolicy = "captured" | "require-unredacted";
-export type HttpPartKind = NonNullable<Extract<HttpReadResult, { part: unknown }>["part"]>["kind"];
-export interface HttpPart {
-  readonly kind: HttpPartKind;
-  readonly data: Uint8Array;
-  readonly complete: boolean;
-}
-type Read = (action: HttpReadAction) => Promise<HttpReadResult>;
-export class HttpReader implements AsyncDisposable {
-  readonly #identity: number;
-  readonly #call: Read;
-  #complete = false;
-  #closed = false;
-  constructor(identity: number, call: Read) {
-    this.#identity = identity;
-    this.#call = call;
-  }
-  get complete(): boolean {
-    return this.#complete;
-  }
-  async read(): Promise<HttpPart | undefined> {
-    if (this.#closed) throw new Closed("HTTP reader is closed");
-    const result = await this.#call({ next: this.#identity });
-    if (!("part" in result)) throw new IncompatibleNative("Expected an HTTP capture part");
-    if (result.part === null) {
-      if (!this.#complete)
-        throw new IncompatibleNative("HTTP reader ended without verified completion");
-      return undefined;
-    }
-    this.#complete = result.part.complete;
-    return Object.freeze({
-      kind: result.part.kind,
-      data: unhex(result.part.bytes, 256),
-      complete: this.#complete,
-    });
-  }
-  async close(): Promise<void> {
-    if (!this.#closed) {
-      const result = await this.#call({ close: this.#identity });
-      if (!("closed" in result) || !result.closed)
-        throw new IncompatibleNative("Expected reader disposal");
-      this.#closed = true;
-    }
-  }
-  [Symbol.asyncDispose](): Promise<void> {
-    return this.close();
   }
 }

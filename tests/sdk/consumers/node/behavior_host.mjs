@@ -61,5 +61,5 @@ try {
     const first = await session.releaseInput(handled[0].input.claimTurn);
     assert.deepEqual(await session.releaseInput(handled[0].input.claimTurn), first);
   }
-  await assert.rejects(handled[0].put(encoder.encode('late'),expected),TurnExpired);
+  await assert.rejects(async () => handled[0].put(encoder.encode('late'),expected),TurnExpired);
 } finally { await client.close(); }

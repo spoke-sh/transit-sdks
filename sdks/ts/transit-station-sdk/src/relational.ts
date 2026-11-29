@@ -7,13 +7,27 @@ import { configuration, integer, text } from "@transit/client/internal";
 import { QueryBridge } from "./bridge.ts";
 import { Basis, Connection, Scope, Snapshot } from "./catalog.ts";
 import type { ObjectIdentity, Position } from "./catalog.ts";
-import { RowIdentity } from "./table.ts";
-import { unhex } from "./framing.ts";
+import { hex, unhex } from "./framing.ts";
 import { nativeWide, wide } from "./values.ts";
 import { decodeField, decodeAtom } from "./logical-values.ts";
 import type { Descriptor } from "./logical-values.ts";
 import type { UnifiedQueryAction, UnifiedQueryResult } from "./wire.ts";
 import contract from "./contract.json" with { type: "json" };
+
+export class RowIdentity {
+  readonly #hex: string;
+  constructor(bytes: Uint8Array) {
+    this.#hex = hex(bytes, 20);
+    if (this.#hex.length !== 40) throw new TypeError("Expected a 20-byte row identity");
+    Object.freeze(this);
+  }
+  get bytes(): Uint8Array {
+    return unhex(this.#hex, 20);
+  }
+  wire(): string {
+    return this.#hex;
+  }
+}
 
 type Action = Extract<UnifiedQueryAction, { relational: unknown }>["relational"];
 type Result = Extract<UnifiedQueryResult, { relational: unknown }>["relational"];

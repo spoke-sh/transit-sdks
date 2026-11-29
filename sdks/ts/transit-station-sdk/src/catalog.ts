@@ -1,3 +1,4 @@
+import * as replay from "./replay.ts";
 import * as revision from "./document-revision.ts";
 import * as documentChanges from "./document-changes.ts";
 import { BehaviorSession, type Binding } from "./behavior.ts";
@@ -1947,6 +1948,12 @@ export class Client {
         config.nativeHost,
       ),
     );
+  }
+  openReplay(
+    reference: replay.Reference,
+    policy: replay.Policy = "captured",
+  ): Promise<replay.Reader> {
+    return replay.Reader.open((action) => this.#bridge.replay(action), reference, policy);
   }
   bindBehavior(binding: Binding): Promise<BehaviorSession> {
     return BehaviorSession.bind((action) => this.#bridge.behavior(action), binding);

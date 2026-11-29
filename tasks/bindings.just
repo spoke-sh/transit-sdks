@@ -105,7 +105,7 @@ node-check:
     cd sdks/ts/transit-station-sdk && vp check
     vp exec --filter @transit/station tsc --noEmit
     vp exec --filter @transit/station node --disallow-code-generation-from-strings --input-type=module -e 'await import("./src/index.ts")'
-    vp exec --filter @transit/station node --test src/scope.test.ts src/runner.test.ts src/catalog.test.ts src/unified.test.ts src/relational.test.ts src/table.test.ts
+    vp exec --filter @transit/station node --test src/scope.test.ts src/behavior.test.ts src/catalog.test.ts src/unified.test.ts src/relational.test.ts src/replay.test.ts
 
 # Build version-matched Python wheels, including separate native dependencies.
 python-build:
@@ -161,7 +161,7 @@ node-sdk-test: node-build
     (cd sdks/ts/transit-station-sdk && vp check)
     vp exec --filter @transit/station tsc --noEmit
     vp exec --filter @transit/station node --disallow-code-generation-from-strings --input-type=module -e 'await import("./src/index.ts")'
-    vp exec --filter @transit/station node --test src/scope.test.ts src/runner.test.ts src/catalog.test.ts src/unified.test.ts src/relational.test.ts src/table.test.ts
+    vp exec --filter @transit/station node --test src/scope.test.ts src/behavior.test.ts src/catalog.test.ts src/unified.test.ts src/relational.test.ts src/replay.test.ts
     (cd examples/station-sdk/typescript && vp check)
     vp exec --filter @transit/sdk-examples tsc --noEmit
     python3 -B tests/runner/launch.py tests/sdk/consumers/node/node_client_sdk.py "${authority_prefix}/bin/transit" "${native_prefix}/tests/native-client-fixture" "${native_prefix}/lib/libtransit_client.so" .cache/bindings/ReleaseSafe/node

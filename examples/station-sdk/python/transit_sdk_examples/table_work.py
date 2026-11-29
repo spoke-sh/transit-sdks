@@ -1,6 +1,5 @@
 """Bounded application records for a durable FIFO; no native framework codecs."""
 from dataclasses import dataclass
-from transit_station import Key
 from .codecs import Initialize, Insert, Update, Delete, query, bounded
 
 MAX_INPUT = 2**53 - 1
@@ -87,14 +86,3 @@ class OutcomeCodec:
 queue_codec = QueueCodec()
 work_codec = WorkCodec()
 outcome_codec = OutcomeCodec()
-QUEUE = Key(b'table.queue', queue_codec)
-
-
-def work_key(identity: int) -> Key[Work]:
-    bounded(identity, 1, INITIAL)
-    return Key(f'table.work.{identity:016x}'.encode('ascii'), work_codec)
-
-
-def outcome_key(identity: int) -> Key[Outcome]:
-    bounded(identity, 1, INITIAL)
-    return Key(f'table.done.{identity:016x}'.encode('ascii'), outcome_codec)

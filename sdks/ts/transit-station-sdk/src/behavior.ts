@@ -28,6 +28,7 @@ import {
   type Cell,
   type Atom,
 } from "./logical-values.ts";
+import { Scope as CallbackScope } from "./scope.ts";
 import { validation } from "./validation.ts";
 import {
   bytes,
@@ -129,6 +130,8 @@ export class Binding {
   readonly connection: Connection;
   readonly principal: bigint;
   readonly tableName: string;
+  readonly pid: bigint;
+  readonly inbox: Partition;
   private constructor(raw: Bind) {
     const b = requireBind(raw);
     const conn = b.actor.connection;
@@ -140,6 +143,8 @@ export class Binding {
     );
     this.principal = nativeWide(b.activation.principal);
     this.tableName = b.actor.table_name;
+    this.pid = positive(nativeWide(b.actor.pid));
+    this.inbox = fromPartition(b.actor.inbox);
     this.#saved = JSON.stringify(b);
     Object.freeze(this);
   }
@@ -339,16 +344,24 @@ export class BehaviorSession {
     return new Turn(this.#call, result.ready, this.#bound.actor.document);
   }
   async step(
-    handler: (turn: Turn) => void | Promise<void>,
+    handler: (turn: Callback) => void | Promise<void>,
     failure: Failure = "block_input",
   ): Promise<Result> {
     const turn = await this.open(failure);
     if (typeof turn === "string") return turn;
+    const scope = new CallbackScope(() => false);
+    const callback = scoped(turn, scope);
     try {
-      await handler(turn);
+      await scope.invoke(async () => handler(callback));
     } catch (error) {
+      await scope.seal();
       await turn.fail();
       throw error;
+    }
+    const failureReason = await scope.seal();
+    if (failureReason) {
+      await turn.fail();
+      throw failureReason;
     }
     return turn.finish();
   }
@@ -605,4 +618,30 @@ export class Turn {
     this.#closed = true;
     return settled(await this.#call({ fail: this.#scope }));
   }
+}
+
+/** The session owns settlement and joins every operation started by a callback. */
+export type Callback = Omit<Turn, "finish" | "fail">;
+function scoped(turn: Turn, scope: CallbackScope): Callback {
+  const callback: Callback = {
+    input: turn.input,
+    turn: turn.turn,
+    get: (...args) => scope.operation(() => turn.get(...args)),
+    put: (...args) => scope.operation(() => turn.put(...args)),
+    delete: (...args) => scope.operation(() => turn.delete(...args)),
+    journal: (...args) => scope.operation(() => turn.journal(...args)),
+    emit: (...args) => scope.operation(() => turn.emit(...args)),
+    documentHead: (...args) => scope.operation(() => turn.documentHead(...args)),
+    changeDocument: (...args) => scope.operation(() => turn.changeDocument(...args)),
+    writeDocument: (...args) => scope.operation(() => turn.writeDocument(...args)),
+    deleteDocument: (...args) => scope.operation(() => turn.deleteDocument(...args)),
+    readTable: (...args) => scope.operation(() => turn.readTable(...args)),
+    table: (...args) => scope.operation(() => turn.table(...args)),
+    cast: (...args) => scope.operation(() => turn.cast(...args)),
+    call: (...args) => scope.operation(() => turn.call(...args)),
+    reply: (...args) => scope.operation(() => turn.reply(...args)),
+    cancelWait: (...args) => scope.operation(() => turn.cancelWait(...args)),
+    waiting: (...args) => scope.operation(() => turn.waiting(...args)),
+  };
+  return Object.freeze(callback);
 }

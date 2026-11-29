@@ -1,3 +1,4 @@
+import { Bridge } from "./bridge.ts";
 import * as revisions from "./document-revision.ts";
 import { expected, type DocumentDeclaration } from "./catalog-document.ts";
 import { IncompatibleNative } from "@transit/client";
@@ -316,6 +317,25 @@ export function request(
     change: encodeChange(change),
     byte_limit: integer(byteLimit, "encoded change bytes", 1, 65536),
   };
+}
+
+export async function prepareDocument(
+  document: Uint8Array,
+  mergeEpoch: bigint,
+  baseRevision: bigint,
+  change: DocumentChange,
+  options: { byteLimit?: number; nativeHost?: string } = {},
+): Promise<Prepared> {
+  const input = request(document, mergeEpoch, baseRevision, change, options.byteLimit ?? 65536);
+  const bridge = await Bridge.local(options.nativeHost);
+  try {
+    const result = await bridge.documentCodec({ prepare: input });
+    if (!("prepared" in result))
+      throw new IncompatibleNative("Expected a prepared Document change");
+    return prepared(input, { prepared_change: result.prepared });
+  } finally {
+    await bridge.close();
+  }
 }
 
 export function prepared(input: Input, result: Output): Prepared {

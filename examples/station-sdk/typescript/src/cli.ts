@@ -1,9 +1,8 @@
 #!/usr/bin/env node
 import { readFile } from "node:fs/promises";
-import { ProcessRef } from "@transit/client";
-import { Activation, Runner, type ServiceConfig } from "@transit/station";
+import { Credential } from "@transit/client";
+import { behavior, catalog } from "@transit/station";
 import { Counter, Requester } from "./counter.ts";
-import { counterCodec, requesterCodec } from "./codecs.ts";
 
 const [path, role, flag, count] = process.argv.slice(2);
 if (
@@ -16,32 +15,30 @@ let remaining = count === undefined ? 1 : Number(count);
 if (!Number.isSafeInteger(remaining) || remaining < 1)
   throw new TypeError("--commits must be positive");
 const value = JSON.parse(await readFile(path, "utf8"));
-const config: ServiceConfig = {
-  url: value.url,
-  profile: value.profile,
-  activation: new Activation(
-    new ProcessRef(value.realm, value.pid),
-    value.principal,
-    value.generation,
-    value.seed_file,
-  ),
-};
-const options = { failure: "stop" as const, recovery: { kind: "fence-on-restart" as const } };
-const runner =
-  role === "service"
-    ? await Runner.open(config, new Counter(), counterCodec, options)
-    : await Runner.open(
-        config,
-        new Requester(new ProcessRef(value.realm, value.peer)),
-        requesterCodec,
-        options,
-      );
+const binding = behavior.Binding.restore(JSON.stringify(value.binding));
+const peer = behavior.Binding.restore(JSON.stringify(value.peer_binding));
+const connection = binding.connection;
+const client = await catalog.Client.open(
+  { url: value.url, profile: "native_v1", serviceUrl: value.service_url },
+  new Credential(connection.scope.resource.realm, Number(binding.principal), value.seed_file),
+  connection,
+);
 try {
-  for await (const event of runner.run()) {
-    if (event.kind !== "committed") throw new Error(`Runner stopped with ${event.kind}`);
-    console.log(JSON.stringify({ input: event.inputPosition, committed: event.receipt.position }));
-    if (--remaining === 0) break;
+  const session = await client.bindBehavior(binding);
+  const handler = role === "service" ? new Counter(peer) : new Requester(peer);
+  await session.bootstrap();
+  while (remaining > 0) {
+    let claim: bigint | undefined;
+    const outcome = await session.step(async (turn) => {
+      claim = turn.input.claimTurn;
+      await handler.handle(turn);
+    }, "stop");
+    if (outcome !== "committed" || claim === undefined)
+      throw new Error("Resolve the original turn through the saved binding: " + outcome);
+    await session.releaseInput(claim);
+    console.log(JSON.stringify({ claim_turn: claim.toString(), outcome }));
+    remaining--;
   }
 } finally {
-  await runner.close();
+  await client.close();
 }

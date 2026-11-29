@@ -1,10 +1,10 @@
 import { inspect } from "node:util";
-import { ResourceRef, Closed, IncompatibleNative, UnsupportedCapability } from "@transit/client";
+import { ResourceRef, IncompatibleNative } from "@transit/client";
 import { integer, owned, text } from "@transit/client/internal";
 import { Bridge } from "./bridge.ts";
 import { hex, unhex } from "./framing.ts";
 import { nativeWide, wide } from "./values.ts";
-import type { GrpcCodecAction, GrpcCodecResult, GrpcReadAction, GrpcReadResult } from "./wire.ts";
+import type { GrpcCodecAction, GrpcCodecResult } from "./wire.ts";
 
 export type GrpcShape = "unary" | "server_streaming" | "client_streaming" | "bidi";
 export interface GrpcMethod {
@@ -223,8 +223,6 @@ export async function decodeGrpcWithBridge(
   bytes: Uint8Array,
 ): Promise<GrpcReply> {
   integer(realm, "realm");
-  if (Buffer.from(bytes.subarray(0, 4)).toString("hex") === "47524b31" && !bridge.caps.grpc_release)
-    throw new UnsupportedCapability("Native RPC disposal is unavailable");
   const result = await bridge.grpcCodec({ outcome: hex(bytes, 232) });
   if ("rejected" in result)
     return Object.freeze({
@@ -253,53 +251,5 @@ export async function decodeGrpcReply(
     return await decodeGrpcWithBridge(bridge, realm, copied);
   } finally {
     await bridge.close();
-  }
-}
-export type GrpcReplayPolicy = "captured" | "require-unredacted";
-export type GrpcPartKind = NonNullable<Extract<GrpcReadResult, { part: unknown }>["part"]>["kind"];
-export interface GrpcPart {
-  readonly kind: GrpcPartKind;
-  readonly data: Uint8Array;
-  readonly complete: boolean;
-}
-type Read = (action: GrpcReadAction) => Promise<GrpcReadResult>;
-export class GrpcReader implements AsyncDisposable {
-  readonly #identity: number;
-  readonly #call: Read;
-  #complete = false;
-  #closed = false;
-  constructor(identity: number, call: Read) {
-    this.#identity = identity;
-    this.#call = call;
-  }
-  get complete(): boolean {
-    return this.#complete;
-  }
-  async read(): Promise<GrpcPart | undefined> {
-    if (this.#closed) throw new Closed("RPC reader is closed");
-    const result = await this.#call({ next: this.#identity });
-    if (!("part" in result)) throw new IncompatibleNative("Expected an RPC capture part");
-    if (result.part === null) {
-      if (!this.#complete)
-        throw new IncompatibleNative("RPC reader ended without verified completion");
-      return undefined;
-    }
-    this.#complete = result.part.complete;
-    return Object.freeze({
-      kind: result.part.kind,
-      data: unhex(result.part.bytes, 256),
-      complete: this.#complete,
-    });
-  }
-  async close(): Promise<void> {
-    if (!this.#closed) {
-      const result = await this.#call({ close: this.#identity });
-      if (!("closed" in result) || !result.closed)
-        throw new IncompatibleNative("Expected reader disposal");
-      this.#closed = true;
-    }
-  }
-  [Symbol.asyncDispose](): Promise<void> {
-    return this.close();
   }
 }

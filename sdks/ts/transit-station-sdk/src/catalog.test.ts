@@ -508,8 +508,10 @@ test("compile, load and typed bulk preparation perform only their requested acti
       },
     });
     const sent = await requests();
+    assert.deepEqual(sent[0], { hello: { definition: contract.definition } });
+    assert.deepEqual(sent[1], { catalog: { catalog: { capabilities: {} } } });
     assert.deepEqual(
-      sent.slice(3).map((value) => Object.keys(value.catalog)[0]),
+      sent.slice(2).map((value) => Object.keys(value.catalog)[0]),
       ["compile", "prepare"],
     );
     const action = sent.at(-1).catalog.prepare;

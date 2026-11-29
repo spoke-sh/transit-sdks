@@ -1,3 +1,4 @@
+import contract from "./contract.json" with { type: "json" };
 import { owned, text } from "@transit/client/internal";
 import { IncompatibleNative } from "@transit/client";
 import { Bridge } from "./bridge.ts";
@@ -19,12 +20,18 @@ export async function encodeCast<T>(
 ): Promise<Uint8Array> {
   const bridge = await Bridge.local(options.nativeHost);
   try {
-    const payload = encode(codec, value, bridge.caps.message_bytes);
+    const payload = encode(codec, value, contract.limits.frame_payload_bytes);
     const bytes = await bridge.port.request(
-      { frame: { kind: 1, correlation: "0", payload: hex(payload, bridge.caps.message_bytes) } },
+      {
+        frame: {
+          kind: 1,
+          correlation: "0",
+          payload: hex(payload, contract.limits.frame_payload_bytes),
+        },
+      },
       { phase: "encode-cast" },
     );
-    return unhex(text(bytes), bridge.caps.value_bytes);
+    return unhex(text(bytes), contract.limits.frame_bytes);
   } finally {
     await bridge.close();
   }

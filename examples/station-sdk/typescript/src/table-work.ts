@@ -1,4 +1,4 @@
-import { Key, type Codec } from "@transit/station";
+import type { Codec } from "@transit/station";
 import { query, type TableCommand } from "./codecs.ts";
 
 export const MAX_INPUT = (1n << 53n) - 1n;
@@ -158,11 +158,3 @@ export const outcomeCodec: Codec<Outcome> = Object.freeze({
     return value;
   },
 });
-export const QUEUE = new Key(new TextEncoder().encode("table.queue"), queueCodec);
-function key<T>(prefix: string, identity: bigint, codec: Codec<T>): Key<T> {
-  bounded(identity, 1n, INITIAL);
-  return new Key(new TextEncoder().encode(prefix + identity.toString(16).padStart(16, "0")), codec);
-}
-export const workKey = (identity: bigint): Key<Work> => key("table.work.", identity, workCodec);
-export const outcomeKey = (identity: bigint): Key<Outcome> =>
-  key("table.done.", identity, outcomeCodec);

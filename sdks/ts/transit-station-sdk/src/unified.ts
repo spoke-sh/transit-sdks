@@ -12,7 +12,6 @@ import type { ClientConfig } from "@transit/client";
 import { Bridge, QueryBridge } from "./bridge.ts";
 import { hex, unhex } from "./framing.ts";
 import { wide, nativeWide, ReadVersion } from "./values.ts";
-import { DocumentReference } from "./document.ts";
 import { Scope, Schema, schemaValue, schemaWire } from "./catalog.ts";
 import {
   encodeType,
@@ -23,12 +22,38 @@ import {
   decodeField,
 } from "./logical-values.ts";
 import type { Descriptor, Atom, Cell as LogicalCell, Field } from "./logical-values.ts";
-import type { Aggregate, Comparison } from "./query.ts";
 import type {
   UnifiedQueryCodecAction,
   UnifiedQueryCodecResult,
   UnifiedQueryResult,
 } from "./wire.ts";
+
+export type Aggregate = "rows" | "count" | "sum" | "count_values";
+export type Comparison = "eq" | "ne" | "lt" | "le" | "gt" | "ge";
+
+export class DocumentReference {
+  readonly resource: ResourceRef;
+  readonly document: bigint;
+  readonly epoch: bigint;
+  readonly typeRevision: number;
+  readonly revision: bigint;
+  constructor(
+    resource: ResourceRef,
+    document: bigint,
+    epoch: bigint,
+    typeRevision: number,
+    revision: bigint,
+  ) {
+    if (!(resource instanceof ResourceRef) || !wide(document) || !wide(epoch))
+      throw new TypeError("Expected an exact Document resource, document and epoch");
+    this.resource = resource;
+    this.document = document;
+    this.epoch = epoch;
+    this.typeRevision = integer(typeRevision, "type revision", 1, 0xffffffff);
+    this.revision = wide(revision);
+    Object.freeze(this);
+  }
+}
 
 export type Type = Descriptor;
 export type Scalar = Atom;
