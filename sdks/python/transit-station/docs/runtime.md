@@ -13,7 +13,8 @@ the chosen failure policy. The returned outcome distinguishes committed,
 recovering, blocked and idle. Inspect the original binding after uncertainty.
 
 `session.open()` gives explicit control of `finish()` and `fail()`. Either
-ends the local scope. Recover a lost reply through the original binding and
+ends the local scope. A turn belongs to the thread that opened it. Work and
+settlement from another thread fail with `Busy`. Recover a lost reply through the original binding and
 recorded turn. Use `release_input` with the original claim turn for explicit input
 release. Closing the catalog client releases its local native handle.
 

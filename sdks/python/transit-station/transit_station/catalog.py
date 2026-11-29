@@ -9,6 +9,7 @@ from transit_client._native import Library, encode, seed
 from transit_client._worker import Worker, owned_await
 from transit_client.errors import IncompatibleNative, UncertainOperation, UnsupportedCapability, native_error
 from transit_client.types import integer, owned_bytes
+from . import capture
 from . import catalog_values as v
 from . import document_changes as changes
 from . import behavior, replay
@@ -441,6 +442,35 @@ class Client:
 
     @property
     def connection(self) -> Connection: return self._queries.connection
+
+    def _capture_call(self, action: dict[str, object]) -> Any:
+        data = encode(action)
+        try:
+            return self._worker.call(lambda: self._api.call('station_capture_call', self._handle, data, len(data), recovery=data))
+        except (ValueError, UnicodeError, MemoryError) as exc:
+            raise UncertainOperation(phase='capture_receipt', recovery=data) from exc
+
+    def _capture_control(self, operation: str, original: capture.Declaration) -> None:
+        action = {operation: original._wire()}
+        if self._capture_call(dict(action)) != {'done': {}}:
+            raise UncertainOperation(phase='capture_' + operation, recovery=encode(action))
+
+    def create_capture(self, original: capture.Declaration) -> None:
+        self._capture_control('create', original)
+
+    def prepare_capture_member(self, request: capture.Request, ordinal: int) -> capture.MemberReceipt:
+        action = {'prepare': request._wire(ordinal)}
+        raw = self._capture_call(dict(action))
+        try:
+            return capture.MemberReceipt._read(raw, ordinal)
+        except (KeyError, TypeError, ValueError) as exc:
+            raise UncertainOperation(recovery=encode(action), phase='capture_member') from exc
+
+    def abandon_capture(self, original: capture.Declaration) -> None:
+        self._capture_control('abandon', original)
+
+    def retire_capture(self, original: capture.Declaration) -> None:
+        self._capture_control('retire', original)
 
     def open_replay(self, reference: replay.Reference, policy: replay.Policy = 'captured') -> replay.Reader:
         """Read the retained transcript under this catalog caller's current grants."""

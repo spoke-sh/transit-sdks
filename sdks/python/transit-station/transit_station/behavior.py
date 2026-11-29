@@ -4,13 +4,14 @@ from __future__ import annotations
 from dataclasses import dataclass
 from enum import Enum
 import inspect
+import threading
 from typing import Any, Callable, Literal
 
 from transit_client._native import encode
-from transit_client.errors import HandlerError, IncompatibleNative, TurnExpired, UncertainOperation
+from transit_client.errors import Busy, HandlerError, IncompatibleNative, TurnExpired, UncertainOperation
 from transit_client.types import integer
 
-from . import catalog_values as v, logical_values as logical, document_collection as documents
+from . import capture, catalog_values as v, logical_values as logical, document_collection as documents
 from .document_catalog import _basis
 from . import document_changes as changes
 from .document_changes import (
@@ -313,9 +314,14 @@ class Turn:
                            v._decimal(event['correlation'], 0), _bytes(event['input']),
                            None if event['origin'] is None else Origin._decode(event['origin']))
         self._scope, self._call, self._binding, self._closed = scope, call, binding, False
+        self._owner = threading.current_thread()
+
+    def _check_scope(self) -> None:
+        if self._closed: raise TurnExpired('Station turn is closed')
+        if threading.current_thread() is not self._owner: raise Busy('Station turn belongs to its callback thread')
 
     def _work(self, name: str, work: object) -> Any:
-        if self._closed: raise TurnExpired('Station turn is closed')
+        self._check_scope()
         return self._call({'apply': dict(scope=self._scope, work={name: work})})
 
     def get(self, key: bytes) -> bytes | None:
@@ -326,6 +332,12 @@ class Turn:
     def delete(self, key: bytes) -> None: _done(self._work('delete', _binary(key)))
     def journal(self, value: bytes) -> None: _done(self._work('journal', _binary(value)))
     def emit(self, value: bytes) -> None: _done(self._work('emit', _binary(value)))
+
+    def freeze_request(self, original: capture.Declaration) -> None:
+        _done(self._work('freeze_request', original._wire()))
+
+    def complete_caller(self, original: capture.Declaration) -> capture.Outcome:
+        return capture.Outcome._read(self._work('complete_caller', original._wire()))
 
     def document_head(self, document: bytes) -> documents.Head | None:
         identity = documents._nonzero(document.hex(), 16)
@@ -386,7 +398,7 @@ class Turn:
     def cancel_wait(self, correlation: int) -> None: _done(self._work('cancel_wait', _wide(correlation)))
 
     def _settle(self, name: str) -> Result:
-        if self._closed: raise TurnExpired('Station turn is closed')
+        self._check_scope()
         self._closed = True
         result = self._call({name: self._scope})
         try: return Result(v._object(result, 'result')['result'])
