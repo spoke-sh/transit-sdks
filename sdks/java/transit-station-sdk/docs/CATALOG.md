@@ -118,3 +118,19 @@ One worker admits one operation at a time. Cancelling a `CompletableFuture`
 abandons the local wait without cancelling native ownership. `close()` joins
 active work and child cleanup before returning. Responses own their nested data;
 mutable JSON values remain behind the SDK boundary.
+
+## Document declarations
+
+`CatalogDocuments.Change` covers create, alter, rename and drop. Supply a
+schema, owner role, policy and limits for creation. Other changes bind the
+exact interpretation from `lookupDocument(name, namespace)`. Preparing returns
+a `CompletableFuture<CatalogDocuments.Original>`. Persist its `save()` value
+before submission and restore it with `CatalogDocuments.Original.restore`
+after a process restart.
+
+`previewDocument(original)` inspects the frozen declaration.
+`documentOperation(original, Command.ADMIT, 1)` submits it. Advance the same
+original with `Command.EXECUTE` and a bounded step count through partition
+initialization. `Command.INSPECT` returns an empty optional for an absent
+operation or its recorded progress and result. An uncertain dispatch carries
+the original through `Catalog.Uncertain`.

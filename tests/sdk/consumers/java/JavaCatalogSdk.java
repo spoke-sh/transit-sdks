@@ -1,6 +1,7 @@
 import com.google.gson.*;
 import io.transit.client.*;
 import io.transit.sdk.station.Catalog;
+import io.transit.sdk.station.CatalogDocuments;
 import io.transit.sdk.station.Logical;
 import static io.transit.sdk.station.Catalog.*;
 import static io.transit.client.internal.Values.obj;
@@ -35,6 +36,15 @@ public final class JavaCatalogSdk {
         for (int i=0; i<16 && observed.state() == OperationState.ADMITTED; i++) observed = await(client.execute(original, 32));
         check(observed.state() == OperationState.COMMITTED); return observed;
     }
+    private static CatalogDocuments.Declaration settleDocument(Catalog.Client client, CatalogDocuments.Original original) {
+        var op = await(client.documentOperation(original, CatalogDocuments.Command.ADMIT, 1)).orElseThrow();
+        for (int i = 0; i < 16; i++) {
+            if (op.phase() == CatalogDocuments.Phase.COMPLETE) return op.resulting().orElseThrow();
+            check(op.phase() == CatalogDocuments.Phase.ADMITTED || op.phase() == CatalogDocuments.Phase.INITIALIZING);
+            op = await(client.documentOperation(original, CatalogDocuments.Command.EXECUTE, 1)).orElseThrow();
+        }
+        throw new AssertionError("Document declaration did not settle");
+    }
     private static Compiled compile(Catalog.Client client, String sql, long operation) { return await(client.compileSql(sql, new Identity(n(operation)))); }
     private static void uncertain(Recovery original, Runnable action) {
         try { action.run(); } catch (Uncertain error) {
@@ -59,6 +69,18 @@ public final class JavaCatalogSdk {
                         check(await(client.namespace(1)).orElseThrow().name().equals("public")); check(await(client.namespaces()).entries().stream().anyMatch(v -> v.id() == 1));
                         complete(client, await(client.compileSql("CREATE TABLE " + name + " (id BIGINT PRIMARY KEY, payload BINARY)", new Identity(n(1)), Optional.of(object))), directory);
                         Metadata current = await(client.lookup(name)).orElseThrow(); check(current.rowCount().signum() == 0 && current.basis().object().equals(object));
+                        var schema = new Schema(object.subtract(n(400)), current.schema().revision(), current.schema().nextColumn(), current.schema().columns(), List.of());
+                        var policy = new CatalogDocuments.Policy(1, Optional.of(schema.columns().getFirst().id()), CatalogDocuments.Profile.VERSIONED,
+                            8, 4, CatalogDocuments.TextCollation.UTF8_BINARY, Optional.empty(), Optional.empty());
+                        var limits = new CatalogDocuments.Limits(65536, 32, 16, 4096, 262144, 16);
+                        long role = config.getAsJsonObject("connection").get("role").getAsLong();
+                        var doc = await(client.prepareDocument("java_docs", new Identity(object.subtract(n(1000))), new CatalogDocuments.Create(role, schema, policy, limits)));
+                        check(await(client.documentOperation(doc, CatalogDocuments.Command.INSPECT, 1)).isEmpty());
+                        check(await(client.previewDocument(doc)).reason() == CatalogDocuments.Reason.NONE);
+                        persist(directory.resolve("document.json"), doc.save());
+                        var entry = settleDocument(client, doc);
+                        check(entry.policy().equals(policy) && entry.limits().equals(limits));
+                        check(await(client.lookupDocument("java_docs", 1)).orElseThrow().equals(new CatalogDocuments.Metadata(entry, schema)));
                         List<List<Assignment>> rows = new ArrayList<>();
                         for (int i=0; i<9; i++) {
                             byte[] bytes = new byte[32768]; Arrays.fill(bytes, (byte)i);
@@ -75,6 +97,23 @@ public final class JavaCatalogSdk {
                         Reference original = Reference.restore(Files.readString(directory.resolve("original.json"))); Observation observed = await(client.inspect(original));
                         Commit committed = observed.commit().orElseThrow(); check(observed.state() == OperationState.COMMITTED && List.of(committed.matched(), committed.affected(), committed.liveRows()).equals(List.of(n(9),n(9),n(9))));
                         check(await(client.execute(original, 32)).equals(observed)); Metadata current = await(client.lookup(name)).orElseThrow();
+                        var originalDoc = CatalogDocuments.Original.restore(Files.readString(directory.resolve("document.json")));
+                        var observedDoc = await(client.documentOperation(originalDoc, CatalogDocuments.Command.INSPECT, 1)).orElseThrow();
+                        var entry = await(client.lookupDocument("java_docs", 1)).orElseThrow().declaration();
+                        check(observedDoc.phase() == CatalogDocuments.Phase.COMPLETE && observedDoc.initialized() == 1 && observedDoc.resulting().orElseThrow().equals(entry));
+                        var old = entry.policy();
+                        var policy = new CatalogDocuments.Policy(old.partitions(), old.keyColumn(), old.profile(), 16, old.maxShreddedColumns(),
+                            old.defaultCollation(), old.maxAgeMs(), old.mergeWindowRevisions());
+                        var altered = settleDocument(client, await(client.prepareDocument(entry.name(), new Identity(object.subtract(n(1001))),
+                            new CatalogDocuments.Alter(entry.interpretation(), policy, entry.limits()))));
+                        check(altered.policy().equals(policy) && altered.interpretation().revision().equals(n(2)));
+                        var renamed = settleDocument(client, await(client.prepareDocument(altered.name(), new Identity(object.subtract(n(1002))),
+                            new CatalogDocuments.Rename(altered.interpretation(), "java_docs_old"))));
+                        check(renamed.interpretation().object().equals(entry.interpretation().object()) && await(client.lookupDocument(entry.name(), 1)).isEmpty());
+                        var retired = settleDocument(client, await(client.prepareDocument(renamed.name(), new Identity(object.subtract(n(1003))),
+                            new CatalogDocuments.Drop(renamed.interpretation()))));
+                        check(retired.retired() && await(client.lookupDocument(renamed.name(), 1)).isEmpty());
+                        check(await(client.documentOperation(originalDoc, CatalogDocuments.Command.EXECUTE, 1)).orElseThrow().equals(observedDoc));
                         SnapshotAcquisition acquisition = client.prepareSnapshot(current, n(90000)); persist(directory.resolve("basis.json"), current.basis().save()); persist(directory.resolve("acquisition.json"), acquisition.save());
                         uncertain(acquisition, () -> await(client.acquireSnapshot(acquisition))); result = obj("retention_uncertain", true);
                     }

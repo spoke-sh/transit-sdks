@@ -256,8 +256,8 @@ public final class Catalog {
         @Override public String toString() { return "Intent[owned local work]"; }
     }
     /** Preserve this exact value when a mutating result is uncertain. */
-    public sealed interface Recovery permits SavedIntent, Reference, SnapshotAcquisition, Snapshot { String save(); }
-    private abstract static class Saved {
+    public sealed interface Recovery permits SavedIntent, Reference, SnapshotAcquisition, Snapshot, CatalogDocuments.Original { String save(); }
+    abstract static class Saved {
         private final String data;
         Saved(JsonObject value) { data = value.toString(); }
         public final String save() { return data; }
@@ -435,6 +435,33 @@ public final class Catalog {
                 v -> CatalogValues.tables(v, connection, principal, namespace, cursor), "catalog", "tables");
         }
         public CompletableFuture<Page<Entry>> tables() { return tables(1, Optional.empty()); }
+        public CompletableFuture<CatalogDocuments.Original> prepareDocument(String name, Identity identity, CatalogDocuments.Change change) {
+            var action = CatalogDocuments.action(change);
+            var selection = obj("definition", DEFINITION, "namespace", identity.namespace(), "operation", identity.operation().toString(), "name", Catalog.name(name), "action", action);
+            return read(obj("documents", obj("prepare", selection)), null,
+                v -> CatalogDocuments.Original.prepared(v, connection, principal, identity, action), "documents", "prepared");
+        }
+        public CompletableFuture<Optional<CatalogDocuments.Metadata>> lookupDocument(String name, long namespace) {
+            Catalog.name(name); counter(namespace, 1);
+            return read(obj("documents", obj("lookup", obj("name", name, "namespace", namespace))), null,
+                v -> CatalogValues.optional(v, entry -> CatalogDocuments.Metadata.parse(entry, connection, namespace, name)), "documents", "lookup");
+        }
+        public CompletableFuture<CatalogDocuments.Preview> previewDocument(CatalogDocuments.Original original) {
+            original.check(connection, principal);
+            return read(obj("documents", obj("preview", original.wire())), null, v -> CatalogDocuments.Preview.parse(v, original), "documents", "preview");
+        }
+        public CompletableFuture<Optional<CatalogDocuments.Operation>> documentOperation(CatalogDocuments.Original original, CatalogDocuments.Command command, int steps) {
+            original.check(connection, principal);
+            boolean inspect = command == CatalogDocuments.Command.INSPECT;
+            JsonObject action;
+            if (command == CatalogDocuments.Command.ADMIT) action = obj("admit", original.wire());
+            else {
+                if (steps < 1 || steps > 256) throw new IllegalArgumentException("Invalid Document step budget");
+                action = obj("operation", obj("original", original.wire(), "command", Logical.tag(command), "steps", steps));
+            }
+            return read(obj("documents", action), inspect ? null : original, v -> inspect && v.isJsonNull() ? Optional.empty() :
+                Optional.of(CatalogDocuments.Operation.parse(v, original)), "documents", "operation");
+        }
         public CompletableFuture<Optional<Metadata>> lookup(String name, long namespace) {
             Catalog.name(name); counter(namespace, 1);
             return read(obj("lookup", obj("namespace", namespace, "name", name)), null,
