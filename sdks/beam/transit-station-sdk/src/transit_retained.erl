@@ -1,0 +1,91 @@
+%% Independent signed requester for retained finite query results.
+-module(transit_retained).
+-include("transit_catalog.hrl").
+-export([open/4, close/1, reference/5, initial/0, prepare_read/3, prepare_cancel/2, send/2]).
+-export([open/2, execute/2, evidence/1]).
+-record(client, {worker}).
+-record(state, {bridge}).
+-record(reference, {slot, authority, kind}).
+
+open(Config,Credential,Connection,ResultUrl) ->
+    case transit_sdk_worker:open(?MODULE,{Config,Credential,Connection,ResultUrl},false) of
+        {ok,Worker} -> {ok,#client{worker=Worker}};
+        Error -> Error
+    end.
+open({Config,Credential,Connection,ResultUrl},_) ->
+    #state{bridge=transit_station_bridge:retained(Config,Credential,transit_catalog_value:connection(Connection,Credential),ResultUrl)}.
+close(#client{worker=W}) -> transit_sdk_worker:close(W);
+close(#state{bridge=B}) -> transit_station_bridge:close(B).
+evidence(_) -> undefined.
+
+json(Data) -> transit_sdk_value:json(transit_sdk_value:bytes(Data,16384),96).
+u64(N) -> transit_sdk_value:integer(N,0,18446744073709551615).
+positive(N) -> transit_sdk_value:integer(N,1,18446744073709551615).
+digest(Bytes) when is_binary(Bytes), byte_size(Bytes)=:=32 -> Bytes;
+digest(_) -> transit_sdk_value:fail(invalid_argument,retained_digest).
+reference(Saved,Database,Schema,Object,Kind) ->
+    transit_sdk_value:protect(fun() ->
+        Slot=json(Saved),
+        #{<<"definition">>:=Definition,<<"store">>:=Store,<<"upload">>:=Upload,
+          <<"job">>:=Job,<<"source">>:=Ordinal,<<"request">>:=Request}=Slot,
+        true=map_size(Slot)=:=6,
+        Definition=maps:get(<<"definition">>,transit_sdk_value:contract(transit_station_sdk)),
+        #transit_catalog_interpretation{object=StoreObject}=transit_catalog_value:interpretation(Store),
+        #transit_catalog_object{scope=Scope,branch=Branch}=StoreObject,
+        case Upload of null -> ok; _ ->
+            #transit_catalog_interpretation{object=Other}=transit_catalog_value:interpretation(Upload),
+            #transit_catalog_object{scope=Scope,branch=Branch}=Other, true=Other=/=StoreObject
+        end,
+        Scope=transit_catalog_value:parse_scope(maps:get(<<"scope">>,Job)),
+        positive(transit_sdk_value:wide(maps:get(<<"operation">>,Job))),
+        transit_sdk_value:counter(maps:get(<<"principal">>,Job),0),
+        transit_sdk_value:integer(Ordinal,0,16#ffffffff), transit_catalog_value:content(Request),
+        true=lists:member(Kind,[table,kv,document]),
+        true=length(lists:usort([Database,Schema,Object]))=:=3,
+        #reference{slot=Slot,authority=#{<<"database">>=>integer_to_binary(positive(Database)),
+            <<"schema">>=>integer_to_binary(positive(Schema)),<<"table">>=>integer_to_binary(positive(Object))},kind=atom_to_binary(Kind,utf8)}
+    end).
+
+initial() -> #{index=>0,rows=>0,previous=><<0:256>>,done=>false,source=>undefined}.
+cursor(#{index:=Index,rows:=Rows,previous:=Previous,done:=Done,source:=Source}=C) ->
+    true=map_size(C)=:=5,
+    Bound=case Index of
+        0 -> true=C=:=initial(), null;
+        _ -> #{basis:=Basis,schema:=Schema}=Source,
+             #{<<"basis">>=>transit_sdk_value:hex(digest(Basis)),<<"schema">>=>transit_sdk_value:hex(digest(Schema))}
+    end,
+    #{<<"index">>=>integer_to_binary(u64(Index)),<<"rows">>=>integer_to_binary(u64(Rows)),
+      <<"previous">>=>transit_sdk_value:hex(digest(Previous)),<<"done">>=>transit_sdk_value:boolean(Done),<<"source">>=>Bound}.
+
+prepare_read(#client{worker=W},#reference{}=R,C) -> transit_sdk_worker:invoke(W,{read,R,C}).
+prepare_cancel(#client{worker=W},#reference{}=R) -> transit_sdk_worker:invoke(W,{cancel,R}).
+send(#client{worker=W},Saved) -> transit_sdk_worker:invoke(W,{send,Saved}).
+
+execute(Request,#state{bridge=Bridge}=State) ->
+    {Action,Cancel}=case Request of
+        {read,#reference{slot=Slot,authority=Authority,kind=Kind},Cursor} ->
+            {#{<<"read">>=>#{<<"slot">>=>Slot,<<"authority">>=>Authority,<<"kind">>=>Kind,<<"cursor">>=>cursor(Cursor)}},false};
+        {cancel,#reference{slot=Slot,authority=Authority}} ->
+            {#{<<"cancel">>=>#{<<"slot">>=>Slot,<<"database">>=>maps:get(<<"database">>,Authority)}},false};
+        {send,Saved} ->
+            Cancelled=case maps:get(<<"action">>,json(Saved)) of
+                <<"cancel">> -> true;
+                #{<<"cancel">>:=_}=Tag when map_size(Tag)=:=1 -> true;
+                #{<<"read">>:=_}=Tag when map_size(Tag)=:=1 -> false
+            end,
+            {#{<<"send">>=>Saved},Cancelled}
+    end,
+    #{<<"retained">>:=Reply}=transit_station_bridge:unified_query(Bridge,#{<<"retained">>=>Action},Cancel),
+    {{ok,reply(Reply,Request,Cancel)},State}.
+reply(#{<<"prepared">>:=Signed},Request,false) when element(1,Request)=/=send ->
+    transit_sdk_value:bytes(Signed,16384);
+reply(#{<<"phase">>:=<<"complete">>},{send,_},true) -> complete;
+reply(#{<<"phase">>:=<<"cancelled">>},{send,_},true) -> cancelled;
+reply(#{<<"page">>:=Page},{send,_},false) ->
+    #{<<"cursor">>:=C,<<"basis">>:=Basis,<<"schema">>:=Schema,<<"rows">>:=Count,<<"total">>:=End,<<"arrow">>:=#{<<"base64">>:=Encoded}}=Page,
+    #{<<"source">>:=#{<<"basis">>:=Basis,<<"schema">>:=Schema},<<"done">>:=Done,<<"rows">>:=R,<<"index">>:=I,<<"previous">>:=P}=C,
+    Rows=transit_sdk_value:wide(R), Total=case {End,Done} of {null,false} -> undefined; {R,true} -> Rows end,
+    Raw=base64:decode(transit_sdk_value:bytes(Encoded,87384)), Encoded=base64:encode(Raw),
+    #{arrow=>transit_sdk_value:bytes(Raw,65536),rows=>transit_sdk_value:integer(Count,0,255),total=>Total,
+      cursor=>#{index=>positive(transit_sdk_value:wide(I)),rows=>Rows,done=>Done,previous=>digest(transit_sdk_value:unhex(P,32)),
+                source=>#{basis=>digest(transit_sdk_value:unhex(Basis,32)),schema=>digest(transit_sdk_value:unhex(Schema,32))}}}.

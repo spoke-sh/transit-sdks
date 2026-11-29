@@ -116,3 +116,16 @@ work with a newly signed bundle. The complete bundle bound is 25,614 bytes.
 cleanup control using the current credential. Persist, submit and observe it like
 the other controls. It preserves the original execution proof and source cut after
 credential rotation and grants no source scan or query resumption.
+
+
+## Retained finite results
+
+Open `Transit::Station::Catalog::Retained::Client` with the requester's credential, catalog connection and
+registered result endpoint. A retained reference names the original job slot,
+source kind and three policy objects. Call `prepare_read` with the reference and
+cursor, then `send` to receive the verified Arrow IPC bytes. Each page
+supplies a cursor bound to its schema, source basis and verified prefix.
+Check the terminal count even when the last batch contains zero rows.
+
+Save the signed request returned by `prepare_cancel` before sending it. After a
+lost reply, send those same bytes again to resolve the original decision.

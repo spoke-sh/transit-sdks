@@ -1,0 +1,14 @@
+defmodule RetainedAdapter do
+  alias Transit.Client
+  alias Transit.Station.Sdk.{Catalog, Retained}
+
+  def open(config, credential, connection, url),
+    do: Retained.open(Client.convert(config), Client.convert(credential), Catalog.convert(connection), url)
+
+  defdelegate reference(saved, database, schema, object, kind), to: Retained
+  defdelegate initial(), to: Retained
+  defdelegate prepare_read(client, ref, cursor), to: Retained
+  defdelegate prepare_cancel(client, ref), to: Retained
+  defdelegate send(client, saved), to: Retained
+  defdelegate close(client), to: Retained
+end

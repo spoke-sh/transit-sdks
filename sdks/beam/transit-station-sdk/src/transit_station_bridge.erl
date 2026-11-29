@@ -1,7 +1,7 @@
 %% Internal host boundary; the shared Zig implementation owns durable transitions.
 -module(transit_station_bridge).
 -include("transit_station_sdk.hrl").
--export([local/1, close/1, catalog/4, catalog_call/3, query/4, unified_query/3,
+-export([local/1, close/1, catalog/4, catalog_call/3, query/4, retained/4, unified_query/3,
          behavior/3, capture/2, replay/2, frame/3, http_codec/2, grpc_codec/2, document_codec/2, unified_codec/2]).
 -export([codec/3, open/2, execute/2, evidence/1]).
 -record(bridge, {port}).
@@ -11,6 +11,13 @@ query(#transit_config{url=Url,profile=native_v1,timeout_ms=Timeout,native_host=O
     {ok,_}=transit_client:config(Url,native_v1,#{timeout_ms=>Timeout,native_host=>Override}),
     create(#{<<"url">>=>Url,<<"seed_file">>=>transit_sdk_value:text(Seed,4096),<<"timeout_ms">>=>Timeout,
         <<"query_client">>=>#{<<"connection">>=>Connection,<<"tables">>=>Tables,<<"timeout_ms">>=>Timeout}},Override).
+retained(#transit_config{url=Url,profile=native_v1,timeout_ms=Timeout,native_host=Override},
+         #transit_credential{seed_file=Seed},Connection,ResultUrl) ->
+    {ok,_}=transit_client:config(Url,native_v1,#{timeout_ms=>Timeout,native_host=>Override}),
+    {ok,_}=transit_client:config(ResultUrl,native_v1,#{}),
+    create(#{<<"url">>=>Url,<<"seed_file">>=>transit_sdk_value:text(Seed,4096),
+        <<"query_client">>=>#{<<"timeout_ms">>=>Timeout,
+            <<"retained">>=>#{<<"url">>=>ResultUrl,<<"connection">>=>Connection}}},Override).
 catalog(#transit_config{url=Url,profile=native_v1,timeout_ms=Timeout,native_host=Override},
         #transit_credential{seed_file=Seed},Connection,TableServiceUrl) ->
     {ok,_}=transit_client:config(Url,native_v1,#{timeout_ms=>Timeout,native_host=>Override}),

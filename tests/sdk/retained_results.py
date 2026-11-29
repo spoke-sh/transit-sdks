@@ -5,7 +5,7 @@ from pathlib import Path
 import shutil
 import subprocess
 import sys
-from sdk.direct_sdk_catalog import install_node, install_python, install_rust
+from sdk.direct_sdk_catalog import install_beam, install_dotnet, install_java, install_node, install_python, install_ruby, install_rust
 from sdk.paths import ROOT
 from storage.tables.direct_table_service import run
 
@@ -13,11 +13,12 @@ from storage.tables.direct_table_service import run
 def exercise(packages, endpoint, profile, seed):
     programs = []
     for language, installer, source in [('python', install_python, 'retained_requester.py'),
-                                        ('node', install_node, 'retained_requester.mjs')]:
+                                        ('node', install_node, 'retained_requester.mjs'),
+                                        ('ruby', install_ruby, 'retained_requester.rb')]:
         target = profile.parent / ('requester-' + language)
-        if language == 'node':
-            env, _ = installer(packages / 'node', target)
-            command = ['node']
+        if language in ('node', 'ruby'):
+            env, _ = installer(packages / language, target)
+            command = [language]
         else:
             python, env, _ = installer(packages / 'wheels', target)
             command = [python, '-IB']
@@ -27,6 +28,19 @@ def exercise(packages, endpoint, profile, seed):
     rust = profile.parent / 'requester-rust'
     env, binary = install_rust(packages / 'rust', rust, 'retained_requester.rs')
     programs.append(([binary], env, rust))
+
+    java = profile.parent / 'requester-java'
+    env, command = install_java(packages / 'java', java, ('RetainedRequester.java',))
+    programs.append(([*command, 'RetainedRequester'], env, java))
+
+    dotnet = profile.parent / 'requester-dotnet'
+    env, app = install_dotnet(packages / 'dotnet', dotnet, ('RetainedRequester.cs',))
+    programs.append((['dotnet', app / 'Consumer.dll'], env, dotnet))
+
+    beam = profile.parent / 'requester-beam'
+    env, classes = install_beam(packages / 'beam', beam, ('retained_requester.erl',), ('retained_adapter.ex',))
+    programs.extend([(['erl', '-noshell', '-pa', classes, '-eval', 'retained_requester:main(transit_retained),halt().'], env, beam),
+                     (['elixir', '-pa', classes, '-e', ':retained_requester.main(RetainedAdapter)'], env, beam)])
 
     def invoke(program, **operation):
         command, env, cwd = programs[program]
@@ -43,8 +57,9 @@ def exercise(packages, endpoint, profile, seed):
                       result=Path(f'{profile}.result-url').read_text())
         cursor, rows = None, 0
         for index in range(pages):
-            signed = invoke(index % len(programs), action='read', reference=ref, cursor=cursor)
-            page = invoke((index + 1) % len(programs), **signed)
+            signer = (index + (0 if scenario == 'original' else 6)) % len(programs)
+            signed = invoke(signer, action='read', reference=ref, cursor=cursor)
+            page = invoke((signer + 1) % len(programs), **signed)
             arrow = base64.b64decode(page['arrow'], validate=True)
             if scenario == 'original':
                 assert arrow == Path(f'{profile}.retained-{index}.arrow').read_bytes()
@@ -57,11 +72,12 @@ def exercise(packages, endpoint, profile, seed):
             assert cursor['done'] == (index + 1 == pages)
             assert page['total'] == (str(count) if cursor['done'] else None)
         assert rows == count
-        repeat = invoke(0, **invoke(1, action='read', reference=ref, cursor=cursor))
-        assert repeat == dict(arrow='', count=0, total=str(count), cursor=cursor)
+        for i in range(len(programs)):
+            repeat = invoke((i + 1) % len(programs), **invoke(i, action='read', reference=ref, cursor=cursor))
+            assert repeat == dict(arrow='', count=0, total=str(count), cursor=cursor)
         cancel = invoke(0, action='cancel', reference=ref)
         assert all(invoke(i, **cancel) == dict(phase='complete') for i in range(len(programs)))
-    print('Installed Python, Node and Rust exchanged signed requests, exact Arrow pages, terminal cursors and original cancellation decisions.')
+    print('Installed Python, Node, Ruby, Rust, Java, .NET, Erlang and Elixir exchanged signed requests, exact Arrow pages, terminal cursors and original cancellation decisions.')
 
 
 if __name__ == '__main__':

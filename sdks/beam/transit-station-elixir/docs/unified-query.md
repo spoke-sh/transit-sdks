@@ -115,3 +115,14 @@ Manifest `source` is `{native, ReadVersion}` or `{table, Worker}`; `cut` is
 `{native_revision, Revision}` or `{table, Commitment}` (Elixir uses atom tags).
 A direct Table cut has no native resource revision. Verified result reads after
 pin closure still check current source and result authority.
+
+## Reading a service-managed finite result
+
+Open `Transit.Station.Sdk.Retained` with the requester credential, Catalog connection and result
+service URL. Restore the original slot with its database, schema, data object
+and source kind. Prepare a read at the initial or last verified cursor, save the
+signed bytes and send them. Each page carries Arrow IPC, its row count and the
+next cursor. A terminal cursor records the total count. Repeating that cursor
+returns empty bytes with the same evidence. To cancel, prepare and save the
+original signed cancellation before sending it. An uncertain response can be
+resolved by resending those bytes.

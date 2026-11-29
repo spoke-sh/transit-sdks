@@ -34,8 +34,8 @@ module Transit
       def unified_codec(action)
         port.request({ 'unified_query_codec' => action }, phase: :query_codec, response: 'UnifiedQueryCodecResult')
       end
-      def unified_query(action)
-        port.request({ 'unified_query' => action }, phase: :unified_query, mutation: action.key?('submit'), response: 'UnifiedQueryResult')
+      def unified_query(action, mutation: action.key?('submit'))
+        port.request({ 'unified_query' => action }, phase: :unified_query, mutation: mutation, response: 'UnifiedQueryResult')
       end
       def catalog(action)
         mutation = action.key?('stage') || action.key?('admit') ||
