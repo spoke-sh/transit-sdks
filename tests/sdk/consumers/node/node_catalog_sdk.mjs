@@ -37,6 +37,16 @@ async function complete(work) {
   assert.equal(observed.state, 'committed');
   return observed;
 }
+async function settleDocument(original) {
+  let status = await client.documentOperation(original, 'admit');
+  for (let i = 0; i < 16; i++) {
+    if (status.phase === 'complete') return status.resulting;
+    assert.ok(['admitted', 'initializing'].includes(status.phase));
+    status = await client.documentOperation(original, 'execute');
+  }
+  assert.fail('Document declaration did not settle');
+}
+
 async function uncertain(invoke, original) {
   await assert.rejects(invoke, error => {
     assert(error instanceof m.Uncertain);
@@ -71,6 +81,19 @@ try {
       const current = await client.lookup(name);
       assert.equal(current.rowCount, 0n);
       assert.equal(current.basis.definition.interpretation.object.objectId, objectId);
+      const schema = new m.Schema(objectId-400n, current.schema.revision, current.schema.nextColumn, current.schema.columns, [], current.schema.integrity);
+      const policy = {partitions:1, keyColumn:schema.columns[0].id, profile:'versioned', frequentPathThreshold:8, maxShreddedColumns:4, defaultCollation:'utf8_binary'};
+      const limits = {changeBytes:65536, operationsPerChange:32, pathDepth:16, readSteps:4096, readBytes:262144, unresolvedConflicts:16};
+      const originalDoc = await client.prepareDocument('node_docs', new m.Identity(objectId-1000n), {kind:'create',owner:c.role,schema,policy,limits});
+      assert.equal(await client.documentOperation(originalDoc, 'inspect'), undefined);
+      assert.equal((await client.previewDocument(originalDoc)).reason, 'none');
+      await persist('document.json', originalDoc.save());
+      const entry = await settleDocument(originalDoc);
+      const meta = await client.lookupDocument('node_docs');
+      assert.deepEqual(meta.declaration, entry);
+      assert.deepEqual(entry.policy, policy);
+      assert.deepEqual(entry.limits, limits);
+      assert.equal(meta.schema.objectId, schema.objectId);
       const rows = Array.from({length:9}, (_, i) => [
         {column:1n, value:atom('signed', BigInt(i))}, {column:2n, value:atom('binary', new Uint8Array(32768).fill(i))},
       ]);
@@ -90,6 +113,22 @@ try {
       assert.deepEqual([observed.commit.matched, observed.commit.affected, observed.commit.liveRows], [9n,9n,9n]);
       assert.deepEqual(await client.execute(original, 32), observed);
       const current = await client.lookup(name);
+      const savedDoc = m.DocumentOriginal.restore(await read('document.json'));
+      const first = await client.documentOperation(savedDoc, 'inspect');
+      assert.equal(first.phase, 'complete');
+      const meta = await client.lookupDocument('node_docs');
+      assert.deepEqual(first.resulting, meta.declaration);
+      const altered = await settleDocument(await client.prepareDocument('node_docs', new m.Identity(objectId-1001n), {
+        kind:'alter', expected:meta.declaration.interpretation, policy:{...meta.declaration.policy, frequentPathThreshold:16}, limits:meta.declaration.limits}));
+      assert.equal(altered.interpretation.revision, 2n);
+      const renamed = await settleDocument(await client.prepareDocument('node_docs', new m.Identity(objectId-1002n),
+        {kind:'rename', expected:altered.interpretation, name:'node_docs_old'}));
+      assert.deepEqual(renamed.interpretation.object, altered.interpretation.object);
+      assert.equal(await client.lookupDocument('node_docs'), undefined);
+      const retired = await settleDocument(await client.prepareDocument(renamed.name, new m.Identity(objectId-1003n), {kind:'drop', expected:renamed.interpretation}));
+      assert.ok(retired.retired);
+      assert.equal(await client.lookupDocument(renamed.name), undefined);
+      assert.deepEqual(await client.documentOperation(savedDoc, 'execute'), first);
       const acquisition = client.prepareSnapshot(current, 90000n);
       await persist('basis.json', current.basis.save());
       await persist('acquisition.json', acquisition.save());

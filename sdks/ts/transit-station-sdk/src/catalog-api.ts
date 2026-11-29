@@ -77,3 +77,13 @@ export type {
   Page,
   TablePage,
 } from "./catalog.ts";
+export { DocumentOriginal } from "./catalog-document.ts";
+export type {
+  DocumentChange,
+  DocumentDeclaration,
+  DocumentLimits,
+  DocumentMetadata,
+  DocumentOperation,
+  DocumentPolicy,
+  DocumentPreview,
+} from "./catalog-document.ts";

@@ -1,3 +1,4 @@
+import * as documents from "./catalog-document.ts";
 import { Credential, ResourceRef, IncompatibleNative, UnknownOutcome } from "@transit/client";
 import { isDeepStrictEqual } from "node:util";
 import type { ClientConfig } from "@transit/client";
@@ -34,37 +35,37 @@ function field<K extends Tags<CatalogResult>>(value: CatalogResult, key: K): Res
   if (!(key in value)) throw new IncompatibleNative("Unexpected catalog result");
   return (value as Extract<CatalogResult, Record<K, unknown>>)[key];
 }
-function positive(value: bigint): bigint {
+export function positive(value: bigint): bigint {
   if (wide(value) === 0n) throw new TypeError("Catalog identity must be positive");
   return value;
 }
-function nativeWide(value: string): bigint {
+export function nativeWide(value: string): bigint {
   try {
     return decodeNativeWide(value);
   } catch {
     throw new IncompatibleNative("Invalid native full-width catalog integer");
   }
 }
-function name(value: string): string {
+export function name(value: string): string {
   text(value, 255);
   if (!value.length || value.includes("\0") || Buffer.from(value).toString("utf8") !== value)
     throw new TypeError("Expected a UTF-8 catalog name");
   return value;
 }
-function definition(value: string): void {
+export function definition(value: string): void {
   if (value !== currentDefinition)
     throw new IncompatibleNative("Foreign or missing catalog definition");
 }
-function digest(value: string): string {
+export function digest(value: string): string {
   if (typeof value !== "string" || !/^[0-9a-f]{64}$/.test(value))
     throw new IncompatibleNative("Expected a complete catalog digest");
   return value;
 }
-function parseSaved(input: string): unknown {
+export function parseSaved(input: string): unknown {
   text(input, contract.limits.catalog_action_bytes);
   return JSON.parse(input) as unknown;
 }
-function checked<T>(value: unknown, action: (value: T) => CatalogAction): T {
+export function checked<T>(value: unknown, action: (value: T) => CatalogAction): T {
   if (!validateAction(action(value as T)))
     throw new IncompatibleNative("Invalid saved catalog value");
   return structuredClone(value) as T;
@@ -79,7 +80,7 @@ export class Scope {
     Object.freeze(this);
   }
 }
-function scope(value: Scope): NativeScope {
+export function scope(value: Scope): NativeScope {
   if (!(value instanceof Scope)) throw new TypeError("Expected catalog scope");
   return {
     realm: value.resource.realm,
@@ -87,7 +88,7 @@ function scope(value: Scope): NativeScope {
     catalog: value.catalog.toString(),
   };
 }
-function fromScope(value: NativeScope): Scope {
+export function fromScope(value: NativeScope): Scope {
   return new Scope(new ResourceRef(value.realm, value.resource), nativeWide(value.catalog));
 }
 /** Explicit direct service audience and branch; credentials supply the principal. */
@@ -135,13 +136,13 @@ export interface StoredDefinition {
   readonly schemaFingerprint: string;
   readonly retired: boolean;
 }
-function position(value: NativePosition): Position {
+export function position(value: NativePosition): Position {
   return Object.freeze({
     partition: nativeWide(value.partition),
     nextLsn: nativeWide(value.next_lsn),
   });
 }
-function interpretation(value: NativeInterpretation): Interpretation {
+export function interpretation(value: NativeInterpretation): Interpretation {
   return Object.freeze({
     object: Object.freeze({
       scope: fromScope(value.object.scope),
@@ -1752,6 +1753,7 @@ function historyBudget(value?: HistoryBudget): HistoryInput<"acquire">["budget"]
 }
 
 export type Recovery =
+  | documents.DocumentOriginal
   | SavedIntent
   | Reference
   | SnapshotAcquisition
@@ -2095,6 +2097,80 @@ export class Client {
     }
     return found === null ? undefined : metadata(found);
   }
+  private documentConnection(): CatalogConfig["connection"] {
+    return {
+      scope: scope(this.connection.scope),
+      branch: this.connection.branch.toString(),
+      audience: this.connection.audience,
+      principal: this.#principal,
+      role: this.connection.role ?? null,
+    };
+  }
+
+  async prepareDocument(
+    selected: string,
+    ids: Identity,
+    change: documents.DocumentChange,
+  ): Promise<documents.DocumentOriginal> {
+    if (!(ids instanceof Identity)) throw new TypeError("Expected operation identity");
+    const result = await this.#bridge.call({
+      documents: {
+        prepare: {
+          definition: currentDefinition,
+          name: name(selected),
+          namespace: ids.namespace,
+          operation: ids.operation.toString(),
+          action: documents.declarationAction(change),
+        },
+      },
+    });
+    return documents.documentPrepared(
+      field(result, "documents"),
+      this.documentConnection(),
+      ids,
+      change,
+    );
+  }
+  async lookupDocument(
+    selected: string,
+    namespace = 1,
+  ): Promise<documents.DocumentMetadata | undefined> {
+    const result = await this.#bridge.call({
+      documents: { lookup: { namespace: integer(namespace, "namespace"), name: name(selected) } },
+    });
+    return documents.documentLookup(
+      field(result, "documents"),
+      this.documentConnection(),
+      namespace,
+      selected,
+    );
+  }
+  async previewDocument(original: documents.DocumentOriginal): Promise<documents.DocumentPreview> {
+    const saved = documents.documentSaved(original, this.documentConnection());
+    return documents.documentPreview(
+      field(await this.#bridge.call({ documents: { preview: saved } }), "documents"),
+      saved,
+    );
+  }
+  async documentOperation(
+    original: documents.DocumentOriginal,
+    command: "admit" | "inspect" | "execute" | "cancel",
+    steps = 32,
+  ): Promise<documents.DocumentOperation | undefined> {
+    const saved = documents.documentSaved(original, this.documentConnection());
+    const action: CatalogAction = {
+      documents:
+        command === "admit"
+          ? { admit: saved }
+          : { operation: { original: saved, command, steps: integer(steps, "steps", 1, 256) } },
+    };
+    const decode = (result: CatalogResult) =>
+      documents.documentOperation(field(result, "documents"), saved, command === "inspect");
+    return command === "inspect"
+      ? decode(await this.#bridge.call(action))
+      : this.mutation(action, original, decode);
+  }
+
   async compileSql(sql: string, ids: Identity, options: CompileOptions = {}): Promise<Compiled> {
     if (!(ids instanceof Identity)) throw new TypeError("Expected operation identity");
     return this.compilation(
