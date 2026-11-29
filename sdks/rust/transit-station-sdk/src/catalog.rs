@@ -2285,6 +2285,7 @@ fn require_schema(kind: &str, value: &Value) -> Result<()> {
 }
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub enum Recovery {
+    Document(document::Original),
     Intent(SavedIntent),
     Reference(Reference),
     Acquisition(SnapshotAcquisition),
@@ -2293,6 +2294,7 @@ pub enum Recovery {
 impl Recovery {
     pub fn save(&self) -> String {
         match self {
+            Self::Document(v) => v.save(),
             Self::Intent(v) => v.save(),
             Self::Reference(v) => v.save(),
             Self::Acquisition(v) => v.save(),
@@ -3026,3 +3028,5 @@ mod tests {
         require_schema("CatalogAction",&json!({"prepare":{"definition":abi::ABI_DEFINITION,"name":"items","namespace":1,"operation":"2","action":operation.wire().unwrap()}})).unwrap();
     }
 }
+
+pub mod document;

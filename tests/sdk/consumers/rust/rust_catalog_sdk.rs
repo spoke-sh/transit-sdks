@@ -3,6 +3,7 @@ use serde_json::{Value,json};
 use std::{fs,io::{self,BufRead,Write},os::unix::fs::OpenOptionsExt,path::Path};
 use transit_client::{ClientConfig,Credential,ResourceRef,ErrorKind};
 use transit_station_sdk::{catalog as m,logical as l};
+use m::document as doc;
 type Result<T> = std::result::Result<T,Box<dyn std::error::Error>>;
 fn text<'a>(v:&'a Value,key:&str)->&'a str{v[key].as_str().unwrap()}
 fn number(v:&Value,key:&str)->u64{v[key].as_u64().unwrap()}
@@ -11,6 +12,15 @@ fn compile(c:&mut m::Client,sql:&str,operation:u64,object:Option<u64>)->Result<m
 fn complete(c:&mut m::Client,work:m::Compiled,path:&Path)->Result<m::Observation>{
     persist(&path.join("work.json"),&work.saved.save());let original=c.stage(&work.intent)?;persist(&path.join("work-reference.json"),&original.save());let mut observed=c.admit(&original)?;
     for _ in 0..16{if observed.state!=m::OperationState::Admitted{break}observed=c.execute(&original,32)?;}assert_eq!(observed.state,m::OperationState::Committed);Ok(observed)
+}
+fn settle_document(client: &mut m::Client, original: &doc::Original) -> Result<doc::Declaration> {
+    let mut status = client.document_operation(original, doc::Command::Admit, 1)?;
+    for _ in 0..16 {
+        if status.phase == doc::Phase::Complete { return Ok(status.resulting.unwrap()); }
+        assert!(matches!(status.phase, doc::Phase::Admitted | doc::Phase::Initializing));
+        status = client.document_operation(original, doc::Command::Execute, 32)?;
+    }
+    Err("Document declaration did not settle".into())
 }
 fn uncertain<T>(result:m::DispatchResult<T>,original:&str){match result {Err(m::DispatchError::Uncertain{cause,original:recovery})=>{
     assert_eq!(recovery.save(),original);assert_eq!(cause.kind,ErrorKind::UnknownOutcome);assert_eq!(cause.status,Some(6));assert!(!cause.diagnostic_invalid);assert_eq!(cause.diagnostic.as_ref().unwrap()["outcome"],"unknown");
@@ -32,6 +42,14 @@ fn main()->Result<()>{
                 let description=client.describe()?;assert_eq!(description.subject.principal,number(c,"principal"));assert_eq!((description.configuration.authority.stream_domain,description.configuration.authority.queue_domain),(number(&config["expected_authority"],"stream_domain"),number(&config["expected_authority"],"queue_domain")));assert_eq!(client.namespace(1)?.unwrap().name,"public");assert!(client.namespaces(None)?.entries.iter().any(|n|n.id==1));
                 let work=compile(&mut client,&format!("CREATE TABLE {name} (id BIGINT PRIMARY KEY, payload BINARY)"),1,Some(object))?;complete(&mut client,work,&directory)?;
                 eprintln!("Rust direct prepare: current definition");let current=client.lookup(name,1)?.unwrap();assert_eq!(current.row_count,0);assert_eq!(current.basis.object(),object);
+                let mut schema=current.schema.clone();schema.object=object-400;schema.primary_key.clear();
+                let policy=doc::Policy{partitions:1,key_column:Some(schema.columns[0].id),profile:doc::Profile::Versioned,frequent_path_threshold:8,max_shredded_columns:4,default_collation:doc::TextCollation::Utf8Binary,max_age_ms:None,merge_window_revisions:None};
+                let limits=doc::Limits{change_bytes:65536,operations_per_change:32,path_depth:16,read_steps:4096,read_bytes:262144,unresolved_conflicts:16};
+                let prepared=client.prepare_document("rust_docs",m::Identity::new(object-1000,1)?,&doc::Change::Create{owner:number(c,"role"),schema:schema.clone(),policy:policy.clone(),limits})?;
+                assert!(client.inspect_document(&prepared)?.is_none());assert_eq!(client.preview_document(&prepared)?.reason,doc::Reason::None);
+                persist(&directory.join("document.json"),&prepared.save());
+                let entry=settle_document(&mut client,&prepared)?;let meta=client.lookup_document("rust_docs",1)?.unwrap();
+                assert_eq!(entry,meta.declaration);assert_eq!(entry.policy,policy);assert_eq!(entry.limits,limits);assert_eq!(meta.schema,schema);
                 let rows=(0..9).map(|i|vec![assignment(1,atom(l::Atom::Signed(i))),assignment(2,atom(l::Atom::Binary(vec![i as u8;32768])))]).collect();
                 eprintln!("Rust direct prepare: typed bulk work");let work=client.prepare(name,m::Identity::new(2,1)?,&m::Operation::Mutate{basis:current.basis,mutation:m::Mutation::Insert{rows},ingestion:m::Ingestion::Bulk})?;
                 eprintln!("Rust direct prepare: preview");assert!(matches!(client.preview(&work.intent)?.current,Some(m::PreviewCurrent::Definition{row_count:0,..})));
@@ -42,6 +60,17 @@ fn main()->Result<()>{
             "recover"=>{
                 let original=m::Reference::restore(&fs::read_to_string(directory.join("original.json"))?)?;let observed=client.inspect(&original)?;let commit=observed.commit.as_ref().unwrap();
                 assert_eq!((commit.matched,commit.affected,commit.live_rows),(9,9,9));assert_eq!(client.execute(&original,32)?,observed);
+                let saved=doc::Original::restore(&fs::read_to_string(directory.join("document.json"))?)?;
+                let first=client.inspect_document(&saved)?.unwrap();assert_eq!(first.phase,doc::Phase::Complete);
+                let meta=client.lookup_document("rust_docs",1)?.unwrap();assert_eq!(first.resulting.as_ref(),Some(&meta.declaration));
+                let mut policy=meta.declaration.policy;policy.frequent_path_threshold=16;
+                let alter=client.prepare_document("rust_docs",m::Identity::new(object-1001,1)?,&doc::Change::Alter{expected:meta.declaration.interpretation,policy,limits:meta.declaration.limits})?;
+                let altered=settle_document(&mut client,&alter)?;assert_eq!(altered.interpretation.revision,2);
+                let rename=client.prepare_document("rust_docs",m::Identity::new(object-1002,1)?,&doc::Change::Rename{expected:altered.interpretation.clone(),name:"rust_docs_old".into()})?;
+                let renamed=settle_document(&mut client,&rename)?;assert_eq!(renamed.interpretation.object,altered.interpretation.object);assert!(client.lookup_document("rust_docs",1)?.is_none());
+                let drop=client.prepare_document(&renamed.name,m::Identity::new(object-1003,1)?,&doc::Change::Drop(renamed.interpretation))?;
+                assert!(settle_document(&mut client,&drop)?.retired);assert!(client.lookup_document(&renamed.name,1)?.is_none());
+                assert_eq!(client.document_operation(&saved,doc::Command::Execute,32)?,first);
                 let current=client.lookup(name,1)?.unwrap();let acquisition=client.prepare_snapshot(&current,90000)?;persist(&directory.join("basis.json"),&current.basis.save());persist(&directory.join("acquisition.json"),&acquisition.save());
                 uncertain(client.acquire_snapshot(&acquisition),&acquisition.save());json!({"retention_uncertain":true})
             },
