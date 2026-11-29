@@ -4,11 +4,11 @@
 -export_type([reader/0]).
 -opaque reader() :: {transit_result, transit_turn:turn(), pos_integer()}.
 allow(Turn, Peer, Object, Revision, Allow) -> transit_turn:access(Turn, false, fun() ->
-    transit_turn:raw(Turn, #{<<"query_policy">> => #{<<"peer">> => transit_turn:peer(Turn, Peer), <<"table">> => integer_to_binary(transit_table_value:positive(Object)),
+    transit_turn:raw(Turn, #{<<"query_policy">> => #{<<"peer">> => transit_turn:peer(Turn, Peer), <<"table">> => integer_to_binary(transit_catalog_value:positive(Object)),
         <<"expected_revision">> => transit_station_value:decimal(Revision), <<"allow">> => transit_sdk_value:boolean(Allow)}}), ok end).
 start(Turn, Object, Plan) -> transit_turn:access(Turn, false, fun() ->
-    Value = maps:get(<<"query">>, transit_turn:raw(Turn, #{<<"query_start">> => #{<<"id">> => integer_to_binary(transit_table_value:positive(Object)), <<"plan">> => transit_unified_query:plan(Plan)}})),
-    #transit_query_job{result = transit_sdk_value:counter(maps:get(<<"result">>, Value)), correlation = transit_table_value:positive(transit_sdk_value:wide(maps:get(<<"correlation">>, Value))), source = transit_station_value:version(maps:get(<<"source">>, Value))} end).
+    Value = maps:get(<<"query">>, transit_turn:raw(Turn, #{<<"query_start">> => #{<<"id">> => integer_to_binary(transit_catalog_value:positive(Object)), <<"plan">> => transit_unified_query:plan(Plan)}})),
+    #transit_query_job{result = transit_sdk_value:counter(maps:get(<<"result">>, Value)), correlation = transit_catalog_value:positive(transit_sdk_value:wide(maps:get(<<"correlation">>, Value))), source = transit_station_value:version(maps:get(<<"source">>, Value))} end).
 close(Turn, Result, Reason) -> transit_turn:access(Turn, false, fun() ->
     transit_turn:raw(Turn, #{<<"query_close">> => #{<<"result">> => transit_sdk_value:counter(Result), <<"reason">> => transit_station_value:enum(Reason, [cancelled, denied])}}), ok end).
 result(Turn, Correlation) -> transit_turn:access(Turn, false, fun() -> {transit_result, Turn, transit_sdk_value:integer(Correlation, 1, 18446744073709551615)} end).
@@ -18,9 +18,9 @@ read_manifest(Turn, Correlation) ->
     #transit_process{realm = Realm} = maps:get(process, transit_turn:data(Turn)),
     #transit_manifest{result = maps:get(<<"result">>, Value), source = #transit_process{realm = Realm, pid = maps:get(<<"source">>, Value)},
         destination = #transit_process{realm = Realm, pid = maps:get(<<"destination">>, Value)},
-        correlation = transit_sdk_value:wide(maps:get(<<"correlation">>, Value)), table = transit_table_value:positive(transit_sdk_value:wide(maps:get(<<"table">>, Value))),
+        correlation = transit_sdk_value:wide(maps:get(<<"correlation">>, Value)), table = transit_catalog_value:positive(transit_sdk_value:wide(maps:get(<<"table">>, Value))),
         policy_revision = transit_sdk_value:wide(maps:get(<<"policy_revision">>, Value)), basis = #transit_table_basis{resource = #transit_resource{realm=Realm,resource=transit_sdk_value:counter(maps:get(<<"resource">>,maps:get(<<"basis">>,Value)))},
-            revision=transit_sdk_value:counter(maps:get(<<"revision">>,maps:get(<<"basis">>,Value))),object=transit_table_value:positive(transit_sdk_value:wide(maps:get(<<"table">>,Value))),head=transit_station_value:digest(maps:get(<<"head">>,maps:get(<<"basis">>,Value)))},
+            revision=transit_sdk_value:counter(maps:get(<<"revision">>,maps:get(<<"basis">>,Value))),object=transit_catalog_value:positive(transit_sdk_value:wide(maps:get(<<"table">>,Value))),head=transit_station_value:digest(maps:get(<<"head">>,maps:get(<<"basis">>,Value)))},
         plan = transit_station_value:digest(maps:get(<<"plan">>, Value)), segments = transit_sdk_value:wide(maps:get(<<"segments">>, Value)),
         byte_count = transit_sdk_value:wide(maps:get(<<"bytes">>, Value)), rows = transit_sdk_value:wide(maps:get(<<"rows">>, Value)),
         chain = transit_station_value:digest(maps:get(<<"chain">>, Value)), schema = transit_station_value:digest(maps:get(<<"schema">>, Value))}.

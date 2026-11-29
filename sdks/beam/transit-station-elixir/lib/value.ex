@@ -33,7 +33,6 @@ defmodule Transit.Station.Sdk.Value do
   def convert({:transit_turn, _, _, _} = v), do: %S.Turn{native: v}
   def convert({:transit_state, _, _} = v), do: %S.State{native: v}
   def convert({:transit_source, _, _} = v), do: %S.Source{native: v}
-  def convert({:transit_table, _, _, _, _} = v), do: %S.Table{native: v}
   def convert({:transit_result, _, _} = v), do: %S.ResultReader{native: v}
   def convert({:transit_key, name, codec}), do: %S.Key{name: name, codec: codec}
 
@@ -101,8 +100,6 @@ defmodule Transit.Station.Sdk.Value do
       completed_input: convert(completed)
     }
 
-  def convert({:transit_table_mutation, _} = v), do: %S.TableMutation{native: v}
-  def convert({:transit_table_reference, _} = v), do: %S.TableMutationReference{native: v}
 
   def convert(
         {:transit_table_status, reference, state, route, admitted, completed, counts, rejection,

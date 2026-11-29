@@ -42,14 +42,7 @@ messages. All codec calls within state operations are guarded against reentry.
 A failed read poisons the private turn even if the handler catches its error.
 A missing optional value is not a failed read.
 
-`transit_table:open/2` discovers a general catalog schema by full-width object ID.
-Rows contain stable identities and logical cells. `get/2` reads an identity;
-`get_key/2` reads a composite primary key. Both distinguish `missing` from
-`{found, #transit_row{}}`. `page/1,2,3` returns at most eight rows and an explicit
-continuation. [Typed handler Tables](tables.md) describes creation, exact saved
-mutation steps and limits. `retain/1`, `open_version/2` and `release/2` expose
-shared retained-read semantics; a retained source remains read-only and grant
-checks still apply.
+Declared behaviors use typed key reads and parameterized Table DML through their scoped turn. See [Tables in a declared behavior](tables.md).
 
 `cast/4`, `call/5`, `reply/3`, `require_reply/4` and `cancel_call/2` preserve
 message/admission, input-derived correlation and advisory cancellation
