@@ -4,12 +4,14 @@ from dataclasses import dataclass
 import json
 import os
 from pathlib import Path
+import signal
 import subprocess
 import tempfile
 
 from sdk.direct_sdk_catalog import install_beam, install_c, install_dotnet, install_java, install_node, install_python, install_ruby, install_rust
 from sdk.paths import ROOT
 from storage.tables.direct_table_service import run
+from runtime.station.transactional import CapacityProxy
 
 
 @dataclass
@@ -19,7 +21,7 @@ class Application:
     env: dict
     directory: Path
 
-    def consume(self, role, url, seed, binding, peer):
+    def start(self, role, url, seed, binding, peer):
         if self.language in ('java', 'c', 'cpp'):
             args = [url, role, seed, binding, peer, '1']
             if self.language == 'java':
@@ -32,7 +34,17 @@ class Application:
             config.write_text(json.dumps(settings))
             args = [role, config] if self.language == 'python' else [config, role]
             args.extend(['--commits', '1'])
-        subprocess.run([*self.command, *args], env=self.env, cwd=self.directory, check=True, timeout=180)
+        return subprocess.Popen([*self.command, *args], env=self.env, cwd=self.directory, start_new_session=True)
+
+    def consume(self, *args):
+        with self.start(*args) as child:
+            try:
+                code = child.wait(timeout=180)
+                if code:
+                    raise subprocess.CalledProcessError(code, child.args)
+            finally:
+                if child.poll() is None:
+                    os.killpg(child.pid, signal.SIGKILL)
 
 
 def applications(language, packages, root):
@@ -111,7 +123,65 @@ def schedule(caller, profile, url, restart, first, replacement, *, swap):
         seed = fixture('service.seed' if role == 'service' else 'requester.seed')
         host.consume(role, url, seed, fixture(role), fixture(peer))
 
-    consume(first, 'service')
+    # Hold the signed reply after the authority accepts it and kill the entire
+    # installed caller (including a language port) before it can observe it.
+    service = json.loads(original['service'])
+    control = int(service['actor']['control']['object']['object'])
+    service_args = (fixture('service.seed'), fixture('service'), fixture('requester'))
+    original_decision = {}
+
+    def read_reply(action, result):
+        get = action.get('kv', {}).get('get')
+        return bool(get and int(get['object']['object']) == control and 'value' in result['kv'])
+
+    def commit_reply(action, result):
+        settling = action.get('transaction', {}).get('settle')
+        if not settling or settling['command'] != 'commit':
+            return False
+        decision = result['transaction']['status']['observation'].get('decided')
+        if not decision or decision['outcome'] != 'committed':
+            return False
+        original_decision.update(key=settling['key'], operation=settling['operation'], decision=decision)
+        return True
+
+    def validated(check):
+        def inspect(envelope, response):
+            action = envelope.get('action')
+            if isinstance(action, dict):
+                return check(action, response['result'])
+            return False
+        return inspect
+
+    def lose_reply(host, check):
+        with CapacityProxy(url, hold_direct=validated(check)) as proxy:
+            with host.start('service', proxy.url, *service_args) as child:
+                try:
+                    assert proxy.stopped.wait(timeout=90), 'Missing accepted signed reply'
+                    assert child.poll() is None
+                finally:
+                    if child.poll() is None:
+                        os.killpg(child.pid, signal.SIGKILL)
+                    child.wait(timeout=15)
+            assert child.returncode == -signal.SIGKILL
+        restart()
+
+    lose_reply(first, read_reply)
+    lose_reply(first, commit_reply)
+    recovered = []
+
+    def recovery_reply(action, result):
+        request = action.get('transaction', {}).get('recover')
+        if request:
+            assert request['key'] == original_decision['key']
+            assert request['work']['settle']['operation'] == original_decision['operation']
+            observed = result['transaction']['recovered']['status']['observation']['decided']
+            assert observed == original_decision['decision']
+            recovered.append(observed)
+        return False
+
+    with CapacityProxy(url, hold_direct=validated(recovery_reply)) as proxy:
+        replacement.consume('service', proxy.url, *service_args)
+    assert recovered, 'Replacement did not recover its original committed transaction'
     consume(replacement, 'requester')
     restart()
     consume(replacement if swap else first, 'service')
@@ -144,7 +214,7 @@ def schedule(caller, profile, url, restart, first, replacement, *, swap):
     observe(3, [])
     assert all(fixture(role).read_bytes() == saved for role, saved in original.items())
     print(f'Installed {first.language}/{replacement.language} examples completed 7 signed turns across replacements.', flush=True)
-    return {'service': first.language, 'requester': replacement.language, 'turns': 7, 'total': str(amount)}
+    return {'service': first.language, 'requester': replacement.language, 'turns': 7, 'total': str(amount), 'lost_read_reply': True, 'recovered_commit': True}
 
 
 def ring(node, caller, packages):

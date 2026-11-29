@@ -9,8 +9,10 @@ Executable installed examples are available in [Python](python/README.md),
 [.NET](dotnet/README.md), [Erlang](erlang/README.md) and [Elixir](elixir/README.md).
 The [installed example schedule](../../tests/sdk/station_examples.py) checks a
 counter call across process replacements and three queued mutations of a
-declared Table. It runs with both C and C++ hosts and with Erlang and Elixir
-hosts replacing one another. The earlier
+declared Table. The schedule kills the service and authority after a signed
+read, then again after settlement commits but before the service receives its
+reply. A replacement process opens the original binding and verifies the
+transaction identity and decision before consuming the next input. The earlier
 [language-ring qualification](https://github.com/spoke-sh/transit/blob/f769f960618e53ce10ab3f1c016dc9f489b237e3/docs/history/qualification/verification.md#public-sdk-interoperability)
 records results for the runtime revision identified there.
 
