@@ -25,10 +25,10 @@ module Transit
           end
         end
       end
-      def codec(action, native_host, release: false)
+      def codec(action, native_host)
         worker = Internal::Worker.new { Bridge.local(native_host) }
         begin
-          worker.call { |bridge| bridge.http_codec(action, release: release) }
+          worker.call { |bridge| bridge.http_codec(action) }
         ensure
           worker.close
         end
@@ -98,7 +98,7 @@ module Transit
     def self.decode_http_reply(realm, bytes, native_host: nil)
       Internal.integer(realm)
       bytes = Internal.bytes(bytes, 232)
-      result = HttpValue.codec({ 'outcome' => bytes.unpack1('H*') }, native_host, release: bytes.start_with?('HTK1'.b))
+      result = HttpValue.codec({ 'outcome' => bytes.unpack1('H*') }, native_host)
       return HttpRejected.new(reason: result.fetch('rejected').fetch('reason').to_sym, diagnostic: result.fetch('rejected').fetch('diagnostic')) if result.key?('rejected')
       if result.key?('released')
         value = result.fetch('released')
@@ -129,36 +129,6 @@ module Transit
           Station.decode_http_reply(@realm, bytes, native_host: @native_host)
         else @application.decode(bytes)
         end
-      end
-    end
-    HttpPart = Data.define(:kind, :data, :complete) do
-      def initialize(kind:, data:, complete:)
-        super(kind: kind, data: Internal.bytes(data, 256).freeze, complete: Internal.boolean(complete))
-      end
-      def inspect = "#<Transit::Station::HttpPart #{kind} complete=#{complete}>"
-    end
-    class HttpReader
-      attr_reader :complete
-      def initialize(identity, &call)
-        @identity, @call, @complete, @closed = identity, call, false, false
-      end
-      def read
-        raise Closed, 'HTTP reader is closed' if @closed
-        value = @call.call({ 'next' => @identity }).fetch('part')
-        if value.nil?
-          raise IncompatibleNative, 'HTTP reader ended without verified completion' unless @complete
-          return nil
-        end
-        part = HttpPart.new(kind: value.fetch('kind').to_sym, data: Internal.unhex(value.fetch('bytes'), 256), complete: value.fetch('complete'))
-        @complete = part.complete
-        part
-      end
-      def close
-        unless @closed
-          raise IncompatibleNative, 'HTTP reader disposal failed' unless @call.call({ 'close' => @identity }).fetch('closed')
-          @closed = true
-        end
-        nil
       end
     end
   end

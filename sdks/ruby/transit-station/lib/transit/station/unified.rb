@@ -2,6 +2,13 @@
 module Transit
   module Station
     # Typed callers over the shared signed v1 query implementation.
+    DocumentReference = Data.define(:resource, :document, :epoch, :type_revision, :revision) do
+      def initialize(resource:, document:, epoch:, type_revision:, revision:)
+        raise ArgumentError, 'Expected ResourceRef' unless resource.is_a?(ResourceRef)
+        super(resource: resource, document: Internal.integer(document, max: U64_MAX), epoch: Internal.integer(epoch, max: U64_MAX),
+          type_revision: Internal.integer(type_revision, max: (1 << 32)-1), revision: Internal.integer(revision, min: 0, max: U64_MAX))
+      end
+    end
     module Unified
       DECODER_TYPES = %i[int64 uint64 float64 boolean utf8 binary].freeze
       STATES = %i[missing null type_error value conflict].freeze

@@ -74,13 +74,6 @@ module Transit
       QUEUE_CODEC = QueueCodec.new.freeze
       WORK_CODEC = WorkCodec.new.freeze
       OUTCOME_CODEC = OutcomeCodec.new.freeze
-      QUEUE = Station::Key.new('table.queue'.b, codec: QUEUE_CODEC)
-      def self.key(prefix, identity, codec)
-        Examples.integer(identity, 1, INITIAL)
-        Station::Key.new(format('%s%016x', prefix, identity).b, codec: codec)
-      end
-      def self.work_key(identity) = key('table.work.', identity, WORK_CODEC)
-      def self.outcome_key(identity) = key('table.done.', identity, OUTCOME_CODEC)
     end
   end
 end

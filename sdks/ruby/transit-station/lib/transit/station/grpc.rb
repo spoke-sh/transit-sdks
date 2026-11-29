@@ -29,10 +29,10 @@ module Transit
     end
     module GrpcValue
       module_function
-      def codec(action, native_host, release: false)
+      def codec(action, native_host)
         worker = Internal::Worker.new { Bridge.local(native_host) }
         begin
-          worker.call { |bridge| bridge.grpc_codec(action, release: release) }
+          worker.call { |bridge| bridge.grpc_codec(action) }
         ensure
           worker.close
         end
@@ -95,7 +95,7 @@ module Transit
     def self.decode_grpc_reply(realm, bytes, native_host: nil)
       Internal.integer(realm)
       bytes = Internal.bytes(bytes, 232)
-      result = GrpcValue.codec({ 'outcome' => bytes.unpack1('H*') }, native_host, release: bytes.start_with?('GRK1'.b))
+      result = GrpcValue.codec({ 'outcome' => bytes.unpack1('H*') }, native_host)
       return GrpcRejected.new(reason: result.fetch('rejected').fetch('reason').to_sym, diagnostic: result.fetch('rejected').fetch('diagnostic')) if result.key?('rejected')
       if result.key?('released')
         value = result.fetch('released')
@@ -126,36 +126,6 @@ module Transit
           Station.decode_grpc_reply(@realm, bytes, native_host: @native_host)
         else @application.decode(bytes)
         end
-      end
-    end
-    GrpcPart = Data.define(:kind, :data, :complete) do
-      def initialize(kind:, data:, complete:)
-        super(kind: kind, data: Internal.bytes(data, 256).freeze, complete: Internal.boolean(complete))
-      end
-      def inspect = "#<Transit::Station::GrpcPart #{kind} complete=#{complete}>"
-    end
-    class GrpcReader
-      attr_reader :complete
-      def initialize(identity, &call)
-        @identity, @call, @complete, @closed = identity, call, false, false
-      end
-      def read
-        raise Closed, 'RPC reader is closed' if @closed
-        value = @call.call({ 'next' => @identity }).fetch('part')
-        if value.nil?
-          raise IncompatibleNative, 'RPC reader ended without verified completion' unless @complete
-          return nil
-        end
-        part = GrpcPart.new(kind: value.fetch('kind').to_sym, data: Internal.unhex(value.fetch('bytes'), 256), complete: value.fetch('complete'))
-        @complete = part.complete
-        part
-      end
-      def close
-        unless @closed
-          raise IncompatibleNative, 'RPC reader disposal failed' unless @call.call({ 'close' => @identity }).fetch('closed')
-          @closed = true
-        end
-        nil
       end
     end
   end

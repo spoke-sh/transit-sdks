@@ -5,7 +5,7 @@ import shutil
 import subprocess
 import sys
 
-from sdk.direct_sdk_catalog import install_node, install_python
+from sdk.direct_sdk_catalog import install_node, install_python, install_ruby
 from sdk.paths import ROOT
 from storage.tables.direct_table_service import run
 
@@ -20,6 +20,10 @@ def exercise(language, packages, caller, profile, url, restart):
         env, _ = install_node(packages, root)
         host = root / 'behavior_host.mjs'
         command = ['node', host]
+    elif language == 'ruby':
+        env, _ = install_ruby(packages, root)
+        host = root / 'behavior_host.rb'
+        command = ['ruby', host]
     else:
         raise ValueError('Unknown installed Station behavior host: ' + language)
     shutil.copy2(ROOT / 'tests/sdk/consumers' / language / host.name, host)

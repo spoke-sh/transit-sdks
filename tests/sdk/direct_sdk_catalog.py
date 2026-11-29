@@ -157,8 +157,7 @@ def exercise_node(packages, root, authority, service, profile, restart, policy):
     schedule(target, ('node',), connect, restart, policy, historical_catalog=True)
 
 
-def exercise_ruby(packages, root, authority, service, profile, restart, policy):
-    target = root / 'installed-ruby'
+def install_ruby(packages, target):
     target.mkdir()
     default = subprocess.check_output(['ruby', '-rrubygems', '-e', 'puts Gem.default_dir'], text=True).strip()
     env = {k: v for k, v in os.environ.items() if k not in ('RUBYLIB', 'RUBYOPT', 'GEM_HOME', 'GEM_PATH', 'TRANSIT_HOST', 'TRANSIT_LIBRARY_DIR')}
@@ -175,6 +174,12 @@ def exercise_ruby(packages, root, authority, service, profile, restart, policy):
     installed = target / 'gems/gems/transit-station-0.0.1/lib/transit/station'
     for filename in ('catalog.rb', 'catalog_values.rb', 'bridge.rb', 'contract.json', 'schemas.json'):
         assert (installed / filename).read_bytes() == (ROOT / 'sdks/ruby/transit-station/lib/transit/station' / filename).read_bytes(), 'Rebuild matching Ruby gems'
+    return env, artifacts
+
+
+def exercise_ruby(packages, root, authority, service, profile, restart, policy):
+    target = root / 'installed-ruby'
+    env, _ = install_ruby(packages, target)
     for test in ('ruby_catalog_values.rb', 'ruby_schema_values.rb', 'ruby_catalog_sdk.rb'):
         shutil.copy2(ROOT / 'tests/sdk/consumers/ruby' / test, target / test)
     subprocess.run(['ruby', str(target / 'ruby_catalog_values.rb')], env=env, cwd=target, check=True)

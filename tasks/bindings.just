@@ -231,13 +231,11 @@ ruby-sdk-test: ruby-build
     ruby -c sdks/ruby/transit-station/lib/transit/station/values.rb
     ruby -c sdks/ruby/transit-station/lib/transit/station/bridge.rb
     ruby -c sdks/ruby/transit-station/lib/transit/station/http.rb
-    ruby -c sdks/ruby/transit-station/lib/transit/station/turn.rb
-    ruby -c sdks/ruby/transit-station/lib/transit/station/table.rb
-    ruby -c sdks/ruby/transit-station/lib/transit/station/query.rb
+    ruby -c sdks/ruby/transit-station/lib/transit/station/behavior.rb
     ruby -c sdks/ruby/transit-station/lib/transit/station/catalog_values.rb
     ruby -c sdks/ruby/transit-station/lib/transit/station/logical.rb
     ruby -c sdks/ruby/transit-station/lib/transit/station/catalog.rb
-    ruby -c sdks/ruby/transit-station/lib/transit/station/runner.rb
+    ruby -c sdks/ruby/transit-station/lib/transit/station/replay.rb
     ruby -c examples/station-sdk/ruby/lib/transit/sdk_examples.rb
     ruby -c examples/station-sdk/ruby/lib/transit/sdk_examples/codecs.rb
     ruby -c examples/station-sdk/ruby/bin/transit-ruby-counter
@@ -591,6 +589,7 @@ direct-catalog-ruby:
         python3 -B tests/runner/launch.py tests/sdk/package_phase.py ruby python3 -B bindings/build_ruby.py .cache/bindings/ReleaseSafe/ruby transit-native-client transit-client transit-native-station transit-station --native-prefix "$native_prefix"
     fi
     python3 -B tests/runner/launch.py tests/sdk/domain.py catalog sdk-ruby .cache/bindings/ReleaseSafe/ruby
+    python3 -B tests/runner/launch.py tests/sdk/domain.py behavior ruby .cache/bindings/ReleaseSafe/ruby
 
 # Installed Ruby catalog caller with immutable values and joined worker ownership.
 catalog-ruby: direct-catalog-ruby
