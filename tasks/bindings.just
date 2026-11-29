@@ -595,6 +595,7 @@ direct-catalog-ruby:
     fi
     python3 -B tests/runner/launch.py tests/sdk/domain.py catalog sdk-ruby .cache/bindings/ReleaseSafe/ruby
     python3 -B tests/runner/launch.py tests/sdk/domain.py behavior ruby .cache/bindings/ReleaseSafe/ruby
+    python3 -B tests/runner/launch.py tests/sdk/domain.py capture ruby .cache/bindings/ReleaseSafe/ruby
 
 # Installed Ruby catalog caller with immutable values and joined worker ownership.
 catalog-ruby: direct-catalog-ruby

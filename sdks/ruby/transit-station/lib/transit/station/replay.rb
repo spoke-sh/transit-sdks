@@ -32,6 +32,7 @@ module Transit
           def initialize(reference, policy, &call)
             raise ArgumentError, 'Expected a replay reference' unless reference.is_a?(Reference)
             raise ArgumentError, 'Unknown replay policy' unless %i[captured require_unredacted].include?(policy)
+            @guard = Mutex.new
             @call = call
             opened = Values.result(call.call({ 'open' => JSON.parse(reference.save).merge('policy' => policy.to_s) }), 'opened')
             @scope = Values.decimal(opened.fetch('scope')).to_s
@@ -45,8 +46,17 @@ module Transit
             end
           end
           def read
-            raise Closed, 'Exchange reader closed' unless @scope
-            return completion if completion
+            exclusive do
+              raise Closed, 'Exchange reader closed' if !@scope || @failed || completion
+              begin
+                next_item
+              rescue Exception
+                @failed = true
+                raise
+              end
+            end
+          end
+          def next_item
             kind, value = Values.variant(@call.call({ 'next' => @scope }))
             case kind
             when 'member'
@@ -72,10 +82,22 @@ module Transit
               raise IncompatibleNative, 'Missing Exchange terminal'
             end
           end
+          private :next_item
           def close
-            return unless @scope
-            raise IncompatibleNative, 'Missing Exchange reader closure' unless @call.call({ 'close' => @scope }) == { 'closed' => {} }
-            @scope = nil
+            exclusive do
+              return unless @scope
+              raise IncompatibleNative, 'Missing Exchange reader closure' unless @call.call({ 'close' => @scope }) == { 'closed' => {} }
+              @scope = nil
+            end
+          end
+          private
+          def exclusive
+            raise Busy, 'Exchange reader is in use' unless @guard.try_lock
+            begin
+              yield
+            ensure
+              @guard.unlock
+            end
           end
         end
       end

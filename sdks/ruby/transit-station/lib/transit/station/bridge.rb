@@ -53,6 +53,9 @@ module Transit
         mutation = %w[bootstrap open finish fail retry_blocked release_input].any? { |tag| action.key?(tag) }
         port.request({ 'behavior' => action }, phase: :behavior, mutation: mutation, response: 'BehaviorResult')
       end
+      def capture(action)
+        port.request({ 'capture' => action }, phase: :capture, mutation: true, response: 'CaptureResult')
+      end
       def replay(action)
         port.request({ 'replay' => action }, phase: :replay, response: 'ReplayResult')
       end

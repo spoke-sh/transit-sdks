@@ -5,7 +5,7 @@ import subprocess
 import sys
 
 from runtime.station.transactional_rpc import METHODS, qualify
-from sdk.direct_sdk_catalog import c_application, install_c, install_java, install_node, install_python
+from sdk.direct_sdk_catalog import c_application, install_c, install_java, install_node, install_python, install_ruby
 from sdk.consumers.c.capture_fixture import inputs
 from sdk.paths import ROOT
 from storage.tables.direct_table_service import run
@@ -21,6 +21,10 @@ def exercise(worker, language, packages, caller, profile, url, restart):
         env, _ = install_node(packages, root)
         host = root / 'capture_host.mjs'
         command = ['node', host]
+    elif language == 'ruby':
+        env, _ = install_ruby(packages, root)
+        host = root / 'capture_host.rb'
+        command = ['ruby', host]
     elif language == 'java':
         env, java = install_java(packages, root, ('CaptureHost.java',))
         command = [*java, 'CaptureHost']
@@ -30,11 +34,11 @@ def exercise(worker, language, packages, caller, profile, url, restart):
         command = [c_application(root, (env, prefix), language, source)]
     else:
         raise ValueError('Unknown installed capture caller: ' + language)
-    if language in ('python', 'node'):
+    if language in ('python', 'node', 'ruby'):
         shutil.copy2(ROOT / 'tests/sdk/consumers' / language / host.name, host)
 
     def consumer(phase, endpoint, base):
-        extra = inputs(phase, base) if language in ('c', 'cpp', 'java') else []
+        extra = inputs(phase, base) if language in ('c', 'cpp', 'java', 'ruby') else []
         subprocess.run([*command, phase, endpoint, base, *extra], cwd=root, env=env,
                        check=True, timeout=180)
 

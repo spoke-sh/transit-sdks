@@ -21,7 +21,7 @@ module Transit
             @principal = Values.decimal(activation.fetch('principal'), min: 0)
             @pid = Values.decimal(actor.fetch('pid'))
             @table_name = Values.name(actor.fetch('table_name')).freeze
-            unless activation['realm'] == connection.scope.resource.realm.to_s && activation['pid'] == actor['pid'] &&
+            unless activation['realm'] == connection.scope.resource.realm.to_s && @principal == conn.fetch('principal') && activation['pid'] == actor['pid'] &&
                    activation['input'].nil? && activation['code'] == actor['code'] && activation['workload'] == actor['workload']
               raise ArgumentError, 'Foreign Station activation'
             end
@@ -173,6 +173,14 @@ module Transit
           end
           def put(key, value) = done({ 'put' => { 'key' => Behavior.blob(key), 'value' => Behavior.blob(value) } })
           def delete(key) = done({ 'delete' => Behavior.blob(key) })
+          def freeze_request(capture)
+            raise ArgumentError, 'Expected an Exchange declaration' unless capture.is_a?(Capture::Declaration)
+            done({ 'freeze_request' => capture.wire })
+          end
+          def complete_caller(capture)
+            raise ArgumentError, 'Expected an Exchange declaration' unless capture.is_a?(Capture::Declaration)
+            Capture::Outcome.read(work({ 'complete_caller' => capture.wire }))
+          end
           def journal(value) = done({ 'journal' => Behavior.blob(value) })
           def emit(value) = done({ 'emit' => Behavior.blob(value) })
           def table(sql, parameters: [])

@@ -1,0 +1,128 @@
+# frozen_string_literal: true
+module Transit
+  module Station
+    module Catalog
+      module Capture
+        class Declaration
+          attr_reader :save, :protocol, :max_members
+          def self.restore(saved)
+            value = Values.parse(Values.text(saved, 16_384))
+            new(value)
+          end
+          def initialize(value)
+            Values.validate('CaptureAction', { 'create' => value })
+            Values.definition(value.fetch('definition'))
+            %w[namespace id pid deadline_ms].each { |key| Values.decimal(value.fetch(key)) }
+            Values.decimal(value.fetch('writer'), min: 0)
+            %w[endpoint policy].each { |key| Values.digest_hex(value.fetch(key)) }
+            @protocol = {1 => :http, 2 => :grpc}.fetch(value.fetch('protocol'))
+            limits = value.fetch('limits')
+            @max_members = Internal.integer(limits.fetch('segments'), max: (1 << 32) - 1)
+            Internal.integer(limits.fetch('segment_bytes'), max: (1 << 32) - 1)
+            Values.decimal(limits.fetch('capture_bytes'))
+            @save = Values.text(JSON.generate(value), 16_384)
+            freeze
+          end
+          def wire = Values.parse(save)
+          def replay(chain) = Replay::Reference.new(capture: wire, chain: chain)
+        end
+
+        class Request
+          attr_reader :declaration
+          def initialize(declaration:, route:, trust_digest:, metadata:, data:)
+            raise ArgumentError, 'Expected an Exchange declaration' unless declaration.is_a?(Declaration)
+            @declaration = declaration
+            route = Values.parse(Values.text(route, 65_536))
+            raise ArgumentError, 'Use the installed trust digest' unless route.fetch('endpoint').fetch('ca_file', nil).nil?
+            @route = JSON.generate(route).freeze
+            @trust = trust_digest && Values.digest_hex(trust_digest).unpack1('H*').freeze
+            @metadata = Internal.bytes(metadata, 8192).freeze
+            raise ArgumentError, 'Expected canonical request metadata' if @metadata.empty?
+            @data = Internal.bytes(data, declaration.protocol == :grpc ? 65_544 : 65_536).freeze
+            freeze
+          end
+          def wire(ordinal)
+            ordinal = Internal.integer(ordinal, min: 0, max: declaration.max_members - 1)
+            field = declaration.protocol == :grpc ? 'batch' : 'body'
+            { 'capture' => declaration.wire, 'ordinal' => ordinal, 'trust_digest' => @trust,
+              'request' => { declaration.protocol.to_s => { 'route' => Values.parse(@route),
+                'metadata' => Behavior.blob(@metadata), field => { 'base64' => Base64.strict_encode64(@data) } } } }
+          end
+          def inspect = '#<Transit::Station::Catalog::Capture::Request>'
+        end
+
+        Receipt = Data.define(:declaration, :ordinal, :last)
+        Terminal = Data.define(:ordinal, :kind, :code)
+        Failure = Data.define(:reason, :prefix)
+        Outcome = Data.define(:declaration, :effect, :attempt, :disposition, :coverage, :terminal, :failure) do
+          def self.read(response)
+            row = Values.result(response, 'outcome')
+            coverage = Replay::Coverage.read(row.fetch('coverage'))
+            terminal = row.fetch('terminal')&.then do |entry|
+              ordinal = Internal.integer(entry.fetch('ordinal'), min: 0, max: (1 << 32)-1)
+              raise IncompatibleNative, 'Terminal ordinal differs from capture coverage' unless ordinal + 1 == coverage.members
+              Terminal.new(ordinal: ordinal, kind: Internal.integer(entry.fetch('kind')), code: Internal.integer(entry.fetch('code')))
+            end
+            disposition = Values.enum(row.fetch('disposition'), %i[observed closed_unknown cancelled abandoned])
+            effect = row.fetch('effect')&.then { |v| Values.decimal(v) }
+            attempt = row.fetch('attempt')&.then { |v| Values.decimal(v) }
+            if disposition == :observed && !(effect && attempt && terminal)
+              raise IncompatibleNative, 'Observed Exchange has incomplete evidence'
+            end
+            failure = row.fetch('failure')&.then do |entry|
+              Failure.new(reason: Values.text(entry.fetch('cause').fetch('reason'), 128), prefix: Replay::Coverage.read(entry.fetch('prefix')))
+            end
+            new(declaration: Values.digest_hex(row.fetch('capture')).unpack1('H*').freeze, effect: effect,
+              attempt: attempt, disposition: disposition, coverage: coverage, terminal: terminal, failure: failure)
+          end
+        end
+
+        class Uncertain < UnknownOutcome
+          attr_reader :saved_action
+          def initialize(saved, cause)
+            @saved_action = saved
+            super('Inspect the original Exchange declaration and request member', phase: :capture,
+              status: cause.respond_to?(:status) ? cause.status : nil)
+          end
+        end
+      end
+
+      class Client
+        def create_capture(original) = capture_control('create', original)
+        def abandon_capture(original) = capture_control('abandon', original)
+        def retire_capture(original) = capture_control('retire', original)
+        def prepare_capture_member(request, ordinal)
+          raise ArgumentError, 'Expected an Exchange request' unless request.is_a?(Capture::Request)
+          capture_action({ 'prepare' => request.wire(ordinal) }) do |response|
+            member = Values.result(response, 'prepared')
+            raise IncompatibleNative, 'Foreign Exchange member receipt' unless member.fetch('ordinal') == ordinal
+            Capture::Receipt.new(declaration: Values.digest_hex(member.fetch('declaration')).unpack1('H*').freeze,
+              ordinal: ordinal, last: Internal.boolean(member.fetch('last')))
+          end
+        end
+        private
+        def capture_control(name, original)
+          raise ArgumentError, 'Expected an Exchange declaration' unless original.is_a?(Capture::Declaration)
+          capture_action({ name => original.wire }) do |response|
+            raise IncompatibleNative, 'Missing capture receipt' unless response == { 'done' => {} }
+            nil
+          end
+        end
+        def capture_action(action)
+          Values.validate('CaptureAction', action)
+          saved = JSON.generate(action).freeze
+          begin
+            response = @worker.call { |bridge| bridge.capture(action) }
+          rescue UnknownOutcome, NoMemoryError => cause
+            raise Capture::Uncertain.new(saved, cause), cause: cause
+          end
+          begin
+            yield response
+          rescue KeyError, TypeError, ArgumentError, IncompatibleNative, NoMemoryError => cause
+            raise Capture::Uncertain.new(saved, cause), cause: cause
+          end
+        end
+      end
+    end
+  end
+end
