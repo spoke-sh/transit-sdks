@@ -4,7 +4,14 @@ defmodule ElixirCaptureAdapter do
   defdelegate restore(bytes), to: Capture
   defdelegate protocol(declaration), to: Capture
   defdelegate max_members(declaration), to: Capture
-  defdelegate request(declaration, route, trust, prepared), to: Capture
+  def request(declaration, route, :undefined, {:transit_http_prepared, resource, ns, ref, meta, body}) do
+    Capture.request(declaration, route, nil, %Http.Prepared{resource: Client.convert(resource), namespace: ns, reference: ref, metadata: meta, body: body})
+  end
+  def request(declaration, route, :undefined, {:transit_grpc_prepared, resource, ns, ref, meta, batch}) do
+    Capture.request(declaration, route, nil, %Grpc.Prepared{resource: Client.convert(resource), namespace: ns, reference: ref, metadata: meta, batch: batch})
+  end
+  def request(declaration, route, trust, prepared), do: Capture.request(declaration, route, trust, prepared)
+  defdelegate preparation_failure(client, declaration), to: Capture
   defdelegate create(client, declaration), to: Capture
   defdelegate configure_attempts(client, declaration, limit), to: Capture
   defdelegate followup(client, parent, reason, child), to: Capture

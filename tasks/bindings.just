@@ -189,11 +189,7 @@ rust-build:
 
 # Stress installed Rust runner destruction on fresh malformed inputs.
 rust-lifetime cases="128": rust-build
-    #!/usr/bin/env bash
-    set -euo pipefail
-    native_prefix=$(python3 -B upstream/tests/runner/launch.py tests/harness/native_artifacts.py prepare clients --optimize ReleaseSafe)
-    authority_prefix=$(python3 -B upstream/tests/runner/launch.py tests/harness/native_artifacts.py prepare authority --optimize ReleaseSafe)
-    python3 -B tests/runner/launch.py tests/sdk/consumers/rust/rust_station_lifetime.py --cases {{quote(cases)}} --node "$authority_prefix/bin/transit" --cli "$native_prefix/tests/native-client-fixture" --library "$native_prefix/lib/libtransit_client.so" --artifacts .cache/bindings/ReleaseSafe/rust
+    python3 -B tests/runner/launch.py tests/sdk/domain.py rust-lifetime --cases {{quote(cases)}} --artifacts .cache/bindings/ReleaseSafe/rust
 
 # Build clean Rust consumers; run from the bindings shell.
 rust-sdk-test: rust-build
@@ -372,8 +368,13 @@ connector-outcomes: python-build node-build rust-build ruby-build c-build java-b
     python3 -B tests/runner/launch.py tests/sdk/sdk_grpc_runner.py "${authority_prefix}/bin/transit" "${native_prefix}/tests/native-client-fixture" "${native_prefix}/lib/libtransit_client.so" "${native_prefix}/bin/transit-station-grpc-worker" .cache/bindings/ReleaseSafe
 
 # Retain original accepted-call preparation failures across lost receipts and restart.
-connector-preparation: python-build
-    python3 -B tests/runner/launch.py tests/sdk/domain.py preparation .cache/bindings/ReleaseSafe/wheels
+connector-preparation: python-build node-build rust-build ruby-build c-build java-build dotnet-build beam-build
+    #!/usr/bin/env bash
+    set -euo pipefail
+    for language in python node rust ruby c cpp java dotnet erlang elixir; do
+        case "$language" in python) family=wheels;; cpp) family=c;; erlang|elixir) family=beam;; *) family=$language;; esac
+        python3 -B tests/runner/launch.py tests/sdk/domain.py preparation "$language" ".cache/bindings/ReleaseSafe/$family"
+    done
 
 # Crash after public RPC output commit and preserve a retired caller destination.
 grpc-faults: python-build

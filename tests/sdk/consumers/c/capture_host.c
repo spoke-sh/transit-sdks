@@ -231,23 +231,67 @@ static void replay(transit_station_catalog_client *client, transit_station_captu
     transit_station_replay_destroy(reader);
     free((void *)expected.data);
 }
+typedef struct {
+    transit_station_capture *targets[2];
+    transit_capture_preparation_failure originals[2];
+} refusals;
+
+static transit_sdk_error settle_refusals(void *opaque, transit_station_turn *turn, const transit_station_input *input) {
+    (void)input;
+    refusals *saved = opaque;
+    for (int i = 0; i < 2; ++i) {
+        transit_capture_preparation_failure actual;
+        checked(transit_station_turn_complete_preparation(turn, saved->targets[i], &actual));
+        assert(!memcmp(actual.proposal.bytes, saved->originals[i].proposal.bytes, 32));
+        assert(!strcmp(actual.diagnostic.json, saved->originals[i].diagnostic.json));
+    }
+    return transit_station_turn_put(turn, text_bytes("handled"), text_bytes("not_dispatched"));
+}
+static void preparation(transit_station_catalog_client *client, transit_station_binding *binding, const char *phase) {
+    refusals saved = {0};
+    for (int i = 0; i < 2; ++i) {
+        transit_sdk_bytes declaration = read_file(i ? "grpc.capture" : "http.capture");
+        checked(transit_station_capture_restore(declaration, &saved.targets[i]));
+        free((void *)declaration.data);
+        bool found;
+        if (!strcmp(phase, "refuse")) {
+            checked(transit_station_capture_create(client, saved.targets[i]));
+            checked(transit_station_capture_preparation_failure(client, saved.targets[i], &found, &saved.originals[i]));
+            assert(!found);
+            transit_sdk_bytes bytes = read_file(i ? "grpc.member" : "http.member");
+            transit_station_capture_request *request = NULL;
+            checked(transit_station_capture_request_restore(bytes, &request));
+            free((void *)bytes.data);
+            for (unsigned repeat = 0; repeat < 2; ++repeat) {
+                transit_capture_receipt receipt;
+                transit_sdk_error refusal = transit_station_capture_prepare_member(client, request, 0, &receipt);
+                assert(refusal.kind == TRANSIT_SDK_REJECTED && !strcmp(refusal.code,"exchange.preparation_failed"));
+                assert(!refusal.diagnostic_invalid && refusal.diagnostic.size);
+            }
+            transit_station_capture_request_destroy(request);
+        }
+        checked(transit_station_capture_preparation_failure(client, saved.targets[i], &found, &saved.originals[i]));
+        assert(found && strstr(saved.originals[i].diagnostic.json, i ? "InvalidGrpcBatch" : "InvalidHttpRequest"));
+    }
+    if (!strcmp(phase,"complete")) {
+        transit_station_behavior *session = NULL;
+        checked(transit_station_behavior_bind(client,binding,&session));
+        transit_station_step_result step = TRANSIT_STATION_RECOVERING;
+        for (int i=0;i<16 && step==TRANSIT_STATION_RECOVERING;i++)
+            checked(transit_station_behavior_step(session,TRANSIT_STATION_BLOCK_INPUT,settle_refusals,&saved,&step));
+        assert(step==TRANSIT_STATION_COMMITTED);
+        transit_station_behavior_destroy(session);
+    }
+    for (int i=0;i<2;++i) transit_station_capture_destroy(saved.targets[i]);
+}
 int main(int argc, char **argv) {
-    assert(argc == 8);
+    assert(argc == 8 || argc == 4);
     const char *phase = argv[1];
     base = argv[3];
-    transit_sdk_bytes type = read_file("c-protocol");
-    assert(!strcmp((const char *)type.data,"http") || !strcmp((const char *)type.data,"grpc"));
-    transit_capture_protocol protocol = !strcmp((const char *)type.data,"http") ? TRANSIT_CAPTURE_HTTP : TRANSIT_CAPTURE_GRPC;
-    free((void *)type.data);
-    transit_sdk_bytes original = read_file("binding"), saved = read_file("c-declaration"), code = read_file("status");
+    transit_sdk_bytes original = read_file("binding");
     transit_station_binding *binding = NULL;
     checked(transit_station_binding_restore(original, &binding));
     free((void *)original.data);
-    transit_station_capture *capture = NULL;
-    checked(transit_station_capture_restore(saved, &capture));
-    free((void *)saved.data);
-    unsigned status = (unsigned)strtoul((const char *)code.data, NULL, 10);
-    free((void *)code.data);
     transit_station_catalog_connection connection;
     uint64_t principal;
     checked(transit_station_binding_connection(binding, &connection, &principal));
@@ -263,6 +307,22 @@ int main(int argc, char **argv) {
     config.timeout_ms = 10000;
     transit_station_catalog_client *client = NULL;
     checked(transit_station_catalog_open(&config, &credential, connection, NULL, &client));
+    if (argc == 4) {
+        preparation(client, binding, phase);
+        transit_station_binding_destroy(binding);
+        transit_station_catalog_client_destroy(client);
+        return 0;
+    }
+    transit_sdk_bytes type = read_file("c-protocol");
+    assert(!strcmp((const char *)type.data,"http") || !strcmp((const char *)type.data,"grpc"));
+    transit_capture_protocol protocol = !strcmp((const char *)type.data,"http") ? TRANSIT_CAPTURE_HTTP : TRANSIT_CAPTURE_GRPC;
+    free((void *)type.data);
+    transit_sdk_bytes saved = read_file("c-declaration"), code = read_file("status");
+    transit_station_capture *capture = NULL;
+    checked(transit_station_capture_restore(saved, &capture));
+    free((void *)saved.data);
+    unsigned status = (unsigned)strtoul((const char *)code.data, NULL, 10);
+    free((void *)code.data);
     if (!strcmp(phase, "attempts")) {
         checked(transit_station_capture_create(client, capture));
         checked(transit_station_capture_attempts(client, capture, 2));

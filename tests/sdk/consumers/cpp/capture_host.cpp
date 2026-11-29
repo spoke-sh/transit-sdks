@@ -42,14 +42,10 @@ template <typename F> void rejected(F action) {
 }
 } // namespace
 int main(int argc, char **argv) {
-    assert(argc == 8);
+    assert(argc == 8 || argc == 4);
     const std::string phase = argv[1], base = argv[3];
     const auto binding = Binding::restore(read(base, "binding"));
-    const auto original = Capture::restore(read(base, "c-declaration"));
     const auto [connection, actor] = binding.caller();
-    const auto type = read(base, "c-protocol");
-    const bool http = type == text("http");
-    assert(http || type == text("grpc"));
     const bool replay = phase == "replay";
     const uint64_t principal = replay ? std::stoull(argv[7]) : actor;
     if (replay)
@@ -58,6 +54,46 @@ int main(int argc, char **argv) {
         ClientConfig::growing(argv[2]),
         Credential(connection.scope.resource.realm(), principal, base + (replay ? ".c-reader-seed" : ".seed")),
         connection);
+    if (argc == 4) {
+        std::vector<std::pair<Capture,transit_capture_preparation_failure>> failures;
+        for (const auto &protocol : {std::string("http"), std::string("grpc")}) {
+            const auto target = Capture::restore(read(base,(protocol+".capture").c_str()));
+            if (phase == "refuse") {
+                target.create(client);
+                assert(!target.preparation_failure(client));
+                auto request = CaptureRequest::restore(read(base,(protocol+".member").c_str()));
+                for (int repeat=0;repeat<2;repeat++) {
+                    try { request.prepare(client,0); assert(false); }
+                    catch (const Error &e) {
+                        assert(e.detail().kind==TRANSIT_SDK_REJECTED && std::string(e.detail().code)=="exchange.preparation_failed");
+                        assert(e.detail().diagnostic.size && !e.detail().diagnostic_invalid);
+                    }
+                }
+            }
+            const auto failure = target.preparation_failure(client).value();
+            assert(std::strstr(failure.diagnostic.json, protocol=="http" ? "InvalidHttpRequest" : "InvalidGrpcBatch"));
+            failures.emplace_back(target,failure);
+        }
+        if (phase=="complete") {
+            auto session=Behavior::bind(client,binding);
+            Step step=Step::Recovering;
+            for (int i=0;i<16 && step==Step::Recovering;++i)
+                step=session.step([&](Turn &turn) {
+                    for (const auto &entry: failures) {
+                        auto actual=entry.first.complete_preparation(turn);
+                        assert(!std::memcmp(actual.proposal.bytes,entry.second.proposal.bytes,32));
+                        assert(!std::strcmp(actual.diagnostic.json,entry.second.diagnostic.json));
+                    }
+                    turn.put(text("handled"),text("not_dispatched"));
+                });
+            assert(step==Step::Committed);
+        }
+        return 0;
+    }
+    const auto original = Capture::restore(read(base, "c-declaration"));
+    const auto type = read(base, "c-protocol");
+    const bool http = type == text("http");
+    assert(http || type == text("grpc"));
     const auto code = read(base, "status");
     const auto status = std::stoul(std::string(code.begin(), code.end()));
     if (phase == "attempts") {

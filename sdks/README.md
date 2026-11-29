@@ -29,6 +29,15 @@ and `packages/` does not depend on SDKs. Board and its browser libraries remain
 runtime components. Shared Zig client, Station and binding implementations stay
 in `packages/zig/`. The Zig SDK re-exports their modules without copying source.
 
+Station capture callers can recover the original preparation failure for an
+accepted HTTP or finite gRPC input. The record identifies the input, proposed
+request and diagnostic. Repeating preparation returns that same refusal.
+A handler can settle it in a signed turn together with its application state
+and input progress. No connector dispatch occurs for that input. Node callers
+construct requests through the native codec and can also inspect and settle a
+refusal recorded by another caller. A transport timeout requires inspection
+of the original operation before reporting its outcome.
+
 Logical descriptor APIs recognize `CAPABILITY` so callers can inspect application
 Queue schemas. It has no public logical atom constructor. Ordinary logical value
 codecs, casts, comparisons and JSON/Arrow export reject capability values,

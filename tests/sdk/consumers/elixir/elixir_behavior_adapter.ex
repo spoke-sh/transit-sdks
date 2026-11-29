@@ -27,6 +27,7 @@ defmodule ElixirBehaviorAdapter do
   defdelegate table(turn, sql, parameters), to: Behavior
   defdelegate freeze_request(turn, declaration), to: Behavior
   defdelegate complete_caller(turn, declaration), to: Behavior
+  defdelegate complete_preparation(turn, declaration), to: Behavior
   defdelegate emit(turn, value), to: Behavior
   defdelegate journal(turn, value), to: Behavior
   def document_head(turn, id), do: result(Behavior.document_head(turn, id))
