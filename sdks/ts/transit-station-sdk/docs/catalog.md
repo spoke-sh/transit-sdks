@@ -212,3 +212,18 @@ result columns preserve the constraint. Wire descriptors require
 `max_characters`, using `null` for an unbounded field; missing or invalid
 metadata is rejected. Local descriptor codecs validate this metadata; shared
 Zig owns validation of values against the declared schema.
+
+## Document declarations
+
+`prepareDocument(name, identity, change)` freezes a `DocumentChange`. The
+create variant takes a schema, owner role, `DocumentPolicy` and `DocumentLimits`.
+Alter, rename and drop bind the exact interpretation from `lookupDocument`.
+Persist `DocumentOriginal.save()` before admission. The saved value can be
+restored with `DocumentOriginal.restore(text)` after reconnecting.
+
+`previewDocument(original)` checks the proposed declaration.
+`documentOperation(original, "admit")` submits it. Advance the same original
+with `"execute"` and a bounded step count until its phase is terminal. A
+completed creation includes the initialized partition count. `"inspect"`
+returns the recorded original result across rename and retirement. Current
+lookup returns the active name and schema.

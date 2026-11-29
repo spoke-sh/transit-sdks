@@ -109,8 +109,8 @@ policy revision. Pages contain at most eight entries and a complete continuation
 `Cursor`. Restore its exact saved fields and continue only that listing. Changed
 catalog cuts fail; start a fresh listing rather than mixing revisions. Table
 entries use independent accepted positions and report `Consistency::Independent`.
-Namespace administration, dependency controls and named KV/Document declarations
-use their owning public operations; this typed adapter does not expose them.
+Namespace administration, dependency controls and named KV declarations use
+their owning public operations.
 
 The blocking client owns one native worker and one loaded intent. Methods borrow
 it mutably, preventing concurrent calls in safe Rust. Move ownership into an
@@ -125,3 +125,18 @@ result columns preserve the constraint. Wire descriptors require
 `max_characters`, using `null` for an unbounded field; missing or invalid
 metadata is rejected. Local descriptor codecs validate this metadata; shared
 Zig owns validation of values against the declared schema.
+
+## Document declarations
+
+Construct a `catalog::document::Change` with the target schema, policy and
+limits for creation or the exact current interpretation for an alter, rename
+or drop. Call `prepare_document` and persist the returned `Original` before
+submission. `preview_document` checks the frozen declaration.
+`document_operation(&original, Command::Admit, 1)` admits it. Use
+`Command::Execute` and an explicit step budget while initialization is pending.
+The result includes the initialized partition count and resulting declaration.
+
+Restore the same original after a restart. `inspect_document` returns
+`Ok(None)` for an absent operation. A dispatch with an uncertain outcome carries
+`Recovery::Document`. `lookup_document` reads the current name, declaration and
+schema. Integration with a new name or definition uses a new operation ID.
