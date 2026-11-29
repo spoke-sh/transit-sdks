@@ -11,6 +11,7 @@ from transit_client.errors import IncompatibleNative, UncertainOperation, Unsupp
 from transit_client.types import integer, owned_bytes
 from . import catalog_values as v
 from . import document_catalog as documents
+from . import document_collection as collection
 from .catalog_values import (
     HistoryOperation as HistoryOperation,
     HistoryDirectory as HistoryDirectory,
@@ -60,7 +61,7 @@ from .catalog_values import (
 )
 
 T = TypeVar('T')
-Recovery: TypeAlias = documents.Original | SavedIntent | Reference | SnapshotAcquisition | Snapshot | HistorySelectionStep | HistoryAcquisition | HistoryControl
+Recovery: TypeAlias = collection.Acquisition | collection.Release | documents.Original | SavedIntent | Reference | SnapshotAcquisition | Snapshot | HistorySelectionStep | HistoryAcquisition | HistoryControl
 
 
 class Uncertain(UncertainOperation):
@@ -125,6 +126,39 @@ class _Queries:
                 result.basis.namespace != namespace or result.basis.name != name): raise ValueError('Changed requested Table')
             return result
         return _request({'lookup': dict(namespace=namespace, name=name)}, 'metadata', decode)
+
+    def prepare_document_collection(self, declaration: documents.Declaration, partition: int, operation: int,
+                                    budget: collection.Budget) -> collection.Acquisition:
+        return collection.prepare(self.connection, self.principal, declaration, partition, operation, budget)
+
+    def acquire_document_collection(self, original: collection.Acquisition, inspect_only: bool) -> _Request[collection.Receipt | None]:
+        saved = original._checked(self.connection, self.principal)
+        work = dict(collection_read=saved['request'])
+        action = dict(original=work) if inspect_only else dict(apply=dict(work=work, payload=None))
+        return _request({'documents': {'data': action}}, 'documents data',
+                        lambda value: collection.acquired(original, value, inspect_only), None if inspect_only else original)
+
+    def document_collection_cursor(self, receipt: collection.Receipt) -> _Request[collection.Cursor]:
+        raw = receipt._checked(self.connection, self.principal)['receipt']
+        return _request({'documents': {'data': dict(collection_cursor=raw)}}, 'documents data',
+                        lambda value: collection.initial_cursor(raw, value))
+
+    def document_collection_page(self, receipt: collection.Receipt, cursor: collection.Cursor) -> _Request[collection.Page]:
+        raw = receipt._checked(self.connection, self.principal)['receipt']
+        action = dict(receipt=raw, cursor=cursor._for(raw))
+        return _request({'documents': {'data': dict(collection_page=action)}}, 'documents data',
+                        lambda value: collection.page(raw, cursor, value))
+
+    def prepare_document_collection_release(self, receipt: collection.Receipt, operation: int) -> collection.Release:
+        receipt._checked(self.connection, self.principal)
+        return collection.prepare_release(receipt, operation)
+
+    def release_document_collection(self, original: collection.Release, inspect_only: bool) -> _Request[Position | None]:
+        raw = original._checked(self.connection, self.principal)
+        work = dict(collection_release=raw['release'])
+        action = dict(original=work) if inspect_only else dict(apply=dict(work=work, payload=None))
+        return _request({'documents': {'data': action}}, 'documents data',
+                        lambda value: collection.released(original, value, inspect_only), None if inspect_only else original)
 
     def prepare_document(self, name: str, identity: Identity, change: documents.Change) -> _Request[documents.Original]:
         action, decode = documents.prepare(self.connection, self.principal, name, identity, change)
@@ -434,6 +468,25 @@ class Client:
     def lookup(self, name: str, namespace: int = 1) -> Metadata | None:
         return self._call(self._queries.lookup(name, namespace))
 
+    def prepare_document_collection(self, declaration: documents.Declaration, partition: int, operation: int,
+                                    budget: collection.Budget) -> collection.Acquisition:
+        return self._queries.prepare_document_collection(declaration, partition, operation, budget)
+
+    def acquire_document_collection(self, original: collection.Acquisition, *, inspect_only: bool = False) -> collection.Receipt | None:
+        return self._call(self._queries.acquire_document_collection(original, inspect_only))
+
+    def document_collection_cursor(self, receipt: collection.Receipt) -> collection.Cursor:
+        return self._call(self._queries.document_collection_cursor(receipt))
+
+    def document_collection_page(self, receipt: collection.Receipt, cursor: collection.Cursor) -> collection.Page:
+        return self._call(self._queries.document_collection_page(receipt, cursor))
+
+    def prepare_document_collection_release(self, receipt: collection.Receipt, operation: int) -> collection.Release:
+        return self._queries.prepare_document_collection_release(receipt, operation)
+
+    def release_document_collection(self, original: collection.Release, *, inspect_only: bool = False) -> Position | None:
+        return self._call(self._queries.release_document_collection(original, inspect_only))
+
     def prepare_document(self, name: str, identity: Identity, change: documents.Change) -> documents.Original:
         return self._call(self._queries.prepare_document(name, identity, change))
 
@@ -578,6 +631,25 @@ class AsyncClient:
 
     async def lookup(self, name: str, namespace: int = 1) -> Metadata | None:
         return await self._call(self._owner._queries.lookup(name, namespace))
+
+    def prepare_document_collection(self, declaration: documents.Declaration, partition: int, operation: int,
+                                    budget: collection.Budget) -> collection.Acquisition:
+        return self._owner._queries.prepare_document_collection(declaration, partition, operation, budget)
+
+    async def acquire_document_collection(self, original: collection.Acquisition, *, inspect_only: bool = False) -> collection.Receipt | None:
+        return await self._call(self._owner._queries.acquire_document_collection(original, inspect_only))
+
+    async def document_collection_cursor(self, receipt: collection.Receipt) -> collection.Cursor:
+        return await self._call(self._owner._queries.document_collection_cursor(receipt))
+
+    async def document_collection_page(self, receipt: collection.Receipt, cursor: collection.Cursor) -> collection.Page:
+        return await self._call(self._owner._queries.document_collection_page(receipt, cursor))
+
+    def prepare_document_collection_release(self, receipt: collection.Receipt, operation: int) -> collection.Release:
+        return self._owner._queries.prepare_document_collection_release(receipt, operation)
+
+    async def release_document_collection(self, original: collection.Release, *, inspect_only: bool = False) -> Position | None:
+        return await self._call(self._owner._queries.release_document_collection(original, inspect_only))
 
     async def prepare_document(self, name: str, identity: Identity, change: documents.Change) -> documents.Original:
         return await self._call(self._owner._queries.prepare_document(name, identity, change))

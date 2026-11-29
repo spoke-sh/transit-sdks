@@ -8,7 +8,7 @@ from pathlib import Path
 import sys
 from transit_client import ResourceRef
 from transit_client.errors import TransitError
-from transit_station import catalog as m, document_catalog as docs, logical as l, relational as r
+from transit_station import catalog as m, document_catalog as docs, document_collection as col, logical as l, relational as r
 
 
 async def resolve(value): return await value if inspect.isawaitable(value) else value
@@ -106,6 +106,14 @@ async def run(mode, config_file):
                 meta = await resolve(client.lookup_document(document_name))
                 assert meta.schema == document_schema and meta.declaration == entry
                 assert entry.policy == policy and entry.limits == limits
+                acquisition = client.prepare_document_collection(entry, 0, object_id-1300, col.Budget(128, 65536, 4, 8192))
+                persist(root / 'collection-request.json', acquisition.save())
+                assert await resolve(client.acquire_document_collection(acquisition, inspect_only=True)) is None
+                pin = await resolve(client.acquire_document_collection(acquisition))
+                assert pin.position.next_lsn >= pin.changed_next_lsn
+                cursor = await resolve(client.document_collection_cursor(pin))
+                persist(root / 'collection-pin.json', pin.save())
+                persist(root / 'collection-cursor.json', cursor.save())
                 rows = tuple((m.Assignment(1, l.Present(l.Atom('signed', i))),
                               m.Assignment(2, l.Present(l.Atom('binary', bytes([i])*32768)))) for i in range(9))
                 work = await resolve(client.prepare(name, m.Identity(offset+2), m.Mutate(current.basis, m.Insert(rows), ingestion='bulk')))
@@ -128,6 +136,19 @@ async def run(mode, config_file):
                 assert observed_doc.phase == 'complete' and observed_doc.initialized == 1
                 meta = await resolve(client.lookup_document(document_name))
                 assert observed_doc.resulting == meta.declaration
+                original_pin = col.Acquisition.restore((root / 'collection-request.json').read_text())
+                pin = col.Receipt.restore((root / 'collection-pin.json').read_text())
+                cursor = col.Cursor.restore((root / 'collection-cursor.json').read_text())
+                assert await resolve(client.acquire_document_collection(original_pin, inspect_only=True)) == pin
+                page = await resolve(client.document_collection_page(pin, cursor))
+                assert not page.heads and page.cursor.coverage.complete and page.cursor.coverage.heads == 0
+                assert await resolve(client.document_collection_page(pin, page.cursor)) == page
+                release = client.prepare_document_collection_release(pin, object_id-1301)
+                persist(root / 'collection-release.json', release.save())
+                assert await resolve(client.release_document_collection(release, inspect_only=True)) is None
+                closed = await resolve(client.release_document_collection(release))
+                release = col.Release.restore((root / 'collection-release.json').read_text())
+                assert await resolve(client.release_document_collection(release, inspect_only=True)) == closed
                 successor = replace(meta.declaration.policy, frequent_path_threshold=16)
                 altered = await settle_document(await resolve(client.prepare_document(document_name, m.Identity(object_id-1001),
                     docs.Alter(meta.declaration.interpretation, successor, meta.declaration.limits))))

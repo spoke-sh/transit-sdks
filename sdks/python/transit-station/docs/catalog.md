@@ -218,3 +218,44 @@ result columns preserve the constraint. Wire descriptors require
 `max_characters`, using `null` for an unbounded field; missing or invalid
 metadata is rejected. Local descriptor codecs validate this metadata; shared
 Zig owns validation of values against the declared schema.
+
+## Direct Document declarations and retained membership
+
+Both catalog clients expose `prepare_document`, `preview_document`,
+`document_operation` and `lookup_document`. Pass a change from
+`transit_station.document_catalog` and persist the returned `Original.save()`
+before admission. After reconnecting, restore that original and inspect its
+phase. Execute the same original in bounded steps until the operation reaches
+a terminal disposition. Lookup returns the current declaration and schema.
+An alter, rename or drop binds the declaration's exact interpretation.
+
+A retained membership read selects one partition of an exact declaration.
+It includes live heads and tombstones. Persist the acquisition before issuing
+it, and persist the receipt and cursor when continuing after a restart.
+
+```python
+from transit_station import document_collection as collection
+
+original = client.prepare_document_collection(
+    declaration, partition=0, operation=read_id,
+    budget=collection.Budget(max_steps=256, max_bytes=65536, page_heads=4, page_bytes=8192),
+)
+save_original(original.save())
+receipt = client.acquire_document_collection(original)
+cursor = client.document_collection_cursor(receipt)
+while True:
+    page = client.document_collection_page(receipt, cursor)
+    consume(page.heads)
+    cursor = page.cursor
+    if cursor.coverage.complete:
+        break
+release = client.prepare_document_collection_release(receipt, operation=release_id)
+save_original(release.save())
+client.release_document_collection(release)
+```
+
+Here `save_original` and `consume` belong to the application. Use distinct
+operation IDs for acquisition and release. To resolve uncertainty, restore the
+corresponding original and pass `inspect_only=True` to its operation. An absent
+receipt is returned as `None`. A recovering partition raises
+`collection.Recovering` with its observed position and bounded work count.
