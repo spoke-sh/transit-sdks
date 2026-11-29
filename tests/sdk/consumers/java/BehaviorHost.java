@@ -41,9 +41,12 @@ public final class BehaviorHost {
         try (var client = Catalog.Client.open(config, credential, binding.connection())) {
             var session = client.bindBehavior(binding).join();
             assert session.inspect().join().completed().signum() == 0;
+            boolean throwsInHandler = schedule.equals("stop") || schedule.equals("exception");
+            boolean abort = throwsInHandler || schedule.equals("poison");
+            var policy = schedule.equals("stop") ? Behavior.Policy.STOP : Behavior.Policy.BLOCK_INPUT;
             var result = Behavior.Step.RECOVERING;
             for (int i = 0; i < 16 && result == Behavior.Step.RECOVERING; i++) {
-                result = session.step(Behavior.Policy.STOP, turn -> {
+                var pending = session.step(policy, turn -> {
                     if (!retained.compareAndSet(null, turn)) throw new AssertionError("Repeated handler");
                     assert turn.input().kind() == Behavior.Kind.CAST && turn.input().body().equals(expected);
                     CompletableFuture.runAsync(() -> expect(TransitException.Kind.BUSY,
@@ -59,7 +62,7 @@ public final class BehaviorHost {
                     assert turn.readTable(key).isEmpty();
                     turn.table("INSERT INTO " + binding.tableName() + " (id) VALUES ($1)", List.of(Optional.of(new Behavior.Parameter(type, atom))));
                     assert turn.readTable(key).orElseThrow().equals(key);
-                    if (schedule.equals("decision")) {
+                    if (schedule.equals("decision") || schedule.equals("exception")) {
                         for (int value : List.of(13, 14)) {
                             var document = repeated(16, value);
                             assert turn.documentHead(document).isEmpty();
@@ -77,9 +80,35 @@ public final class BehaviorHost {
                     }
                     turn.journal(text("handled"));
                     turn.emit(expected);
-                }).join();
+                    if (throwsInHandler) throw new IllegalStateException("deliberate callback failure");
+                    if (schedule.equals("poison")) {
+                        try { turn.get(repeated(1025, 1)); throw new AssertionError("Oversized key accepted"); }
+                        catch (TransitException error) { assert "TablePayloadTooLarge".equals(error.code()) : error; }
+                    }
+                });
+                try { result = pending.join(); }
+                catch (CompletionException error) {
+                    if (!throwsInHandler) throw error;
+                    Throwable failure = error.getCause();
+                    if (schedule.equals("stop") && failure instanceof Behavior.Uncertain uncertain) {
+                        assert uncertain.binding().save().equals(binding.save());
+                        assert uncertain.claimTurn().orElseThrow().equals(retained.get().input().claimTurn());
+                        assert uncertain.getSuppressed().length == 1;
+                        failure = uncertain.getSuppressed()[0];
+                    }
+                    if (!(failure instanceof IllegalStateException) || !"deliberate callback failure".equals(failure.getMessage())) throw error;
+                    break;
+                }
             }
-            assert result == Behavior.Step.COMMITTED && session.inspect().join().completed().equals(BigInteger.ONE);
+            var observed = session.inspect().join();
+            if (abort) {
+                assert observed.completed().signum() == 0;
+                if (schedule.equals("poison")) assert result == Behavior.Step.BLOCKED && observed.blocked();
+                if (schedule.equals("exception")) assert observed.blocked();
+                if (schedule.equals("stop")) assert observed.pending().isPresent();
+            } else {
+                assert result == Behavior.Step.COMMITTED && observed.completed().equals(BigInteger.ONE);
+            }
             if (schedule.equals("large")) {
                 var original = retained.get().input().claimTurn();
                 var receipt = session.releaseInput(original).join();
