@@ -313,7 +313,7 @@ def exercise_dotnet(packages, root, authority, service, profile, restart, policy
     schedule(target, ('dotnet',), connect, restart, policy, retained_sql=False)
 
 
-def install_rust(packages, target, source=None, *, examples=False, example_codecs=False):
+def install_rust(packages, target, source=None, *, examples=False, example_codecs=False, modules=()):
     target.mkdir()
     names = ('transit-client', 'transit-native-client', 'transit-station-sdk', 'transit-native-station')
     artifacts = {}
@@ -333,6 +333,8 @@ def install_rust(packages, target, source=None, *, examples=False, example_codec
         (target / 'src/main.rs').write_text('fn main() {}\n')
     else:
         shutil.copy2(ROOT / 'tests/sdk/consumers/rust' / source, target / 'src/main.rs')
+        for name, filename in modules:
+            shutil.copy2(ROOT / 'tests/sdk/consumers/rust' / filename, target / 'src' / name)
     manifest = '[package]\nname = "transit-direct-catalog-proof"\nversion = "0.1.0"\nedition = "2024"\n[dependencies]\ntransit-client = "=0.0.1"\ntransit-station-sdk = "=0.0.1"\nserde_json = { version = "=1.0.145", features = ["arbitrary_precision"] }\n'
     if examples or example_codecs:
         manifest += 'transit_sdk_examples = { package = "transit-sdk-examples-rust", version = "=0.0.1" }\n'

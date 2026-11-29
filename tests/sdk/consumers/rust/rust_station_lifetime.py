@@ -12,7 +12,8 @@ from storage.tables.direct_table_service import run
 def exercise(cases, node, caller, packages):
     with tempfile.TemporaryDirectory(prefix="transit-rust-lifetime-") as directory:
         target = Path(directory) / "application"
-        env, host = install_rust(packages, target, "lifetime_host.rs", example_codecs=True)
+        env, host = install_rust(packages, target, "lifetime_host.rs", example_codecs=True,
+                                 modules=(("native_lifetime.rs", "rust_native_lifetime.rs"),))
         reject_rust_consumer(target, env, """
 use transit_station_sdk::Codec;
 fn wrong_type() { let _ = transit_sdk_examples::codecs::U64Codec.encode(&true); }

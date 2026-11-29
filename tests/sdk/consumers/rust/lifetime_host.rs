@@ -1,3 +1,4 @@
+mod native_lifetime;
 use std::{env, fs};
 use transit_client::{ClientConfig, Credential, ErrorKind};
 use transit_sdk_examples::codecs::U64Codec;
@@ -27,6 +28,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         )
     };
     let mut client = open()?;
+    let images = native_lifetime::mappings();
     {
         let mut session = client.bind_behavior(binding.clone())?;
         let mut callbacks = 0;
@@ -53,9 +55,12 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     }
     // Destroy the native client, then recover through an independent binding.
     client.close()?;
+    native_lifetime::retained(&images);
     let mut client = open()?;
     let mut reopened = client.bind_behavior(binding)?;
     let progress = reopened.progress()?;
     assert!(progress.blocked && progress.completed == 0);
+    client.close()?;
+    native_lifetime::retained(&images);
     Ok(())
 }
