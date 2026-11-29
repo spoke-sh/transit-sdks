@@ -7,7 +7,7 @@ from typing import Any, Awaitable, Callable, Generic, TypeVar
 from transit_client import ResourceRef
 from transit_client._native import Library, encode
 from transit_client._worker import Worker
-from transit_client.errors import Closed, UnsupportedCapability, IncompatibleNative
+from transit_client.errors import Closed, IncompatibleNative
 from transit_client.types import integer, owned_bytes
 from .models import Codec
 
@@ -71,14 +71,12 @@ class GrpcRequest:
         return {'method': self.method._wire(), 'metadata': entries}
 
 
-def _codec(action: object, native_directory: Path | None, *, capability: str = 'grpc_requests') -> dict[str, Any]:
+def _codec(action: object, native_directory: Path | None) -> dict[str, Any]:
     api = Library('station', Path(__file__).with_name('station-abi.json'), native_directory)
     worker = Worker(api.contract['minimum_stack_bytes'])
     try:
         data = encode(action)
         def call() -> dict[str, Any]:
-            if not api.call('station_growing_capabilities').get(capability):
-                raise UnsupportedCapability('Native Station lacks ' + capability)
             value: dict[str, Any] = api.call('station_grpc_codec', data, len(data))
             return value
         return worker.call(call)
@@ -90,7 +88,7 @@ def grpc_method(descriptor: bytes, path: str, *, native_directory: Path | None =
     """Resolve a local pinned descriptor; no reflection, authority or credentials."""
     if not isinstance(path, str): raise TypeError('Expected an RPC method path')
     result = _codec({'descriptor': {'bytes': owned_bytes(descriptor, 65536).hex(), 'method': path}},
-                    native_directory, capability='grpc_descriptors')['descriptor']['method']
+                    native_directory)['descriptor']['method']
     return GrpcMethod(result['path'], GrpcShape(result['shape']), bytes.fromhex(result['descriptor_digest']))
 
 
@@ -164,8 +162,7 @@ class GrpcReleased:
 def decode_grpc_reply(realm: int, data: bytes, *, native_directory: Path | None = None) -> GrpcOutcome | GrpcRejected | GrpcReleased:
     integer(realm, 'realm')
     data = owned_bytes(data, 232)
-    value = _codec({'outcome': data.hex()}, native_directory,
-                   capability='grpc_release' if data[:4] == b'GRK1' else 'grpc_requests')
+    value = _codec({'outcome': data.hex()}, native_directory)
     if 'rejected' in value:
         return GrpcRejected(GrpcRejection(value['rejected']['reason']), value['rejected']['diagnostic'])
     if 'released' in value:

@@ -72,20 +72,20 @@ async function openPort(config: object, override?: string): Promise<Port> {
     "catalog_client" in config ? contract.limits.catalog_line_bytes : undefined,
   );
   try {
-    const hello = record(await port.request({ hello: {} }, { phase: "hello" }));
+    const hello = record(
+      await port.request(
+        { hello: { definition: contract.definition } },
+        { phase: "hello", validator: validation.HostIdentity },
+      ),
+    );
     if (
-      Object.keys(hello).sort().join(",") !== "host_version,station_version,transit_version" ||
+      hello.definition !== contract.definition ||
       hello.host_version !== 1 ||
       hello.station_version !== 1 ||
       hello.transit_version !== 1
     ) {
       throw new IncompatibleNative("Native Station protocol version mismatch");
     }
-    const native = record(
-      await port.request({ growing_capabilities: {} }, { phase: "native-definition" }),
-    );
-    if (native.definition !== contract.definition)
-      throw new IncompatibleNative("Native Station contract definition mismatch");
     return port;
   } catch (error) {
     await port.close();

@@ -738,8 +738,7 @@ import {appendFileSync} from 'node:fs';
 for await (const line of createInterface({input:process.stdin})) {
   appendFileSync(${JSON.stringify(log)},line+'\\n');
   const action=JSON.parse(line);let result;
-  if ('hello' in action) result={status:0,value:{host_version:1,station_version:1,transit_version:1}};
-  else if ('growing_capabilities' in action) result={status:0,value:{definition:${JSON.stringify(contract.definition)}}};
+  if ('hello' in action) result={status:0,value:{definition:${JSON.stringify(contract.definition)},host_version:1,station_version:1,transit_version:1}};
   else if (action.catalog?.catalog?.capabilities) result={status:0,value:{catalog:{capabilities:${JSON.stringify(caps)}}}};
   else if (${JSON.stringify(response)} === 'loss') process.exit(0);
   else {const value=${JSON.stringify(response)};result='status' in value?value:{status:0,value};}

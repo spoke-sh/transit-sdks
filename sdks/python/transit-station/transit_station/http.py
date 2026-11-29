@@ -7,7 +7,7 @@ from typing import Any, Awaitable, Callable, Generic, TypeVar
 from transit_client import ResourceRef
 from transit_client._native import Library, encode
 from transit_client._worker import Worker
-from transit_client.errors import Closed, UnsupportedCapability, IncompatibleNative
+from transit_client.errors import Closed, IncompatibleNative
 from transit_client.types import integer, owned_bytes
 from .models import Codec
 
@@ -84,14 +84,12 @@ class HttpRequest:
         return {'method': self.method.value, 'target': _pieces(self.target), 'headers': headers}
 
 
-def _codec(action: object, native_directory: Path | None, *, capability: str = 'http_requests') -> dict[str, Any]:
+def _codec(action: object, native_directory: Path | None) -> dict[str, Any]:
     api = Library('station', Path(__file__).with_name('station-abi.json'), native_directory)
     worker = Worker(api.contract['minimum_stack_bytes'])
     try:
         data = encode(action)
         def call() -> dict[str, Any]:
-            if not api.call('station_growing_capabilities').get(capability):
-                raise UnsupportedCapability('Native Station lacks ' + capability)
             value: dict[str, Any] = api.call('station_http_codec', data, len(data))
             return value
         return worker.call(call)
@@ -175,8 +173,7 @@ class HttpReleased:
 def decode_http_reply(realm: int, data: bytes, *, native_directory: Path | None = None) -> HttpOutcome | HttpRejected | HttpReleased:
     integer(realm, 'realm')
     data = owned_bytes(data, 232)
-    value = _codec({'outcome': data.hex()}, native_directory,
-                   capability='http_release' if data[:4] == b'HTK1' else 'http_requests')
+    value = _codec({'outcome': data.hex()}, native_directory)
     if 'rejected' in value:
         return HttpRejected(HttpRejection(value['rejected']['reason']), value['rejected']['diagnostic'])
     if 'released' in value:

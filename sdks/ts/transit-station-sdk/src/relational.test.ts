@@ -250,8 +250,7 @@ import {appendFileSync} from 'node:fs';
 for await (const line of createInterface({input: process.stdin})) {
   appendFileSync(${JSON.stringify(log)}, line+'\\n');
   const action=JSON.parse(line); let value;
-  if ('hello' in action) value={host_version:1,station_version:1,transit_version:1};
-  else if ('growing_capabilities' in action) value={definition:${JSON.stringify(contract.definition)}};
+  if ('hello' in action) value={definition:${JSON.stringify(contract.definition)},host_version:1,station_version:1,transit_version:1};
   else if ('capabilities' in action.unified_query.relational) value={relational:{capabilities:{definition:${JSON.stringify(contract.definition)},sources:2,active_queries:1,page_rows:1,interactive:true,captured:false,maintained:false,consistency:'independent_table_snapshots'}}};
   else value={relational:${JSON.stringify(response)}};
   console.log(JSON.stringify({status:0,value}));
