@@ -2,6 +2,7 @@
 pub mod behavior;
 pub mod capture;
 pub mod replay;
+pub mod retained;
 use crate::abi;
 use crate::bridge::{CatalogNative, StationApi, field, wide};
 use crate::logical::{Atom, Cell, Descriptor};

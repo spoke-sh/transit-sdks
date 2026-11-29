@@ -119,3 +119,14 @@ work with a newly signed bundle. The complete bundle bound is 25,614 bytes.
 terminal cleanup control under the current credential. Persist, submit and observe
 it like other controls. It preserves the original execution proof and source cut
 after credential rotation and grants no source scan or query resumption.
+
+## Retained finite query results
+
+Open a `retained::Client` with the signing credential, catalog connection and
+registered result URL. Restore the original slot and policy objects into a
+`retained::Reference`. Start at `Cursor::default()` and pass the cursor returned
+by each verified Arrow page to `prepare_read`. A terminal page includes a total.
+A repeat at the terminal cursor checks current access again.
+
+Save `Prepared::save()` before submitting a cancellation. On a lost reply,
+`Prepared::restore` and `Client::send` resolve those original signed bytes.

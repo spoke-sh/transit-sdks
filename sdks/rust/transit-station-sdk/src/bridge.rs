@@ -310,13 +310,34 @@ impl QueryNative {
         connection: &crate::unified::Connection,
         tables: Option<&crate::unified::Tables>,
     ) -> Result<Self> {
-        let (url, timeout, directory) = settings(config);
+        let (_, timeout, _) = settings(config);
+        let document = json!({"connection":connection.wire(credential.principal()),"timeout_ms":timeout,"tables":tables.map(|v| v.wire(credential.principal(), connection)).transpose()?});
+        let mut out = Self::configured(config, credential, document)?;
+        let caps = out.call(json!({"capabilities":{}}))?;
+        let caps = field(&caps, "capabilities")?;
+        if caps["version"] != 1
+            || ["kv", "table", "document"]
+                .iter()
+                .any(|name| caps[name] != true)
+        {
+            return Err(Error::new(
+                ErrorKind::UnsupportedCapability,
+                "query-capabilities",
+            ));
+        }
+        Ok(out)
+    }
+
+    pub fn configured(
+        config: &transit_client::ClientConfig,
+        credential: &transit_client::Credential,
+        document: Value,
+    ) -> Result<Self> {
+        let (url, _, directory) = settings(config);
         let local = Local::open(directory)?;
         let key = credential_seed(credential)?;
-        let bytes = serde_json::to_vec(
-            &json!({"connection":connection.wire(credential.principal()),"timeout_ms":timeout,"tables":tables.map(|v| v.wire(credential.principal(), connection)).transpose()?}),
-        )
-        .map_err(|_| Error::new(ErrorKind::InvalidArgument, "query-config"))?;
+        let bytes = serde_json::to_vec(&document)
+            .map_err(|_| Error::new(ErrorKind::InvalidArgument, "query-config"))?;
         let mut pointer = ptr::null_mut();
         let status = unsafe {
             (local.api.station_unified_query_create)(
@@ -335,23 +356,13 @@ impl QueryNative {
         if pointer.is_null() {
             return Err(Error::new(ErrorKind::IncompatibleNative, "open-query"));
         }
-        let mut out = Self { local, pointer };
-        let caps = out.call(json!({"capabilities":{}}))?;
-        let caps = field(&caps, "capabilities")?;
-        if caps["version"] != 1
-            || ["kv", "table", "document"]
-                .iter()
-                .any(|name| caps[name] != true)
-        {
-            return Err(Error::new(
-                ErrorKind::UnsupportedCapability,
-                "query-capabilities",
-            ));
-        }
-        Ok(out)
+        Ok(Self { local, pointer })
     }
     pub fn call(&mut self, action: Value) -> Result<Value> {
         let mutation = action.get("submit").is_some();
+        self.call_bound(action, mutation)
+    }
+    pub fn call_bound(&mut self, action: Value, mutation: bool) -> Result<Value> {
         let bytes = serde_json::to_vec(&action)
             .map_err(|_| Error::new(ErrorKind::InvalidArgument, "query-action"))?;
         if bytes.len() > MAX_BODY {

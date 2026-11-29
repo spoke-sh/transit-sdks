@@ -1,0 +1,246 @@
+//! Independent signed requester for retained query pages and cancellation.
+use super::{
+    Connection, Content, Interpretation, Scope, definition, digest, invalid, malformed, n, object,
+    parse_saved, positive, result, text, variant, w,
+};
+use crate::{abi, bridge::QueryNative};
+use base64::{Engine, engine::general_purpose::STANDARD};
+use serde_json::{Value, json};
+use transit_client::internal::{Worker, hex, settings};
+use transit_client::{ClientConfig, Credential, Result};
+
+#[derive(Clone, Copy, Debug)]
+pub enum SourceKind {
+    Table,
+    Kv,
+    Document,
+}
+impl SourceKind {
+    fn tag(self) -> &'static str {
+        match self {
+            Self::Table => "table",
+            Self::Kv => "kv",
+            Self::Document => "document",
+        }
+    }
+}
+
+pub struct Reference {
+    slot: Value,
+    authority: [u64; 3],
+    kind: SourceKind,
+}
+impl Reference {
+    pub fn new(
+        saved_slot: &str,
+        database: u64,
+        schema: u64,
+        object_id: u64,
+        kind: SourceKind,
+    ) -> Result<Self> {
+        let slot = parse_saved(saved_slot)?;
+        object(
+            &slot,
+            &["definition", "store", "upload", "job", "source", "request"],
+        )?;
+        definition(slot["definition"].as_str().ok_or_else(invalid)?)?;
+        let store = Interpretation::parse(&slot["store"])?;
+        if !slot["upload"].is_null() {
+            let upload = Interpretation::parse(&slot["upload"])?;
+            if upload.object.scope != store.object.scope
+                || upload.object.branch != store.object.branch
+                || upload.object == store.object
+            {
+                return Err(invalid());
+            }
+        }
+        let job = &slot["job"];
+        object(job, &["scope", "principal", "operation"])?;
+        if Scope::parse(&job["scope"])? != store.object.scope {
+            return Err(invalid());
+        }
+        n(&job["principal"], true)?;
+        w(&job["operation"], false)?;
+        super::u32n(&slot["source"], true)?;
+        Content::parse(&slot["request"])?;
+        let authority = [positive(database)?, positive(schema)?, positive(object_id)?];
+        if database == schema || schema == object_id || database == object_id {
+            return Err(invalid());
+        }
+        Ok(Self {
+            slot,
+            authority,
+            kind,
+        })
+    }
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Cursor {
+    pub index: u64,
+    pub rows: u64,
+    pub previous: [u8; 32],
+    pub done: bool,
+    pub source: Option<Source>,
+}
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Source {
+    pub basis: [u8; 32],
+    pub schema: [u8; 32],
+}
+impl Cursor {
+    fn wire(&self) -> Result<Value> {
+        if (self.index == 0 && self != &Self::default())
+            || (self.index != 0 && self.source.is_none())
+        {
+            return Err(invalid());
+        }
+        let source = match &self.source {
+            Some(s) => Some(json!({"basis":hex(&s.basis,32)?, "schema":hex(&s.schema,32)?})),
+            None => None,
+        };
+        Ok(
+            json!({"index":self.index.to_string(), "rows":self.rows.to_string(), "previous":hex(&self.previous,32)?,
+            "done":self.done, "source":source}),
+        )
+    }
+    fn parse(v: &Value) -> Result<Self> {
+        object(v, &["index", "rows", "previous", "done", "source"])?;
+        object(&v["source"], &["basis", "schema"])?;
+        let out = Self {
+            index: w(&v["index"], false)?,
+            rows: w(&v["rows"], true)?,
+            previous: digest(&v["previous"])?,
+            done: v["done"].as_bool().ok_or_else(malformed)?,
+            source: Some(Source {
+                basis: digest(&v["source"]["basis"])?,
+                schema: digest(&v["source"]["schema"])?,
+            }),
+        };
+        Ok(out)
+    }
+}
+
+#[derive(Clone)]
+pub struct Prepared {
+    data: String,
+    cancelling: bool,
+}
+impl Prepared {
+    pub fn restore(data: &str) -> Result<Self> {
+        text(data, 16 * 1024)?;
+        let signed: Value = serde_json::from_str(data).map_err(|_| invalid())?;
+        let cancelling = if signed["action"] == "cancel" {
+            true
+        } else {
+            match variant(&signed["action"])?.0 {
+                "cancel" => true,
+                "read" => false,
+                _ => return Err(invalid()),
+            }
+        };
+        Ok(Self {
+            data: data.to_owned(),
+            cancelling,
+        })
+    }
+    pub fn save(&self) -> &str {
+        &self.data
+    }
+}
+
+pub struct Page {
+    pub arrow: Vec<u8>,
+    pub rows: u8,
+    pub total: Option<u64>,
+    pub cursor: Cursor,
+}
+pub enum Reply {
+    Page(Page),
+    Complete,
+    Cancelled,
+}
+pub struct Client {
+    worker: Worker<QueryNative>,
+}
+impl Client {
+    pub fn open(
+        config: ClientConfig,
+        credential: Credential,
+        connection: Connection,
+        result_url: &str,
+    ) -> Result<Self> {
+        if credential.realm() != connection.scope().resource().realm() {
+            return Err(invalid());
+        }
+        let (_, timeout, _) = settings(&config);
+        let document = json!({"timeout_ms":timeout, "retained":{"connection":connection.wire(credential.principal()), "url":text(result_url,2048)?}});
+        Ok(Self {
+            worker: Worker::open(abi::MINIMUM_STACK_BYTES, move || {
+                QueryNative::configured(&config, &credential, document)
+            })?,
+        })
+    }
+    fn call(&mut self, action: Value, mutation: bool) -> Result<Value> {
+        self.worker.call(move |native| {
+            let out = native.call_bound(json!({"retained":action}), mutation)?;
+            Ok(result(&out, "retained")?.clone())
+        })
+    }
+    fn prepare(&mut self, action: Value) -> Result<Prepared> {
+        let reply = self.call(action, false)?;
+        Prepared::restore(result(&reply, "prepared")?.as_str().ok_or_else(malformed)?)
+    }
+    pub fn prepare_read(&mut self, reference: &Reference, cursor: &Cursor) -> Result<Prepared> {
+        let [database, schema, table] = reference.authority.map(|v| v.to_string());
+        self.prepare(json!({"read":{"slot":reference.slot, "cursor":cursor.wire()?,
+            "authority":{"database":database, "schema":schema, "table":table}, "kind":reference.kind.tag()}}))
+    }
+    pub fn prepare_cancel(&mut self, reference: &Reference) -> Result<Prepared> {
+        self.prepare(json!({"cancel":{"slot":reference.slot, "database":reference.authority[0].to_string()}}))
+    }
+    /// The caller retains the original signed work if the service reply is lost.
+    pub fn send(&mut self, work: &Prepared) -> Result<Reply> {
+        let reply = self.call(json!({"send":work.save()}), work.cancelling)?;
+        if work.cancelling {
+            return match result(&reply, "phase")?.as_str() {
+                Some("complete") => Ok(Reply::Complete),
+                Some("cancelled") => Ok(Reply::Cancelled),
+                _ => Err(malformed()),
+            };
+        }
+        let page = result(&reply, "page")?;
+        object(
+            page,
+            &["cursor", "basis", "schema", "rows", "total", "arrow"],
+        )?;
+        let cursor = Cursor::parse(&page["cursor"])?;
+        let total = super::optional(&page["total"], |v| w(v, true))?;
+        let source = Source {
+            basis: digest(&page["basis"])?,
+            schema: digest(&page["schema"])?,
+        };
+        if cursor.source.as_ref() != Some(&source)
+            || total.is_some() != cursor.done
+            || total.is_some_and(|n| n != cursor.rows)
+        {
+            return Err(malformed());
+        }
+        let data = result(&page["arrow"], "base64")?
+            .as_str()
+            .filter(|s| s.len() <= 87384)
+            .ok_or_else(malformed)?;
+        let arrow = STANDARD.decode(data).map_err(|_| malformed())?;
+        if arrow.len() > 65536 {
+            return Err(malformed());
+        }
+        Ok(Reply::Page(Page {
+            cursor,
+            total,
+            arrow,
+            rows: n(&page["rows"], true)?
+                .try_into()
+                .map_err(|_| malformed())?,
+        }))
+    }
+}
