@@ -25,6 +25,7 @@ impl Binding {
         let principal = w(&activation["principal"], true)?;
         let generation = w(&activation["generation"], false)?;
         if w(&activation["realm"], false)? != connection.scope().resource().realm()
+            || principal != n(&actor["connection"]["principal"], true)?
             || activation["pid"] != actor["pid"]
             || activation["code"] != actor["code"]
             || activation["workload"] != actor["workload"]
@@ -145,7 +146,8 @@ impl Client {
         if binding.connection != self.connection || binding.principal != self.principal {
             return Err(invalid());
         }
-        let reply = self.station_call(json!({"bind":binding.saved}), false, false)?;
+        let reply =
+            self.station_call(json!({"bind":binding.saved}), StationApi::Behavior, false)?;
         result(&reply, "done")?;
         Ok(Session {
             client: self,
@@ -168,7 +170,7 @@ impl Session<'_> {
     }
     fn invoke(&mut self, action: Value, claim_turn: Option<u64>) -> Outcome<Value> {
         self.client
-            .station_call(action, false, true)
+            .station_call(action, StationApi::Behavior, true)
             .map_err(|cause| {
                 if cause.kind == ErrorKind::UnknownOutcome {
                     BehaviorError::Uncertain {
@@ -192,7 +194,7 @@ impl Session<'_> {
     pub fn progress(&mut self) -> Result<Progress> {
         let reply = self
             .client
-            .station_call(json!({"inspect":{}}), false, false)?;
+            .station_call(json!({"inspect":{}}), StationApi::Behavior, false)?;
         let state = result(&reply, "state")?;
         Ok(Progress {
             initialized: boolean(&state["initialized"], "actor-head")?,
@@ -308,7 +310,7 @@ impl Turn<'_> {
     fn work(&mut self, work: Value) -> Result<Value> {
         self.client.station_call(
             json!({"apply":{"scope":self.scope,"work":work}}),
-            false,
+            StationApi::Behavior,
             false,
         )
     }
@@ -325,6 +327,15 @@ impl Turn<'_> {
     }
     pub fn delete(&mut self, key: &[u8]) -> Result<()> {
         self.done(json!({"delete":blob(key)?}))
+    }
+    pub fn freeze_request(&mut self, declaration: &capture::Declaration) -> Result<()> {
+        self.done(json!({"freeze_request": declaration.wire()}))
+    }
+    pub fn complete_caller(
+        &mut self,
+        declaration: &capture::Declaration,
+    ) -> Result<capture::Outcome> {
+        capture::Outcome::read(&self.work(json!({"complete_caller": declaration.wire()}))?)
     }
     pub fn journal(&mut self, value: &[u8]) -> Result<()> {
         self.done(json!({"journal":blob(value)?}))

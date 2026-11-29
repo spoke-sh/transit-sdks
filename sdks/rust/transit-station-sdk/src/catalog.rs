@@ -1,8 +1,9 @@
 //! Direct Table lifecycle with owned original work and explicit retained snapshots.
 pub mod behavior;
+pub mod capture;
 pub mod replay;
 use crate::abi;
-use crate::bridge::{CatalogNative, field, wide};
+use crate::bridge::{CatalogNative, StationApi, field, wide};
 use crate::logical::{Atom, Cell, Descriptor};
 use serde_json::{Value, json};
 use transit_client::internal::{Worker, boolean, number, string, unhex};
@@ -2214,16 +2215,16 @@ impl Client {
     pub fn connection(&self) -> &Connection {
         &self.connection
     }
-    fn station_call(&mut self, action: Value, replay: bool, mutation: bool) -> Result<Value> {
-        let (input, output) = if replay {
-            ("ReplayAction", "ReplayResult")
-        } else {
-            ("BehaviorAction", "BehaviorResult")
+    fn station_call(&mut self, action: Value, api: StationApi, mutation: bool) -> Result<Value> {
+        let (input, output) = match api {
+            StationApi::Behavior => ("BehaviorAction", "BehaviorResult"),
+            StationApi::Capture => ("CaptureAction", "CaptureResult"),
+            StationApi::Replay => ("ReplayAction", "ReplayResult"),
         };
         require_schema(input, &action)?;
         let value = self
             .worker
-            .call(move |native| native.station_call(action, replay, mutation))?;
+            .call(move |native| native.station_call(action, api, mutation))?;
         require_schema(output, &value).map_err(|error| {
             if mutation {
                 Error::new(ErrorKind::UnknownOutcome, "station-response")

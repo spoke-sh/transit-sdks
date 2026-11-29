@@ -308,7 +308,7 @@ def install_rust(packages, target, source):
         artifacts[filename] = hashlib.sha256(destination.read_bytes()).hexdigest()
         with tarfile.open(destination) as archive: archive.extractall(target / 'vendor', filter='data')
     (target / 'artifacts.json').write_text(json.dumps(artifacts))
-    for filename in ('catalog.rs', 'catalog/behavior.rs', 'catalog/replay.rs', 'catalog/document.rs', 'bridge.rs', 'contract.json'):
+    for filename in ('catalog.rs', 'catalog/behavior.rs', 'catalog/capture.rs', 'catalog/replay.rs', 'catalog/document.rs', 'bridge.rs', 'contract.json'):
         assert (target / 'vendor/transit-station-sdk-0.0.1/src' / filename).read_bytes() == (ROOT / 'sdks/rust/transit-station-sdk/src' / filename).read_bytes(), 'Rebuild matching Rust crates'
     (target / 'src').mkdir()
     shutil.copy2(ROOT / 'tests/sdk/consumers/rust' / source, target / 'src/main.rs')

@@ -3,7 +3,7 @@
 mod abi;
 mod bridge;
 pub mod catalog;
-pub use catalog::{behavior, replay};
+pub use catalog::{behavior, capture, replay};
 mod grpc;
 mod http;
 pub mod logical;

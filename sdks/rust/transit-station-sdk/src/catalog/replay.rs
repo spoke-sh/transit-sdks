@@ -53,7 +53,8 @@ pub struct Coverage {
     pub chain: String,
 }
 impl Coverage {
-    fn read(value: &Value) -> Result<Self> {
+    pub(super) fn read(value: &Value) -> Result<Self> {
+        digest(&value["chain"])?;
         Ok(Self {
             members: u32::try_from(n(&value["members"], true)?).map_err(|_| malformed())?,
             bytes: w(&value["bytes"], true)?,
@@ -98,10 +99,11 @@ pub struct Reader<'a> {
     bytes: u64,
     protocol: Option<Protocol>,
     complete: Option<Completion>,
+    failed: bool,
 }
 impl Client {
     pub fn open_replay(&mut self, reference: &Reference, policy: Policy) -> Result<Reader<'_>> {
-        let opened = self.station_call(reference.open(policy), true, false)?;
+        let opened = self.station_call(reference.open(policy), StationApi::Replay, false)?;
         let opened = result(&opened, "opened")?;
         let scope = w(&opened["scope"], false)?.to_string();
         let coverage = Coverage::read(&opened["coverage"]).and_then(|c| {
@@ -114,7 +116,7 @@ impl Client {
         let coverage = match coverage {
             Ok(c) => c,
             Err(error) => {
-                self.station_call(json!({"close":scope}), true, false)?;
+                self.station_call(json!({"close":scope}), StationApi::Replay, false)?;
                 return Err(error);
             }
         };
@@ -126,6 +128,7 @@ impl Client {
             bytes: 0,
             protocol: None,
             complete: None,
+            failed: false,
         })
     }
 }
@@ -133,17 +136,25 @@ impl Reader<'_> {
     pub fn coverage(&self) -> &Coverage {
         &self.coverage
     }
+    pub fn completion(&self) -> Option<&Completion> {
+        self.complete.as_ref()
+    }
     pub fn read(&mut self) -> Result<Item> {
+        if self.complete.is_some() || self.failed {
+            return Err(Error::new(ErrorKind::Closed, "exchange-replay"));
+        }
+        let result = self.next_item();
+        self.failed = result.is_err();
+        result
+    }
+    fn next_item(&mut self) -> Result<Item> {
         let scope = self
             .scope
             .as_ref()
             .ok_or_else(|| Error::new(ErrorKind::Closed, "exchange-replay"))?;
-        if let Some(c) = &self.complete {
-            return Ok(Item::Complete(c.clone()));
-        }
         let value = self
             .client
-            .station_call(json!({"next":scope}), true, false)?;
+            .station_call(json!({"next":scope}), StationApi::Replay, false)?;
         let (kind, item) = variant(&value)?;
         match kind {
             "member" => {
@@ -205,7 +216,7 @@ impl Reader<'_> {
             result(
                 &self
                     .client
-                    .station_call(json!({"close":scope}), true, false)?,
+                    .station_call(json!({"close":scope}), StationApi::Replay, false)?,
                 "closed",
             )?;
             self.scope = None;

@@ -378,6 +378,12 @@ impl Drop for QueryNative {
     }
 }
 
+#[derive(Clone, Copy)]
+pub(crate) enum StationApi {
+    Behavior,
+    Capture,
+    Replay,
+}
 pub(crate) struct CatalogNative {
     local: Local,
     pointer: *mut abi::station_catalog_client,
@@ -468,11 +474,16 @@ impl CatalogNative {
         })?;
         Ok(value)
     }
-    pub fn station_call(&mut self, action: Value, replay: bool, mutation: bool) -> Result<Value> {
-        let phase = if replay {
-            "exchange-replay"
-        } else {
-            "station-behavior"
+    pub fn station_call(
+        &mut self,
+        action: Value,
+        api: StationApi,
+        mutation: bool,
+    ) -> Result<Value> {
+        let (phase, call) = match api {
+            StationApi::Behavior => ("station-behavior", self.local.api.station_behavior_call),
+            StationApi::Capture => ("exchange-capture", self.local.api.station_capture_call),
+            StationApi::Replay => ("exchange-replay", self.local.api.station_replay_call),
         };
         let bytes = serde_json::to_vec(&action)
             .map_err(|_| Error::new(ErrorKind::InvalidArgument, phase))?;
@@ -482,11 +493,6 @@ impl CatalogNative {
         let mut buffer = Buffer {
             api: &self.local.api,
             pointer: ptr::null_mut(),
-        };
-        let call = if replay {
-            self.local.api.station_replay_call
-        } else {
-            self.local.api.station_behavior_call
         };
         let status = unsafe {
             call(

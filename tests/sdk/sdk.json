@@ -799,6 +799,11 @@
       },
       "proofs": [
         {
+          "task": "bindings::direct-catalog-rust",
+          "source": "tests/sdk/station_capture.py",
+          "anchor": "consumer=consumer"
+        },
+        {
           "task": "bindings::direct-catalog-ruby",
           "source": "tests/sdk/station_capture.py",
           "anchor": "consumer=consumer"

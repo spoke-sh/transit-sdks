@@ -580,6 +580,7 @@ direct-catalog-rust:
     fi
     python3 -B tests/runner/launch.py tests/sdk/domain.py catalog sdk-rust .cache/bindings/ReleaseSafe/rust
     python3 -B tests/runner/launch.py tests/sdk/domain.py behavior rust .cache/bindings/ReleaseSafe/rust
+    python3 -B tests/runner/launch.py tests/sdk/domain.py capture rust .cache/bindings/ReleaseSafe/rust
 
 # Installed Rust catalog caller with exclusive borrows and saved recovery.
 catalog-rust: direct-catalog-rust
