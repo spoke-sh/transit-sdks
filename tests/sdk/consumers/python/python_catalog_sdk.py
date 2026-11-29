@@ -1,5 +1,6 @@
 """Installed sync/async direct lifecycle, retained SQL and exact fault recovery."""
 import asyncio
+from dataclasses import replace
 import inspect
 import json
 import os
@@ -7,7 +8,7 @@ from pathlib import Path
 import sys
 from transit_client import ResourceRef
 from transit_client.errors import TransitError
-from transit_station import catalog as m, logical as l, relational as r
+from transit_station import catalog as m, document_catalog as docs, logical as l, relational as r
 
 
 async def resolve(value): return await value if inspect.isawaitable(value) else value
@@ -34,6 +35,7 @@ async def run(mode, config_file):
     offset = 0 if mode == 'sync' else 10
     name = 'python_' + mode
     object_id = (1 << 64)-2-offset
+    document_name = name + '_docs'
     query = query_cls(config['url'], c['principal'], Path(config['seed_file']), (connection,),
                       r.Options('independent_table_snapshots', 16777216, 16777216, 8388608, 1000, 100000, 2, 100000, 100000, root),
                       service_url=config['service_url'], timeout_ms=10000)
@@ -54,6 +56,14 @@ async def run(mode, config_file):
             observed = await resolve(client.execute(original, 32))
         assert observed.state == 'committed', observed
         return observed
+    async def settle_document(original):
+        status = await resolve(client.document_operation(original, 'admit'))
+        for _ in range(16):
+            if status.phase == 'complete': return status.resulting
+            assert status.phase in ('admitted', 'initializing'), status
+            status = await resolve(client.document_operation(original, 'execute'))
+        raise AssertionError('Document declaration did not settle')
+
     async def uncertain(invoke, original):
         try: await resolve(invoke())
         except m.Uncertain as error:
@@ -84,6 +94,18 @@ async def run(mode, config_file):
                 await complete(await compiled(f'CREATE TABLE {name} (id BIGINT PRIMARY KEY, payload BINARY)', 1, object_id))
                 current = await resolve(client.lookup(name))
                 assert current.row_count == 0 and current.basis.object_id == object_id
+                document_schema = replace(current.schema, object_id=object_id-400, primary_key=())
+                policy = docs.Policy(1, document_schema.columns[0].id, 'versioned', 8, 4, 'utf8_binary')
+                limits = docs.Limits(65536, 32, 16, 4096, 262144, 16)
+                create_doc = await resolve(client.prepare_document(document_name, m.Identity(object_id-1000),
+                                                                   docs.Create(connection.role, document_schema, policy, limits)))
+                assert await resolve(client.document_operation(create_doc, 'inspect')) is None
+                assert (await resolve(client.preview_document(create_doc))).reason == 'none'
+                persist(root / 'document.json', create_doc.save())
+                entry = await settle_document(create_doc)
+                meta = await resolve(client.lookup_document(document_name))
+                assert meta.schema == document_schema and meta.declaration == entry
+                assert entry.policy == policy and entry.limits == limits
                 rows = tuple((m.Assignment(1, l.Present(l.Atom('signed', i))),
                               m.Assignment(2, l.Present(l.Atom('binary', bytes([i])*32768)))) for i in range(9))
                 work = await resolve(client.prepare(name, m.Identity(offset+2), m.Mutate(current.basis, m.Insert(rows), ingestion='bulk')))
@@ -101,6 +123,23 @@ async def run(mode, config_file):
                 assert observed.state == 'committed' and observed.commit.matched == observed.commit.affected == observed.commit.live_rows == 9
                 assert await resolve(client.execute(original, 32)) == observed
                 current = await resolve(client.lookup(name))
+                loaded = docs.Original.restore((root / 'document.json').read_text())
+                observed_doc = await resolve(client.document_operation(loaded, 'inspect'))
+                assert observed_doc.phase == 'complete' and observed_doc.initialized == 1
+                meta = await resolve(client.lookup_document(document_name))
+                assert observed_doc.resulting == meta.declaration
+                successor = replace(meta.declaration.policy, frequent_path_threshold=16)
+                altered = await settle_document(await resolve(client.prepare_document(document_name, m.Identity(object_id-1001),
+                    docs.Alter(meta.declaration.interpretation, successor, meta.declaration.limits))))
+                assert altered.policy == successor and altered.interpretation.revision == 2
+                renamed = await settle_document(await resolve(client.prepare_document(document_name, m.Identity(object_id-1002),
+                    docs.Rename(altered.interpretation, document_name + '_old'))))
+                assert renamed.interpretation.object == altered.interpretation.object
+                assert await resolve(client.lookup_document(document_name)) is None
+                retired = await settle_document(await resolve(client.prepare_document(renamed.name, m.Identity(object_id-1003),
+                    docs.Drop(renamed.interpretation))))
+                assert retired.retired and await resolve(client.lookup_document(renamed.name)) is None
+                assert (await resolve(client.document_operation(loaded, 'execute'))) == observed_doc
                 acquisition = client.prepare_snapshot(current.basis, current.position, 90000+offset)
                 persist(root / 'basis.json', current.basis.save())
                 persist(root / 'acquisition.json', acquisition.save())

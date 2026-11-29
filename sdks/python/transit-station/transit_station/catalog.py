@@ -10,6 +10,7 @@ from transit_client._worker import Worker, owned_await
 from transit_client.errors import IncompatibleNative, UncertainOperation, UnsupportedCapability, native_error
 from transit_client.types import integer, owned_bytes
 from . import catalog_values as v
+from . import document_catalog as documents
 from .catalog_values import (
     HistoryOperation as HistoryOperation,
     HistoryDirectory as HistoryDirectory,
@@ -59,7 +60,7 @@ from .catalog_values import (
 )
 
 T = TypeVar('T')
-Recovery: TypeAlias = SavedIntent | Reference | SnapshotAcquisition | Snapshot | HistorySelectionStep | HistoryAcquisition | HistoryControl
+Recovery: TypeAlias = documents.Original | SavedIntent | Reference | SnapshotAcquisition | Snapshot | HistorySelectionStep | HistoryAcquisition | HistoryControl
 
 
 class Uncertain(UncertainOperation):
@@ -124,6 +125,36 @@ class _Queries:
                 result.basis.namespace != namespace or result.basis.name != name): raise ValueError('Changed requested Table')
             return result
         return _request({'lookup': dict(namespace=namespace, name=name)}, 'metadata', decode)
+
+    def prepare_document(self, name: str, identity: Identity, change: documents.Change) -> _Request[documents.Original]:
+        action, decode = documents.prepare(self.connection, self.principal, name, identity, change)
+        return _request({'documents': action}, 'documents prepared', decode)
+
+    def preview_document(self, original: documents.Original) -> _Request[documents.Preview]:
+        saved = original._check(self.connection, self.principal)
+        return _request({'documents': {'preview': saved}}, 'documents preview', lambda value: documents.Preview._decode(value, original))
+
+    def document_operation(self, original: documents.Original, command: documents.Command, steps: int) -> _Request[documents.Operation | None]:
+        saved = original._check(self.connection, self.principal)
+        v._one_of(command, ('admit', 'inspect', 'execute', 'cancel'))
+        action = {'admit': saved} if command == 'admit' else {'operation': dict(original=saved, command=command, steps=integer(steps, 'steps', maximum=256))}
+        def decode(value: object) -> documents.Operation | None:
+            if value is None and command == 'inspect': return None
+            return documents.Operation._decode(value, original)
+        return _request({'documents': action}, 'documents operation', decode, None if command == 'inspect' else original)
+
+    def lookup_document(self, name: str, namespace: int) -> _Request[documents.Metadata | None]:
+        selected = dict(name=v._name(name), namespace=integer(namespace, 'namespace'))
+        def decode(value: object) -> documents.Metadata | None:
+            if value is None: return None
+            obj = v._object(value, 'declaration schema')
+            entry = documents.Declaration._decode(obj['declaration'])
+            schema = v._schema(obj['schema'])
+            if (entry.name != name or entry.namespace != namespace or entry.interpretation.object.scope != self.connection.scope or
+                entry.interpretation.object.branch != self.connection.branch or schema.object_id != entry.interpretation.object.object_id):
+                raise ValueError('Changed Document lookup identity')
+            return documents.Metadata(entry, schema)
+        return _request({'documents': {'lookup': selected}}, 'documents lookup', decode)
 
     def compile_sql(self, sql: str, identity: Identity, create_object: int | None = None, *, dialect: str = 'transit', ingestion: str = 'point') -> _Request[Compiled]:
         if not isinstance(identity, Identity): raise TypeError('Expected operation identity')
@@ -403,6 +434,18 @@ class Client:
     def lookup(self, name: str, namespace: int = 1) -> Metadata | None:
         return self._call(self._queries.lookup(name, namespace))
 
+    def prepare_document(self, name: str, identity: Identity, change: documents.Change) -> documents.Original:
+        return self._call(self._queries.prepare_document(name, identity, change))
+
+    def lookup_document(self, name: str, namespace: int = 1) -> documents.Metadata | None:
+        return self._call(self._queries.lookup_document(name, namespace))
+
+    def preview_document(self, original: documents.Original) -> documents.Preview:
+        return self._call(self._queries.preview_document(original))
+
+    def document_operation(self, original: documents.Original, command: documents.Command, steps: int = 32) -> documents.Operation | None:
+        return self._call(self._queries.document_operation(original, command, steps))
+
     def compile_sql(self, sql: str, identity: Identity, create_object: int | None = None, *, dialect: str = 'transit', ingestion: str = 'point') -> Compiled:
         return self._call(self._queries.compile_sql(sql, identity, create_object, dialect=dialect, ingestion=ingestion))
 
@@ -535,6 +578,18 @@ class AsyncClient:
 
     async def lookup(self, name: str, namespace: int = 1) -> Metadata | None:
         return await self._call(self._owner._queries.lookup(name, namespace))
+
+    async def prepare_document(self, name: str, identity: Identity, change: documents.Change) -> documents.Original:
+        return await self._call(self._owner._queries.prepare_document(name, identity, change))
+
+    async def lookup_document(self, name: str, namespace: int = 1) -> documents.Metadata | None:
+        return await self._call(self._owner._queries.lookup_document(name, namespace))
+
+    async def preview_document(self, original: documents.Original) -> documents.Preview:
+        return await self._call(self._owner._queries.preview_document(original))
+
+    async def document_operation(self, original: documents.Original, command: documents.Command, steps: int = 32) -> documents.Operation | None:
+        return await self._call(self._owner._queries.document_operation(original, command, steps))
 
     async def compile_sql(self, sql: str, identity: Identity, create_object: int | None = None, *, dialect: str = 'transit', ingestion: str = 'point') -> Compiled:
         return await self._call(self._owner._queries.compile_sql(sql, identity, create_object, dialect=dialect, ingestion=ingestion))
