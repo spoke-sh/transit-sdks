@@ -333,13 +333,8 @@ beam-sdk-test: beam-build
 
 # Every public language serves and requests a foreign peer through installed APIs.
 sdk-interop: python-build node-build rust-build ruby-build c-build java-build dotnet-build beam-build
-    #!/usr/bin/env bash
-    set -euo pipefail
-    native_prefix=$(python3 -B upstream/tests/runner/launch.py tests/harness/native_artifacts.py prepare clients --optimize ReleaseSafe)
-    authority_prefix=$(python3 -B upstream/tests/runner/launch.py tests/harness/native_artifacts.py prepare authority --optimize ReleaseSafe)
     python3 -B tests/runner/launch.py tests/sdk/domain.py examples .cache/bindings/ReleaseSafe --ring
     python3 -B tests/runner/launch.py tests/sdk/domain.py retained-results .cache/bindings/ReleaseSafe
-    python3 -B tests/runner/launch.py tests/sdk/sdk_public_interop.py "${authority_prefix}/tests/native-authority-fixture" "${native_prefix}/tests/native-client-fixture" "${native_prefix}/lib/libtransit_client.so" .cache/bindings/ReleaseSafe .cache/verification/m11-public-interop.json
 
 # Every installed catalog caller explicitly selects a non-inherited data role.
 authorization: direct-catalog-python direct-catalog-node direct-catalog-rust direct-catalog-ruby direct-catalog-c direct-catalog-java direct-catalog-dotnet direct-catalog-beam

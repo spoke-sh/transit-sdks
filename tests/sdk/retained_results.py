@@ -7,6 +7,7 @@ import subprocess
 import sys
 from sdk.direct_sdk_catalog import c_application, install_c, install_beam, install_dotnet, install_java, install_node, install_python, install_ruby, install_rust
 from sdk.paths import ROOT
+from sdk.sdk_scenarios import check
 from storage.tables.direct_table_service import run
 
 
@@ -78,32 +79,41 @@ def exercise(packages, endpoint, profile, seed):
             reply['arrow'] = base64.b64encode(bytes.fromhex(reply.pop('arrowHex'))).decode()
         return reply
 
+    decoded = []
     for scenario, count, pages in [('original', 41, 6), ('queued', 2, 3)]:
         ref = json.loads(Path(f'{profile}.result-{scenario}').read_bytes())
         config = dict(connection=ref['connection'], seed=str(seed), url=endpoint,
                       result=Path(f'{profile}.result-url').read_text())
-        cursor, rows = None, 0
-        for index in range(pages):
-            signer = (index + (0 if scenario == 'original' else 6)) % len(programs)
-            signed = invoke(signer, action='read', reference=ref, cursor=cursor)
-            page = invoke((signer + 1) % len(programs), **signed)
-            arrow = base64.b64decode(page['arrow'], validate=True)
-            if scenario == 'original':
-                assert arrow == Path(f'{profile}.retained-{index}.arrow').read_bytes()
-                assert page['count'] == min(count - rows, 8)
-            else:
-                assert arrow and page['count'] == min(count - rows, 1)
-            rows += page['count']
-            cursor = page['cursor']
-            assert int(cursor['rows']) == rows and int(cursor['index']) == index + 1
-            assert cursor['done'] == (index + 1 == pages)
-            assert page['total'] == (str(count) if cursor['done'] else None)
-        assert rows == count
+        # Every installed signer and foreign reader handles each result shape.
+        for rotation in range(len(programs) if scenario == 'original' else 1):
+            cursor, rows = None, 0
+            for index in range(pages):
+                signer = (index + rotation) % len(programs)
+                signed = invoke(signer, action='read', reference=ref, cursor=cursor)
+                page = invoke((signer + 1) % len(programs), **signed)
+                arrow = base64.b64decode(page['arrow'], validate=True)
+                if scenario == 'original':
+                    assert arrow == Path(f'{profile}.retained-{index}.arrow').read_bytes()
+                    assert page['count'] == min(count - rows, 8)
+                else:
+                    assert arrow and page['count'] == min(count - rows, 1)
+                rows += page['count']
+                cursor = page['cursor']
+                assert int(cursor['rows']) == rows and int(cursor['index']) == index + 1
+                assert cursor['done'] == (index + 1 == pages)
+                assert page['total'] == (str(count) if cursor['done'] else None)
+            assert rows == count
+            decoded.append((scenario, rows, pages))
         for i in range(len(programs)):
             repeat = invoke((i + 1) % len(programs), **invoke(i, action='read', reference=ref, cursor=cursor))
             assert repeat == dict(arrow='', count=0, total=str(count), cursor=cursor)
         cancel = invoke(0, action='cancel', reference=ref)
         assert all(invoke(i, **cancel) == dict(phase='complete') for i in range(len(programs)))
+    check('signed-retained-result-ring', {
+        'original_reads': decoded.count(('original',41,6)),
+        'queued_reads': decoded.count(('queued',2,3)),
+        'requesters': len(programs),
+    })
     print('Installed Python, Node, Ruby, Rust, Java, .NET, Erlang, Elixir, C and C++ exchanged signed requests, exact Arrow pages, terminal cursors and original cancellation decisions.')
 
 

@@ -235,6 +235,14 @@ def ring(node, caller, packages):
                 run(node, caller, 'station-transaction', station_case=pair)
         assert len(observed) == len(hosts)
         assert {v['service'] for v in observed} == {v['requester'] for v in observed} == set(hosts)
+        from sdk.sdk_scenarios import check
+        check('public-language-ring', {
+            'pairs': [v['service'] + ' -> ' + v['requester'] for v in observed],
+            'totals': sorted(set(v['total'] for v in observed)),
+            'completed_turns': sum(v['turns'] for v in observed),
+            'lost_read_replies': sum(v['lost_read_reply'] for v in observed),
+            'recovered_commits': sum(v['recovered_commit'] for v in observed),
+        })
         print(json.dumps({'pairs': observed}), flush=True)
 
 

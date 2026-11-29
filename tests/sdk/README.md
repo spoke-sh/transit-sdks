@@ -15,7 +15,7 @@ beside their implementation in [sdks/](../../sdks/README.md).
 | Shared schedules' explicit language dispatch | [Consumer registry](consumer_registry.py) |
 | Query and direct catalog callers | [Unified consumers](sdk_unified.py), [catalog consumers](direct_sdk_catalog.py), [relational consumers](sdk_relational.py) |
 | HTTP/gRPC effects and Documents | [Exchange schedule](sdk_exchange_runner.py), [gRPC entry point](sdk_grpc_runner.py), [Document entry point](sdk_document_runner.py) |
-| Cross-language requests and real example binaries | [Interoperability ring](sdk_public_interop.py), [Zig consumer](sdk_zig.py) |
+| Cross-language requests and real example binaries | [Signed actor ring](station_examples.py), [retained result requesters](retained_results.py), [Zig consumer](sdk_zig.py) |
 | Packaging and runtime source separation | [Binding declarations](binding_schema_types.py), [build scripts](../../bindings/README.md) |
 
 Enter `nix develop .#bindings`. The [binding task module](../../tasks/bindings.just)
