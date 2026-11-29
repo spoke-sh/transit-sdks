@@ -127,8 +127,6 @@ python-test: python-build
     mypy --strict sdks/python/transit-native-client/transit_native_client sdks/python/transit-native-station/transit_native_station sdks/python/transit-client/transit_client
     mypy --config-file sdks/python/transit-station/pyproject.toml sdks/python/transit-client/transit_client sdks/python/transit-station/transit_station examples/station-sdk/python/transit_sdk_examples
     python3 -B tests/runner/launch.py tests/sdk/consumers/python/python_client_sdk.py "${authority_prefix}/bin/transit" "${native_prefix}/tests/native-client-fixture" "${native_prefix}/lib/libtransit_client.so" .cache/bindings/ReleaseSafe/wheels
-    python3 -B tests/runner/launch.py tests/sdk/consumers/python/python_station_sdk.py "${authority_prefix}/bin/transit" "${native_prefix}/tests/native-client-fixture" "${native_prefix}/lib/libtransit_client.so" .cache/bindings/ReleaseSafe/wheels "${native_prefix}/bin/transit-station-http-worker"
-    python3 -B tests/runner/launch.py tests/sdk/sdk_grpc_runner.py "${authority_prefix}/bin/transit" "${native_prefix}/tests/native-client-fixture" "${native_prefix}/lib/libtransit_client.so" "${native_prefix}/bin/transit-station-grpc-worker" .cache/bindings/ReleaseSafe --language python
     export TRANSIT_SDK_BUILT=1
     just bindings::direct-catalog-python
     python3 -B tests/runner/launch.py tests/sdk/domain.py relational python
@@ -166,8 +164,6 @@ node-sdk-test: node-build
     (cd examples/station-sdk/typescript && vp check)
     vp exec --filter @transit/sdk-examples tsc --noEmit
     python3 -B tests/runner/launch.py tests/sdk/consumers/node/node_client_sdk.py "${authority_prefix}/bin/transit" "${native_prefix}/tests/native-client-fixture" "${native_prefix}/lib/libtransit_client.so" .cache/bindings/ReleaseSafe/node
-    python3 -B tests/runner/launch.py tests/sdk/consumers/node/node_station_sdk.py "${authority_prefix}/bin/transit" "${native_prefix}/tests/native-client-fixture" "${native_prefix}/lib/libtransit_client.so" .cache/bindings/ReleaseSafe/node "${native_prefix}/bin/transit-station-http-worker"
-    python3 -B tests/runner/launch.py tests/sdk/sdk_grpc_runner.py "${authority_prefix}/bin/transit" "${native_prefix}/tests/native-client-fixture" "${native_prefix}/lib/libtransit_client.so" "${native_prefix}/bin/transit-station-grpc-worker" .cache/bindings/ReleaseSafe --language node
     export TRANSIT_SDK_BUILT=1
     just bindings::direct-catalog-node
     python3 -B tests/runner/launch.py tests/sdk/domain.py relational node
@@ -203,7 +199,6 @@ rust-sdk-test: rust-build
     cargo fmt --manifest-path sdks/rust/transit-station-sdk/Cargo.toml --check
     cargo fmt --manifest-path examples/station-sdk/rust/Cargo.toml --check
     python3 -B tests/runner/launch.py tests/sdk/consumers/rust/rust_client_sdk.py "${authority_prefix}/bin/transit" "${native_prefix}/tests/native-client-fixture" "${native_prefix}/lib/libtransit_client.so" .cache/bindings/ReleaseSafe/rust
-    python3 -B tests/runner/launch.py tests/sdk/consumers/rust/rust_station_sdk.py "${authority_prefix}/bin/transit" "${native_prefix}/tests/native-client-fixture" "${native_prefix}/lib/libtransit_client.so" .cache/bindings/ReleaseSafe/rust "${native_prefix}/bin/transit-station-http-worker" "${native_prefix}/bin/transit-station-grpc-worker"
     export TRANSIT_SDK_BUILT=1
     just bindings::direct-catalog-rust
     python3 -B tests/runner/launch.py tests/sdk/domain.py examples .cache/bindings/ReleaseSafe/rust --language rust
@@ -239,8 +234,6 @@ ruby-sdk-test: ruby-build
     ruby -c examples/station-sdk/ruby/lib/transit/sdk_examples/codecs.rb
     ruby -c examples/station-sdk/ruby/bin/transit-ruby-counter
     python3 -B tests/runner/launch.py tests/sdk/consumers/ruby/ruby_client_sdk.py "${authority_prefix}/bin/transit" "${native_prefix}/tests/native-client-fixture" "${native_prefix}/lib/libtransit_client.so" .cache/bindings/ReleaseSafe/ruby
-    python3 -B tests/runner/launch.py tests/sdk/consumers/ruby/ruby_station_sdk.py "${authority_prefix}/bin/transit" "${native_prefix}/tests/native-client-fixture" "${native_prefix}/lib/libtransit_client.so" .cache/bindings/ReleaseSafe/ruby "${native_prefix}/bin/transit-station-http-worker"
-    python3 -B tests/runner/launch.py tests/sdk/sdk_grpc_runner.py "${authority_prefix}/bin/transit" "${native_prefix}/tests/native-client-fixture" "${native_prefix}/lib/libtransit_client.so" "${native_prefix}/bin/transit-station-grpc-worker" .cache/bindings/ReleaseSafe --language ruby
     export TRANSIT_SDK_BUILT=1
     just bindings::direct-catalog-ruby
     python3 -B tests/runner/launch.py tests/sdk/domain.py examples .cache/bindings/ReleaseSafe/ruby --language ruby
@@ -264,8 +257,6 @@ c-sdk-test: c-build
     zig fmt --check sdks/c sdks/cpp/transit-client sdks/cpp/transit-station-sdk examples/station-sdk/c examples/station-sdk/cpp
     python3 -B tests/runner/launch.py tests/sdk/consumers/c/c_client_sdk.py "${authority_prefix}/bin/transit" "${native_prefix}/tests/native-client-fixture" "${native_prefix}/lib/libtransit_client.so" .cache/bindings/ReleaseSafe/c
     python3 -B tests/runner/launch.py tests/sdk/domain.py examples .cache/bindings/ReleaseSafe/c
-    python3 -B tests/runner/launch.py tests/sdk/consumers/c/c_station_sdk.py "${authority_prefix}/bin/transit" "${native_prefix}/tests/native-client-fixture" "${native_prefix}/lib/libtransit_client.so" .cache/bindings/ReleaseSafe/c "${native_prefix}/bin/transit-station-http-worker"
-    python3 -B tests/runner/launch.py tests/sdk/sdk_grpc_runner.py "${authority_prefix}/bin/transit" "${native_prefix}/tests/native-client-fixture" "${native_prefix}/lib/libtransit_client.so" "${native_prefix}/bin/transit-station-grpc-worker" .cache/bindings/ReleaseSafe --language c
     export TRANSIT_SDK_BUILT=1
     just bindings::direct-catalog-c
     python3 -B tests/runner/launch.py tests/sdk/consumers/c/c_logical_values.py .cache/bindings/ReleaseSafe/c
@@ -288,8 +279,6 @@ java-sdk-test: java-build
     native_prefix=$(python3 -B upstream/tests/runner/launch.py tests/harness/native_artifacts.py prepare clients --optimize ReleaseSafe)
     authority_prefix=$(python3 -B upstream/tests/runner/launch.py tests/harness/native_artifacts.py prepare authority --optimize ReleaseSafe)
     python3 -B tests/runner/launch.py tests/sdk/consumers/java/java_client_sdk.py "${authority_prefix}/bin/transit" "${native_prefix}/tests/native-client-fixture" "${native_prefix}/lib/libtransit_client.so" .cache/bindings/ReleaseSafe/java
-    python3 -B tests/runner/launch.py tests/sdk/consumers/java/java_station_sdk.py "${authority_prefix}/bin/transit" "${native_prefix}/tests/native-client-fixture" "${native_prefix}/lib/libtransit_client.so" .cache/bindings/ReleaseSafe/java "${native_prefix}/bin/transit-station-http-worker"
-    python3 -B tests/runner/launch.py tests/sdk/sdk_grpc_runner.py "${authority_prefix}/bin/transit" "${native_prefix}/tests/native-client-fixture" "${native_prefix}/lib/libtransit_client.so" "${native_prefix}/bin/transit-station-grpc-worker" .cache/bindings/ReleaseSafe --language java
     export TRANSIT_SDK_BUILT=1
     just bindings::direct-catalog-java
     python3 -B tests/runner/launch.py tests/sdk/domain.py examples .cache/bindings/ReleaseSafe/java --language java
@@ -313,8 +302,6 @@ dotnet-sdk-test: dotnet-build
     authority_prefix=$(python3 -B upstream/tests/runner/launch.py tests/harness/native_artifacts.py prepare authority --optimize ReleaseSafe)
     python3 -B tests/runner/launch.py tests/sdk/consumers/dotnet/dotnet_logical_values.py .cache/bindings/ReleaseSafe/dotnet
     python3 -B tests/runner/launch.py tests/sdk/consumers/dotnet/dotnet_client_sdk.py "${authority_prefix}/bin/transit" "${native_prefix}/tests/native-client-fixture" "${native_prefix}/lib/libtransit_client.so" .cache/bindings/ReleaseSafe/dotnet
-    python3 -B tests/runner/launch.py tests/sdk/consumers/dotnet/dotnet_station_sdk.py "${authority_prefix}/bin/transit" "${native_prefix}/tests/native-client-fixture" "${native_prefix}/lib/libtransit_client.so" .cache/bindings/ReleaseSafe/dotnet "${native_prefix}/bin/transit-station-http-worker"
-    python3 -B tests/runner/launch.py tests/sdk/sdk_grpc_runner.py "${authority_prefix}/bin/transit" "${native_prefix}/tests/native-client-fixture" "${native_prefix}/lib/libtransit_client.so" "${native_prefix}/bin/transit-station-grpc-worker" .cache/bindings/ReleaseSafe --language dotnet
     export TRANSIT_SDK_BUILT=1
     just bindings::direct-catalog-dotnet
     python3 -B tests/runner/launch.py tests/sdk/domain.py examples .cache/bindings/ReleaseSafe/dotnet --language dotnet
@@ -339,8 +326,6 @@ beam-sdk-test: beam-build
     python3 -B tests/runner/launch.py tests/sdk/consumers/beam/beam_logical_values.py .cache/bindings/ReleaseSafe/beam
     ERL_FLAGS='+S 2:2 +SDcpu 1 +SDio 1' mix format --check-formatted sdks/beam/transit-client-elixir/lib/client.ex sdks/beam/transit-client-elixir/mix.exs sdks/beam/transit-station-elixir/lib/*.ex sdks/beam/transit-station-elixir/mix.exs examples/station-sdk/elixir/lib/*.ex examples/station-sdk/elixir/mix.exs tests/sdk/consumers/elixir/elixir_client_sdk.exs tests/sdk/consumers/elixir/elixir_station_adapter.ex tests/sdk/consumers/elixir/elixir_http_adapter.ex tests/sdk/consumers/elixir/elixir_grpc_adapter.ex tests/sdk/consumers/elixir/elixir_logical_values.exs
     python3 -B tests/runner/launch.py tests/sdk/consumers/beam/beam_client_sdk.py "${authority_prefix}/bin/transit" "${native_prefix}/tests/native-client-fixture" "${native_prefix}/lib/libtransit_client.so" .cache/bindings/ReleaseSafe/beam
-    python3 -B tests/runner/launch.py tests/sdk/consumers/beam/beam_station_sdk.py "${authority_prefix}/bin/transit" "${native_prefix}/tests/native-client-fixture" "${native_prefix}/lib/libtransit_client.so" .cache/bindings/ReleaseSafe/beam "${native_prefix}/bin/transit-station-http-worker"
-    python3 -B tests/runner/launch.py tests/sdk/sdk_grpc_runner.py "${authority_prefix}/bin/transit" "${native_prefix}/tests/native-client-fixture" "${native_prefix}/lib/libtransit_client.so" "${native_prefix}/bin/transit-station-grpc-worker" .cache/bindings/ReleaseSafe --language beam
     export TRANSIT_SDK_BUILT=1
     just bindings::direct-catalog-beam
     python3 -B tests/runner/launch.py tests/sdk/domain.py examples .cache/bindings/ReleaseSafe/beam --language erlang
@@ -363,10 +348,10 @@ authorization: direct-catalog-python direct-catalog-node direct-catalog-rust dir
 connector-outcomes: python-build node-build rust-build ruby-build c-build java-build dotnet-build beam-build
     #!/usr/bin/env bash
     set -euo pipefail
-    native_prefix=$(python3 -B upstream/tests/runner/launch.py tests/harness/native_artifacts.py prepare clients --optimize ReleaseSafe)
-    authority_prefix=$(python3 -B upstream/tests/runner/launch.py tests/harness/native_artifacts.py prepare authority --optimize ReleaseSafe)
-    python3 -B tests/runner/launch.py tests/sdk/sdk_grpc_runner.py "${authority_prefix}/bin/transit" "${native_prefix}/tests/native-client-fixture" "${native_prefix}/lib/libtransit_client.so" "${native_prefix}/bin/transit-station-http-worker" .cache/bindings/ReleaseSafe --protocol http
-    python3 -B tests/runner/launch.py tests/sdk/sdk_grpc_runner.py "${authority_prefix}/bin/transit" "${native_prefix}/tests/native-client-fixture" "${native_prefix}/lib/libtransit_client.so" "${native_prefix}/bin/transit-station-grpc-worker" .cache/bindings/ReleaseSafe
+    for language in python node rust ruby c cpp java dotnet erlang elixir; do
+        case "$language" in python) family=wheels;; cpp) family=c;; erlang|elixir) family=beam;; *) family=$language;; esac
+        python3 -B tests/runner/launch.py tests/sdk/domain.py capture "$language" ".cache/bindings/ReleaseSafe/$family"
+    done
 
 # Retain original accepted-call preparation failures across lost receipts and restart.
 connector-preparation: python-build node-build rust-build ruby-build c-build java-build dotnet-build beam-build
