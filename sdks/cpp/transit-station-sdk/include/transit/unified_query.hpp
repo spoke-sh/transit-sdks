@@ -24,6 +24,11 @@ struct Projection {
     bool relative = false; ProjectionMode mode = ProjectionMode::Scalar;
     uint16_t text_bytes = 4096, text_steps = 4096;
 };
+struct DocumentReference {
+    ResourceRef resource; uint64_t document,epoch; uint32_t type_revision; uint64_t revision;
+    transit_station_document_reference native() const { return {resource.native(),document,epoch,type_revision,revision}; }
+    static DocumentReference from_native(const transit_station_document_reference &v) { return {ResourceRef(v.resource.realm,v.resource.resource),v.document,v.epoch,v.type_revision,v.revision}; }
+};
 struct DocumentSource {
     DocumentReference reference; std::vector<Projection> projections;
     std::optional<std::vector<std::string>> expand;

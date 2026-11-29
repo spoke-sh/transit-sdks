@@ -8,26 +8,49 @@ extern "C" {
 typedef struct transit_station_capture transit_station_capture;
 typedef struct transit_station_capture_request transit_station_capture_request;
 typedef struct transit_station_replay transit_station_replay;
-typedef enum transit_capture_protocol { TRANSIT_CAPTURE_HTTP=1, TRANSIT_CAPTURE_GRPC=2 } transit_capture_protocol;
-typedef struct transit_capture_digest { uint8_t bytes[32]; } transit_capture_digest;
-typedef struct transit_capture_coverage { uint32_t members; uint64_t bytes; transit_capture_digest chain; } transit_capture_coverage;
-typedef struct transit_capture_receipt { transit_capture_digest declaration; uint32_t ordinal; bool last; } transit_capture_receipt;
-typedef enum transit_capture_disposition { TRANSIT_CAPTURE_OBSERVED, TRANSIT_CAPTURE_CLOSED_UNKNOWN, TRANSIT_CAPTURE_CANCELLED, TRANSIT_CAPTURE_ABANDONED } transit_capture_disposition;
+typedef enum transit_capture_protocol { TRANSIT_CAPTURE_HTTP = 1, TRANSIT_CAPTURE_GRPC = 2 } transit_capture_protocol;
+typedef struct transit_capture_digest {
+    uint8_t bytes[32];
+} transit_capture_digest;
+typedef struct transit_capture_coverage {
+    uint32_t members;
+    uint64_t bytes;
+    transit_capture_digest chain;
+} transit_capture_coverage;
+typedef struct transit_capture_receipt {
+    transit_capture_digest declaration;
+    uint32_t ordinal;
+    bool last;
+} transit_capture_receipt;
+typedef enum transit_capture_disposition {
+    TRANSIT_CAPTURE_OBSERVED,
+    TRANSIT_CAPTURE_CLOSED_UNKNOWN,
+    TRANSIT_CAPTURE_CANCELLED,
+    TRANSIT_CAPTURE_ABANDONED
+} transit_capture_disposition;
 typedef struct transit_capture_outcome {
     transit_capture_digest declaration;
     uint64_t effect, attempt;
     transit_capture_disposition disposition;
     transit_capture_coverage coverage;
-    bool has_terminal; uint32_t terminal_ordinal, terminal_kind, terminal_code;
-    bool has_failure; char failure_reason[129]; transit_capture_coverage failure_prefix;
+    bool has_terminal;
+    uint32_t terminal_ordinal, terminal_kind, terminal_code;
+    bool has_failure;
+    char failure_reason[129];
+    transit_capture_coverage failure_prefix;
 } transit_capture_outcome;
-typedef enum transit_capture_policy { TRANSIT_CAPTURE_RECORDED, TRANSIT_CAPTURE_REQUIRE_UNREDACTED } transit_capture_policy;
+typedef enum transit_capture_policy {
+    TRANSIT_CAPTURE_RECORDED,
+    TRANSIT_CAPTURE_REQUIRE_UNREDACTED
+} transit_capture_policy;
 typedef struct transit_replay_item {
     bool complete;
     transit_capture_protocol protocol;
     uint32_t ordinal;
-    char kind[65]; transit_sdk_buffer data;
-    uint16_t status; transit_capture_coverage coverage;
+    char kind[65];
+    transit_sdk_buffer data;
+    uint16_t status;
+    transit_capture_coverage coverage;
 } transit_replay_item;
 
 /* Restored deployment declarations and prepared requests own all their input.
@@ -38,19 +61,28 @@ void transit_station_capture_destroy(transit_station_capture *);
 transit_sdk_error transit_station_capture_create(transit_station_catalog_client *, const transit_station_capture *);
 transit_sdk_error transit_station_capture_abandon(transit_station_catalog_client *, const transit_station_capture *);
 transit_sdk_error transit_station_capture_retire(transit_station_catalog_client *, const transit_station_capture *);
-transit_sdk_error transit_station_capture_http(const transit_station_capture *, transit_sdk_bytes saved_route, const transit_capture_digest *trust,
-    const transit_station_http_request *, transit_station_capture_request **out);
-transit_sdk_error transit_station_capture_grpc(const transit_station_capture *, transit_sdk_bytes saved_route, const transit_capture_digest *trust,
-    const transit_station_grpc_request *, transit_station_capture_request **out);
+transit_sdk_error transit_station_capture_http(const transit_station_capture *, transit_sdk_bytes saved_route,
+                                               const transit_capture_digest *trust,
+                                               const transit_station_http_request *,
+                                               transit_station_capture_request **out);
+transit_sdk_error transit_station_capture_grpc(const transit_station_capture *, transit_sdk_bytes saved_route,
+                                               const transit_capture_digest *trust,
+                                               const transit_station_grpc_request *,
+                                               transit_station_capture_request **out);
 transit_sdk_error transit_station_capture_request_export(const transit_station_capture_request *, transit_sdk_buffer *);
-transit_sdk_error transit_station_capture_request_restore(transit_sdk_bytes saved, transit_station_capture_request **out);
+transit_sdk_error transit_station_capture_request_restore(transit_sdk_bytes saved,
+                                                          transit_station_capture_request **out);
 void transit_station_capture_request_destroy(transit_station_capture_request *);
-transit_sdk_error transit_station_capture_prepare_member(transit_station_catalog_client *, const transit_station_capture_request *, uint32_t ordinal, transit_capture_receipt *);
+transit_sdk_error transit_station_capture_prepare_member(transit_station_catalog_client *,
+                                                         const transit_station_capture_request *, uint32_t ordinal,
+                                                         transit_capture_receipt *);
 transit_sdk_error transit_station_turn_freeze_request(transit_station_turn *, const transit_station_capture *);
-transit_sdk_error transit_station_turn_complete_caller(transit_station_turn *, const transit_station_capture *, transit_capture_outcome *);
+transit_sdk_error transit_station_turn_complete_caller(transit_station_turn *, const transit_station_capture *,
+                                                       transit_capture_outcome *);
 
-transit_sdk_error transit_station_replay_open(transit_station_catalog_client *, const transit_station_capture *, transit_capture_digest chain,
-    transit_capture_policy, transit_station_replay **out);
+transit_sdk_error transit_station_replay_open(transit_station_catalog_client *, const transit_station_capture *,
+                                              transit_capture_digest chain, transit_capture_policy,
+                                              transit_station_replay **out);
 transit_sdk_error transit_station_replay_coverage(const transit_station_replay *, transit_capture_coverage *out);
 /* Each member owns its data. Release the data before reusing the output.
  * A complete item carries verified coverage and the protocol's terminal status. */

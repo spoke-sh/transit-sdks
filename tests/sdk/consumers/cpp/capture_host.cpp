@@ -1,0 +1,121 @@
+#include <transit/station.hpp>
+#include <cassert>
+#include <fstream>
+using namespace transit::sdk;
+using namespace transit::sdk::station;
+namespace {
+Bytes read(const std::string &base, const char *suffix) {
+    std::ifstream file(base + "." + suffix, std::ios::binary);
+    assert(file);
+    return Bytes(std::istreambuf_iterator<char>(file), {});
+}
+std::vector<Bytes> frames(const Bytes &bytes, size_t offset) {
+    std::vector<Bytes> result;
+    while (offset < bytes.size()) {
+        assert(bytes.size() - offset >= 4);
+        uint32_t length = 0;
+        for (unsigned j = 0; j < 4; ++j)
+            length |= uint32_t(bytes[offset++]) << (8 * j);
+        assert(length <= bytes.size() - offset);
+        result.emplace_back(bytes.begin() + offset, bytes.begin() + offset + length);
+        offset += length;
+    }
+    return result;
+}
+CaptureDigest digest(const std::string &base, const char *suffix) {
+    const auto data = read(base, suffix);
+    assert(data.size() == 32);
+    CaptureDigest d;
+    std::copy(data.begin(), data.end(), d.begin());
+    return d;
+}
+template <typename F> void rejected(F action) {
+    bool refused = false;
+    try {
+        action();
+    } catch (const Error &e) {
+        assert(e.detail().kind != TRANSIT_SDK_UNKNOWN_OUTCOME);
+        refused = true;
+    }
+    assert(refused);
+}
+} // namespace
+int main(int argc, char **argv) {
+    assert(argc == 8);
+    const std::string phase = argv[1], base = argv[3];
+    const auto binding = Binding::restore(read(base, "binding"));
+    const auto original = Capture::restore(read(base, "c-declaration"));
+    const auto [connection, actor] = binding.caller();
+    const bool replay = phase == "replay";
+    const uint64_t principal = replay ? std::stoull(argv[7]) : actor;
+    if (replay)
+        assert(principal != actor);
+    auto client = catalog::Client::open(
+        ClientConfig::growing(argv[2]),
+        Credential(connection.scope.resource.realm(), principal, base + (replay ? ".c-reader-seed" : ".seed")),
+        connection);
+    const auto code = read(base, "status");
+    const auto status = std::stoul(std::string(code.begin(), code.end()));
+    if (replay) {
+        rejected([&] { original.replay(client, CaptureDigest{}); });
+        auto reader = original.replay(client, digest(base, "c-chain"));
+        const auto coverage = reader.coverage();
+        std::vector<Bytes> expected = frames(read(base, "expected"), 0);
+        Bytes all, body;
+        for (const auto &m : expected)
+            all.insert(all.end(), m.begin(), m.end());
+        unsigned messages = 0;
+        for (uint32_t i = 0; i < coverage.members; ++i) {
+            const auto member = std::get<Replay::Member>(reader.read());
+            assert(member.ordinal == i && member.protocol == TRANSIT_CAPTURE_GRPC);
+            if (member.kind == "response_body")
+                body.insert(body.end(), member.data.begin(), member.data.end());
+            if (member.kind == "response_message")
+                ++messages;
+        }
+        const auto terminal = std::get<Replay::Completion>(reader.read());
+        assert(body == all && messages == expected.size() && terminal.status == status &&
+               terminal.coverage.members == coverage.members);
+        reader.close();
+        return 0;
+    }
+    const bool prepare = phase == "prepare";
+    assert(prepare || phase == "complete");
+    if (prepare) {
+        const auto method = read(base, "c-method"), batch = read(base, "batch"), route = read(base, "c-route");
+        const GrpcRequest request{
+            {std::string(method.begin(), method.end()), GrpcShape::Unary, digest(base, "c-descriptor")},
+            {{"authorization", GrpcSecretRef{"peer", 1}}, {"x-original-bin", Bytes{0, 255, 128}}}};
+        const auto prepared = prepare_grpc(connection.scope.resource, std::stoull(argv[4]), request, frames(batch, 8),
+                                           GrpcRequestOptions{std::stoull(argv[5]), std::stoull(argv[6])});
+        assert(prepared.batch() == batch && prepared.metadata() == read(base, "metadata"));
+        original.create(client);
+        rejected([&] { original.request(route, CaptureDigest{}, prepared).prepare(client, 0); });
+        const auto saved = CaptureRequest::restore(original.request(route, digest(base, "c-trust"), prepared).save());
+        for (uint32_t i = 0;; ++i) {
+            const auto member = saved.prepare(client, i), again = saved.prepare(client, i);
+            assert(member.ordinal == i && again.ordinal == i && member.last == again.last &&
+                   !std::memcmp(member.declaration.bytes, again.declaration.bytes, 32));
+            if (member.last)
+                break;
+        }
+    }
+    auto session = Behavior::bind(client, binding);
+    const auto handler = [&](Turn &turn) {
+        if (prepare) {
+            original.freeze_request(turn);
+            const std::string text = "capture request";
+            turn.journal({text.begin(), text.end()});
+        } else {
+            const auto outcome = original.complete_caller(turn);
+            const auto chain = digest(base, "c-chain");
+            assert(outcome.disposition == TRANSIT_CAPTURE_OBSERVED && outcome.effect && outcome.attempt &&
+                   outcome.coverage.members && outcome.has_terminal && outcome.terminal_code == status + 1 &&
+                   !std::memcmp(outcome.coverage.chain.bytes, chain.data(), 32));
+        }
+    };
+    Step result = Step::Recovering;
+    for (unsigned i = 0; i < 16 && result == Step::Recovering; ++i)
+        result = session.step(handler);
+    assert(result == Step::Committed);
+}

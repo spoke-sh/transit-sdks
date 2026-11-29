@@ -1,22 +1,19 @@
-# Typed C Station examples
+# C11 Station counter and Table service
 
-The installed C application library contains the shared counter/requester and Table/query requester handlers, with
-strict versioned codecs and full u64/i64 values. Applications use the public C
-SDK; they do not pump native actions or import repository source files.
-`just bindings::c-sdk-test` installs and runs the actual counter executable and
-the Table/query callback library through the shared authority schedule.
+The installed `transit-c-counter` runs an application callback on a signed
+Station activation. Pass the authority URL, role, seed file, original actor
+binding, peer binding and number of committed inputs.
 
-`transit-c-counter URL service|requester REALM PRINCIPAL PID GENERATION SEED_FILE
-PEER COMMITS PENDING_FILE` runs a bounded number of committed inputs. The host
-persists every exact mutation before dispatch and stops for explicit recovery on
-uncertainty. Configuration assumes an existing authorized process, association
-and input; running the CLI does not provision authority or deliver outputs.
+```sh
+transit-c-counter "$url" service "$seed" "$actor_binding" "$requester_binding" 1
+```
 
-The C example codecs are also a direct application-library dependency of the
-C++ examples, keeping the two application wire implementations consistent.
-The [Table queue contract](../TABLES.md) defines resumable four-column creation,
-ordered mutations, original operation identities and explicit busy query replies.
-Table results arrive as bounded owned segments. The query requester's `consume`
-callback borrows a segment and can copy original IPC bytes and metadata before
-returning. Such callback effects occur during a private turn and require the
-application's own idempotency policy.
+The `service` role handles Add casts and authenticated Read calls. The
+`requester` role records a correlation, verifies the reply's origin and saves
+the total. Each role uses its declared Queue and state KV. The `table` role
+accepts Insert, Update and Delete casts over a Table with a BIGINT primary
+key `id` and nullable BIGINT `value`. Parameters, input progress and outputs
+share the actor's database transaction. Reopen the saved binding after a host
+replacement. A failure to observe completion can leave accepted work unresolved.
+
+[Application message codecs](../README.md) · [Public C SDK](../../../sdks/c/transit-station/README.md)

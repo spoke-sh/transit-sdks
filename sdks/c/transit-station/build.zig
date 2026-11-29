@@ -20,5 +20,11 @@ pub fn build(b: *std.Build) void {
     library.installHeadersDirectory(b.path("include"), "", .{});
     b.installArtifact(library);
     const check = b.step("check", "Compile and verify the typed Station C SDK");
-    check.dependOn(&library.step);
+    const c11 = b.createModule(.{ .target = target, .optimize = optimize, .link_libc = true });
+    c11.addIncludePath(b.path("include"));
+    c11.addIncludePath(client.path("include"));
+    c11.addCSourceFile(.{ .file = b.path("tests/behavior_c11.c"), .flags = &.{ "-std=c11", "-Wall", "-Wextra", "-Werror" } });
+    c11.linkLibrary(library);
+    const caller = b.addExecutable(.{ .name = "transit-c-station-check", .root_module = c11 });
+    check.dependOn(&b.addRunArtifact(caller).step);
 }

@@ -613,6 +613,8 @@ direct-catalog-c:
     python3 -B tests/runner/launch.py tests/sdk/domain.py catalog sdk-c .cache/bindings/ReleaseSafe/c
     python3 -B tests/runner/launch.py tests/sdk/domain.py behavior c .cache/bindings/ReleaseSafe/c
     python3 -B tests/runner/launch.py tests/sdk/domain.py capture c .cache/bindings/ReleaseSafe/c
+    python3 -B tests/runner/launch.py tests/sdk/domain.py behavior cpp .cache/bindings/ReleaseSafe/c
+    python3 -B tests/runner/launch.py tests/sdk/domain.py capture cpp .cache/bindings/ReleaseSafe/c
 
 # Installed C11/C++17 catalog callers with owned values and saved recovery.
 catalog-c: direct-catalog-c

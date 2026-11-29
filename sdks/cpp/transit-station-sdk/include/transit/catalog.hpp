@@ -22,6 +22,7 @@ class Client {
         check(result);
     }
 public:
+    transit_station_catalog_client *native() const noexcept { return value_.get(); }
     Client(Client &&) noexcept = default;
     Client &operator=(Client &&) noexcept = default;
     static Client open(const ClientConfig &config, const Credential &credential, const Connection &connection, const std::optional<std::string> &service_url = {}) {
