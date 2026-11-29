@@ -1,10 +1,13 @@
 """Bounded, authorized reads of a retained HTTP or gRPC Exchange transcript."""
 from __future__ import annotations
+import asyncio
+from concurrent.futures import Future
 from contextlib import contextmanager
 from dataclasses import dataclass
 from threading import Lock
 import json
 from typing import Any, Callable, Iterator, Literal
+from transit_client._worker import Worker, owned_await
 from transit_client.errors import Busy, Closed, IncompatibleNative
 from transit_client.types import integer
 from . import catalog_values as v
@@ -152,3 +155,87 @@ class Reader:
     def __enter__(self) -> Reader: return self
 
     def __exit__(self, *_: object) -> None: self.close()
+
+class AsyncReader:
+    """One native replay cursor owned by the catalog worker."""
+    def __init__(self, worker: Worker, reader: Reader):
+        self._worker = worker
+        self._reader = reader
+        self._pending: Future[Member | Completion] | None = None
+        self._interrupted = False
+        self._terminal: Completion | None = None
+        self._closing: asyncio.Task[None] | None = None
+
+    @classmethod
+    async def open(cls, worker: Worker, call: Call, reference: Reference, policy: Policy) -> AsyncReader:
+        opened = worker.submit(lambda: Reader(call, reference, policy))
+        try:
+            return cls(worker, await owned_await(opened))
+        except asyncio.CancelledError:
+            # The native open can already hold the single cursor. Join and
+            # release it before surfacing cancellation to its caller.
+            async def release_open() -> None:
+                try:
+                    reader = await owned_await(opened)
+                except Exception:
+                    return
+                await owned_await(worker.submit(reader.close))
+            await cls._join(asyncio.create_task(release_open()))
+            raise
+
+    @staticmethod
+    async def _join(task: asyncio.Task[None]) -> None:
+        cancelled = False
+        while not task.done():
+            try:
+                await asyncio.shield(task)
+            except asyncio.CancelledError:
+                cancelled = True
+        task.result()
+        if cancelled:
+            raise asyncio.CancelledError
+
+    @property
+    def coverage(self) -> Coverage: return self._reader.coverage
+
+    @property
+    def completion(self) -> Completion | None:
+        return self._terminal
+
+    async def read(self) -> Member | Completion:
+        if self._interrupted or self._closing is not None:
+            raise Closed('Exchange replay interrupted or closed')
+        if self._pending is not None:
+            raise Busy('Exchange reader is in use')
+        future = self._worker.submit(self._reader.read)
+        self._pending = future
+        try:
+            result = await owned_await(future)
+            if isinstance(result, Completion):
+                self._terminal = result
+            return result
+        except asyncio.CancelledError:
+            # The native cursor may already have advanced. A new reader starts
+            # at ordinal zero and rechecks grants before each disclosure.
+            self._interrupted = True
+            raise
+        finally:
+            if not self._interrupted:
+                self._pending = None
+
+    async def _close(self) -> None:
+        if self._pending is not None:
+            try:
+                await owned_await(self._pending)
+            except Exception:
+                pass
+            self._pending = None
+        await owned_await(self._worker.submit(self._reader.close))
+
+    async def close(self) -> None:
+        if self._closing is None or (self._closing.done() and self._closing.exception() is not None):
+            self._closing = asyncio.create_task(self._close())
+        await self._join(self._closing)
+
+    async def __aenter__(self) -> AsyncReader: return self
+    async def __aexit__(self, *_: object) -> None: await self.close()

@@ -447,7 +447,7 @@ class Client:
     def _capture_call(self, action: dict[str, object]) -> Any:
         data = encode(action)
         try:
-            return self._worker.call(lambda: self._api.call('station_capture_call', self._handle, data, len(data), recovery=data))
+            return self._api.call('station_capture_call', self._handle, data, len(data), recovery=data)
         except (ValueError, UnicodeError, MemoryError) as exc:
             raise UncertainOperation(phase='capture_receipt', recovery=data) from exc
 
@@ -457,9 +457,12 @@ class Client:
             raise UncertainOperation(phase='capture_' + operation, recovery=encode(action))
 
     def create_capture(self, original: capture.Declaration) -> None:
-        self._capture_control('create', original)
+        self._worker.call(lambda: self._capture_control('create', original))
 
     def prepare_capture_member(self, request: capture.Request, ordinal: int) -> capture.MemberReceipt:
+        return self._worker.call(lambda: self._prepare_capture_member(request, ordinal))
+
+    def _prepare_capture_member(self, request: capture.Request, ordinal: int) -> capture.MemberReceipt:
         action = {'prepare': request._wire(ordinal)}
         raw = self._capture_call(dict(action))
         try:
@@ -468,17 +471,20 @@ class Client:
             raise UncertainOperation(recovery=encode(action), phase='capture_member') from exc
 
     def abandon_capture(self, original: capture.Declaration) -> None:
-        self._capture_control('abandon', original)
+        self._worker.call(lambda: self._capture_control('abandon', original))
 
     def retire_capture(self, original: capture.Declaration) -> None:
-        self._capture_control('retire', original)
+        self._worker.call(lambda: self._capture_control('retire', original))
 
     def open_replay(self, reference: replay.Reference, policy: replay.Policy = 'captured') -> replay.Reader:
         """Read the retained transcript under this catalog caller's current grants."""
         def call(action: dict[str, object]) -> Any:
-            data = encode(action)
-            return self._worker.call(lambda: self._api.call('station_replay_call', self._handle, data, len(data)))
+            return self._worker.call(lambda: self._replay_call(action))
         return replay.Reader(call, reference, policy)
+
+    def _replay_call(self, action: dict[str, object]) -> Any:
+        data = encode(action)
+        return self._api.call('station_replay_call', self._handle, data, len(data))
 
     def bind_behavior(self, binding: behavior.Binding) -> behavior.Session:
         """Bind one Queue-backed behavior, retaining the original activation for recovery."""
@@ -720,6 +726,21 @@ class AsyncClient:
                  timeout_ms: int = 5000, native_directory: Path | None = None, service_url: str | None = None) -> None:
         self._owner = Client(url, principal, seed_file, connection, timeout_ms=timeout_ms, native_directory=native_directory, service_url=service_url)
         self._behavior: tuple[behavior.Binding, Future[behavior.AsyncSession]] | None = None
+
+    async def create_capture(self, original: capture.Declaration) -> None:
+        await owned_await(self._owner._worker.submit(lambda: self._owner._capture_control('create', original)))
+
+    async def prepare_capture_member(self, request: capture.Request, ordinal: int) -> capture.MemberReceipt:
+        return await owned_await(self._owner._worker.submit(lambda: self._owner._prepare_capture_member(request, ordinal)))
+
+    async def abandon_capture(self, original: capture.Declaration) -> None:
+        await owned_await(self._owner._worker.submit(lambda: self._owner._capture_control('abandon', original)))
+
+    async def retire_capture(self, original: capture.Declaration) -> None:
+        await owned_await(self._owner._worker.submit(lambda: self._owner._capture_control('retire', original)))
+
+    async def open_replay(self, reference: replay.Reference, policy: replay.Policy = 'captured') -> replay.AsyncReader:
+        return await replay.AsyncReader.open(self._owner._worker, self._owner._replay_call, reference, policy)
 
     async def bind_behavior(self, binding: behavior.Binding) -> behavior.AsyncSession:
         """Await the signed binding. Cancelling the wait preserves its original handle."""

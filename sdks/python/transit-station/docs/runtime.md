@@ -30,3 +30,12 @@ is occupied. Cancelling the await leaves the admitted step running. Await
 `session.last_step()` to observe its result or exception again, including after
 `await client.close()` joins the worker. This observation lives in the current
 process. After replacement, inspect the saved binding at the authority.
+
+An async Catalog client can prepare a capture member by its original ordinal,
+settle its caller through a behavior step, and open a retained HTTP or gRPC
+transcript. Use `async with await client.open_replay(reference) as reader`
+and await each `reader.read()` through terminal coverage. Cancelling an
+opening wait releases its cursor. Cancelling a member wait interrupts that
+reader. Close it and open the saved reference to read again from ordinal zero
+under the current grant. Cancelling preparation leaves the caller's original
+capture declaration and member ordinal available for exact retry.

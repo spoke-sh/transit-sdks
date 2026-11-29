@@ -1,4 +1,5 @@
 """Exercise the signed Exchange as a packaged application on either side of replacement."""
+import asyncio
 from base64 import b64decode
 from dataclasses import replace
 import json
@@ -95,6 +96,37 @@ if phase == 'replay':
             else: raise AssertionError('Cursor advanced after failure')
             assert attempts == [1] and cursor.completion is None
 
+    async def replay_async():
+        async with catalog.AsyncClient(endpoint, principal, seed, connection, timeout_ms=30000) as client:
+            # Interrupt the await after dispatch. An abandoned open must release
+            # its native cursor before another open on this same catalog handle.
+            pending = asyncio.create_task(client.open_replay(reference))
+            await asyncio.sleep(0)
+            pending.cancel()
+            try: await pending
+            except asyncio.CancelledError: pass
+            else: raise AssertionError('Opening wait did not cancel')
+            async with await client.open_replay(reference) as interrupted:
+                read = asyncio.create_task(interrupted.read())
+                await asyncio.sleep(0)
+                read.cancel()
+                try: await read
+                except asyncio.CancelledError: pass
+                else: raise AssertionError('Read wait did not cancel')
+                try: await interrupted.read()
+                except Closed: pass
+                else: raise AssertionError('Interrupted read skipped an undisclosed member')
+                assert interrupted.completion is None
+            async with await client.open_replay(reference) as fresh:
+                fragments = bytearray()
+                for ordinal in range(fresh.coverage.members):
+                    part = await fresh.read()
+                    assert isinstance(part, replay.Member) and part.ordinal == ordinal and part.protocol == protocol
+                    if part.kind == 'response_body': fragments.extend(part.data)
+                result = await fresh.read()
+                assert result == terminal and fresh.completion == terminal and fragments == b''.join(expected)
+    asyncio.run(replay_async())
+
 else:
     assert phase in ('prepare', 'complete')
     with catalog.Client(endpoint, binding.principal, file('seed'), connection, timeout_ms=30000) as client:
@@ -136,6 +168,14 @@ else:
                 assert receipt.declaration == declaration_digest
                 if receipt.last: break
             else: raise AssertionError('Incomplete Exchange preparation')
+            async def repeat_preparation():
+                async with catalog.AsyncClient(endpoint, binding.principal, file('seed'), connection, timeout_ms=30000) as other:
+                    await other.create_capture(original)
+                    for index in range(ordinal + 1):
+                        replayed = await other.prepare_capture_member(request, index)
+                        assert replayed.ordinal == index and replayed.last == (index == ordinal)
+                        assert replayed.declaration == declaration_digest
+            asyncio.run(repeat_preparation())
         session = client.bind_behavior(binding)
         def handle(turn):
             if phase == 'prepare':
