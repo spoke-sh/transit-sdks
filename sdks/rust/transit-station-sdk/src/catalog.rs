@@ -2036,6 +2036,14 @@ fn require_schema(kind: &str, value: &Value) -> Result<()> {
                 .and_then(|p| root.pointer(p))
                 .is_some_and(|s| valid(s, v, root, depth));
         }
+        if let Some(constant) = s.get("const") {
+            if v != constant {
+                return false;
+            }
+            if s.get("type").is_none() {
+                return true;
+            }
+        }
         for key in ["anyOf", "oneOf"] {
             if let Some(alternatives) = s[key].as_array() {
                 let mut count = 0;
@@ -2110,7 +2118,24 @@ fn require_schema(kind: &str, value: &Value) -> Result<()> {
                 {
                     return false;
                 }
+                if s["x-transit-max-utf8-bytes"]
+                    .as_u64()
+                    .is_some_and(|n| text.len() as u64 > n)
+                {
+                    return false;
+                }
                 match s["pattern"].as_str() {
+                    Some(pattern @ ("^(0|[1-9][0-9]*)$" | "^(0|-?[1-9][0-9]*)$")) => {
+                        let digits = if pattern.contains("-?") {
+                            text.strip_prefix('-').unwrap_or(text)
+                        } else {
+                            text
+                        };
+                        text == "0"
+                            || (!digits.is_empty()
+                                && !digits.starts_with('0')
+                                && digits.bytes().all(|b| b.is_ascii_digit()))
+                    }
                     None => true,
                     Some("^(?:[0-9a-f]{2})*$") => {
                         text.len() % 2 == 0

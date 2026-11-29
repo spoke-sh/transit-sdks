@@ -16,6 +16,10 @@ void check_schema(const Json &rule, const Json &v, const Json &root, size_t dept
         const auto &s = ref->string(); require(s.substr(0, 8) == "#/$defs/", "catalog-schema-ref");
         check_schema(root.at("$defs").at(s.substr(8)), v, root, depth + 1); return;
     }
+    if (const auto *constant = find(rule, "const")) {
+        require(equal(v, *constant), "catalog-schema-const");
+        if (!find(rule, "type")) return;
+    }
     for (const auto *key : {"oneOf", "anyOf"}) if (const auto *choices = find(rule, key)) {
         size_t accepted = 0;
         for (const auto &choice : choices->array(256)) {
@@ -46,8 +50,19 @@ void check_schema(const Json &rule, const Json &v, const Json &root, size_t dept
             require(matched, "catalog-schema-enum");
         }
         if (const auto *pattern = find(rule, "pattern")) {
-            require(pattern->string() == "^(?:[0-9a-f]{2})*$" && s.size() % 2 == 0, "catalog-schema-pattern");
-            for (const auto c : s) require((c >= '0' && c <= '9') || (c >= 'a' && c <= 'f'), "catalog-schema-hex");
+            const auto &form = pattern->string();
+            if (form == "^(?:[0-9a-f]{2})*$") {
+                require(s.size() % 2 == 0, "catalog-schema-pattern");
+                for (const auto c : s) require((c >= '0' && c <= '9') || (c >= 'a' && c <= 'f'), "catalog-schema-hex");
+            } else {
+                const bool signed_decimal = form == "^(0|-?[1-9][0-9]*)$";
+                require(signed_decimal || form == "^(0|[1-9][0-9]*)$", "catalog-schema-pattern");
+                std::string_view digits(s);
+                if (signed_decimal && !digits.empty() && digits.front() == '-') digits.remove_prefix(1);
+                require(s == "0" || (!digits.empty() && digits.front() != '0' &&
+                    std::all_of(digits.begin(), digits.end(), [](char c){return c >= '0' && c <= '9';})),
+                    "catalog-schema-decimal");
+            }
         }
     } else if (type == "integer") {
         const auto *max = find(rule, "maximum"); const auto number = v.number(max ? max->number(UINT64_MAX) : UINT64_MAX);

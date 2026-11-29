@@ -107,7 +107,12 @@ execute(B,{Action,Check}) ->
         {{member,_,D},#{<<"preparation_failure">>:=F}} -> {preparation_refused,failure(F,D)};
         {{member,N,_},#{<<"prepared">> := #{<<"ordinal">> := N,<<"declaration">> := H,<<"last">> := Last}}} ->
             #{declaration=>digest(H),ordinal=>N,last=>transit_sdk_value:boolean(Last)}
-    end catch _:_ -> transit_sdk_value:fail(unknown_outcome,capture_receipt) end.
+    end catch _:_ ->
+        case Check of
+            {failure,_} -> transit_sdk_value:fail(incompatible_native,capture_receipt);
+            _ -> transit_sdk_value:fail(unknown_outcome,capture_receipt)
+        end
+    end.
 outcome(#{<<"capture">> := D,<<"effect">> := E,<<"attempt">> := A,<<"disposition">> := Disp,
           <<"coverage">> := C,<<"terminal">> := T,<<"failure">> := F}) ->
     Coverage = decode_coverage(C), Effect = optional_number(E), Attempt = optional_number(A),
