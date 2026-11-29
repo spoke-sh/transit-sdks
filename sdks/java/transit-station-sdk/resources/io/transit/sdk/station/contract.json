@@ -1,8 +1,11 @@
 {
   "version": 1,
-  "definition": "c7383122280829cd43637c50a25b476f27855dbb01900bab938221c1dd96f1eb",
+  "definition": "bbc1b2f4662aba1ad7be4b244789eac1b0ab652645f02ff2e67998ada54d0b03",
   "minimum_stack_bytes": 8388608,
   "limits": {
+    "frame_payload_bytes": 243,
+    "frame_bytes": 256,
+    "arrow_cell_bytes": 65535,
     "handler_action_bytes": 524288,
     "catalog_line_bytes": 16810056,
     "catalog_action_bytes": 16793672,
@@ -66,6 +69,16 @@
     },
     {
       "name": "station_catalog_call",
+      "result": "uint32_t",
+      "parameters": [
+        "station_catalog_client *",
+        "const uint8_t *",
+        "size_t",
+        "station_buffer **"
+      ]
+    },
+    {
+      "name": "station_replay_call",
       "result": "uint32_t",
       "parameters": [
         "station_catalog_client *",
@@ -2519,7 +2532,7 @@
         "definition": {
           "type": "string",
           "enum": [
-            "c7383122280829cd43637c50a25b476f27855dbb01900bab938221c1dd96f1eb"
+            "bbc1b2f4662aba1ad7be4b244789eac1b0ab652645f02ff2e67998ada54d0b03"
           ]
         }
       },
@@ -2533,7 +2546,7 @@
         "host_version": 1,
         "station_version": 1,
         "transit_version": 1,
-        "definition": "c7383122280829cd43637c50a25b476f27855dbb01900bab938221c1dd96f1eb"
+        "definition": "bbc1b2f4662aba1ad7be4b244789eac1b0ab652645f02ff2e67998ada54d0b03"
       }
     },
     "HostConfig": {
@@ -2769,7 +2782,7 @@
         "T13": {
           "type": "string",
           "enum": [
-            "c7383122280829cd43637c50a25b476f27855dbb01900bab938221c1dd96f1eb"
+            "bbc1b2f4662aba1ad7be4b244789eac1b0ab652645f02ff2e67998ada54d0b03"
           ]
         },
         "T14": {
@@ -3213,11 +3226,23 @@
               "type": "object",
               "additionalProperties": false,
               "required": [
+                "replay"
+              ],
+              "properties": {
+                "replay": {
+                  "$ref": "#/$defs/T760"
+                }
+              }
+            },
+            {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
                 "grpc_codec"
               ],
               "properties": {
                 "grpc_codec": {
-                  "$ref": "#/$defs/T760"
+                  "$ref": "#/$defs/T766"
                 }
               }
             },
@@ -3229,7 +3254,7 @@
               ],
               "properties": {
                 "http_codec": {
-                  "$ref": "#/$defs/T772"
+                  "$ref": "#/$defs/T778"
                 }
               }
             },
@@ -3241,7 +3266,7 @@
               ],
               "properties": {
                 "arrow_cell": {
-                  "$ref": "#/$defs/T785"
+                  "$ref": "#/$defs/T791"
                 }
               }
             },
@@ -3253,7 +3278,7 @@
               ],
               "properties": {
                 "frame": {
-                  "$ref": "#/$defs/T786"
+                  "$ref": "#/$defs/T792"
                 }
               }
             },
@@ -3265,7 +3290,7 @@
               ],
               "properties": {
                 "prepare": {
-                  "$ref": "#/$defs/T787"
+                  "$ref": "#/$defs/T793"
                 }
               }
             },
@@ -3326,7 +3351,7 @@
         "T2": {
           "type": "string",
           "enum": [
-            "c7383122280829cd43637c50a25b476f27855dbb01900bab938221c1dd96f1eb"
+            "bbc1b2f4662aba1ad7be4b244789eac1b0ab652645f02ff2e67998ada54d0b03"
           ]
         },
         "T3": {
@@ -8312,7 +8337,7 @@
         "T188": {
           "type": "string",
           "enum": [
-            "c7383122280829cd43637c50a25b476f27855dbb01900bab938221c1dd96f1eb"
+            "bbc1b2f4662aba1ad7be4b244789eac1b0ab652645f02ff2e67998ada54d0b03"
           ]
         },
         "T189": {
@@ -9662,7 +9687,7 @@
         "T235": {
           "type": "string",
           "enum": [
-            "c7383122280829cd43637c50a25b476f27855dbb01900bab938221c1dd96f1eb"
+            "bbc1b2f4662aba1ad7be4b244789eac1b0ab652645f02ff2e67998ada54d0b03"
           ]
         },
         "T236": {
@@ -15512,7 +15537,7 @@
         "T434": {
           "type": "string",
           "enum": [
-            "c7383122280829cd43637c50a25b476f27855dbb01900bab938221c1dd96f1eb"
+            "bbc1b2f4662aba1ad7be4b244789eac1b0ab652645f02ff2e67998ada54d0b03"
           ]
         },
         "T435": {
@@ -24760,11 +24785,222 @@
               "type": "object",
               "additionalProperties": false,
               "required": [
+                "open"
+              ],
+              "properties": {
+                "open": {
+                  "$ref": "#/$defs/T761"
+                }
+              }
+            },
+            {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "next"
+              ],
+              "properties": {
+                "next": {
+                  "$ref": "#/$defs/T6"
+                }
+              }
+            },
+            {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "close"
+              ],
+              "properties": {
+                "close": {
+                  "$ref": "#/$defs/T6"
+                }
+              }
+            }
+          ]
+        },
+        "T761": {
+          "type": "object",
+          "additionalProperties": false,
+          "x-transit-field-order": [
+            "capture",
+            "chain",
+            "policy"
+          ],
+          "properties": {
+            "capture": {
+              "$ref": "#/$defs/T762"
+            },
+            "chain": {
+              "$ref": "#/$defs/T6"
+            },
+            "policy": {
+              "$ref": "#/$defs/T765"
+            }
+          },
+          "required": [
+            "capture",
+            "chain",
+            "policy"
+          ],
+          "x-transit-defaults": {}
+        },
+        "T762": {
+          "type": "object",
+          "additionalProperties": false,
+          "x-transit-field-order": [
+            "definition",
+            "namespace",
+            "state",
+            "stream",
+            "stream_name",
+            "id",
+            "writer",
+            "pid",
+            "input",
+            "protocol",
+            "caller_protocol",
+            "endpoint",
+            "policy",
+            "deadline_ms",
+            "limits"
+          ],
+          "properties": {
+            "definition": {
+              "$ref": "#/$defs/T2"
+            },
+            "namespace": {
+              "$ref": "#/$defs/T6"
+            },
+            "state": {
+              "$ref": "#/$defs/T38"
+            },
+            "stream": {
+              "$ref": "#/$defs/T37"
+            },
+            "stream_name": {
+              "$ref": "#/$defs/T6"
+            },
+            "id": {
+              "$ref": "#/$defs/T6"
+            },
+            "writer": {
+              "$ref": "#/$defs/T6"
+            },
+            "pid": {
+              "$ref": "#/$defs/T6"
+            },
+            "input": {
+              "$ref": "#/$defs/T763"
+            },
+            "protocol": {
+              "$ref": "#/$defs/T7"
+            },
+            "caller_protocol": {
+              "$ref": "#/$defs/T709"
+            },
+            "endpoint": {
+              "$ref": "#/$defs/T6"
+            },
+            "policy": {
+              "$ref": "#/$defs/T6"
+            },
+            "deadline_ms": {
+              "$ref": "#/$defs/T6"
+            },
+            "limits": {
+              "$ref": "#/$defs/T764"
+            }
+          },
+          "required": [
+            "definition",
+            "namespace",
+            "state",
+            "stream",
+            "stream_name",
+            "id",
+            "writer",
+            "pid",
+            "input",
+            "protocol",
+            "caller_protocol",
+            "endpoint",
+            "policy",
+            "deadline_ms",
+            "limits"
+          ],
+          "x-transit-defaults": {}
+        },
+        "T763": {
+          "type": "object",
+          "additionalProperties": false,
+          "x-transit-field-order": [
+            "target",
+            "operation",
+            "ordinal"
+          ],
+          "properties": {
+            "target": {
+              "$ref": "#/$defs/T37"
+            },
+            "operation": {
+              "$ref": "#/$defs/T46"
+            },
+            "ordinal": {
+              "$ref": "#/$defs/T7"
+            }
+          },
+          "required": [
+            "target",
+            "operation",
+            "ordinal"
+          ],
+          "x-transit-defaults": {}
+        },
+        "T764": {
+          "type": "object",
+          "additionalProperties": false,
+          "x-transit-field-order": [
+            "segment_bytes",
+            "capture_bytes",
+            "segments"
+          ],
+          "properties": {
+            "segment_bytes": {
+              "$ref": "#/$defs/T7"
+            },
+            "capture_bytes": {
+              "$ref": "#/$defs/T6"
+            },
+            "segments": {
+              "$ref": "#/$defs/T7"
+            }
+          },
+          "required": [
+            "segment_bytes",
+            "capture_bytes",
+            "segments"
+          ],
+          "x-transit-defaults": {}
+        },
+        "T765": {
+          "type": "string",
+          "enum": [
+            "captured",
+            "require_unredacted"
+          ]
+        },
+        "T766": {
+          "oneOf": [
+            {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
                 "descriptor"
               ],
               "properties": {
                 "descriptor": {
-                  "$ref": "#/$defs/T761"
+                  "$ref": "#/$defs/T767"
                 }
               }
             },
@@ -24776,7 +25012,7 @@
               ],
               "properties": {
                 "prepare": {
-                  "$ref": "#/$defs/T762"
+                  "$ref": "#/$defs/T768"
                 }
               }
             },
@@ -24800,7 +25036,7 @@
               ],
               "properties": {
                 "release": {
-                  "$ref": "#/$defs/T770"
+                  "$ref": "#/$defs/T776"
                 }
               }
             },
@@ -24824,13 +25060,13 @@
               ],
               "properties": {
                 "followup": {
-                  "$ref": "#/$defs/T771"
+                  "$ref": "#/$defs/T777"
                 }
               }
             }
           ]
         },
-        "T761": {
+        "T767": {
           "type": "object",
           "additionalProperties": false,
           "x-transit-field-order": [
@@ -24851,7 +25087,7 @@
           ],
           "x-transit-defaults": {}
         },
-        "T762": {
+        "T768": {
           "type": "object",
           "additionalProperties": false,
           "x-transit-field-order": [
@@ -24871,7 +25107,7 @@
               "$ref": "#/$defs/T6"
             },
             "request": {
-              "$ref": "#/$defs/T763"
+              "$ref": "#/$defs/T769"
             },
             "messages": {
               "$ref": "#/$defs/T183"
@@ -24898,7 +25134,7 @@
             "max_attempts": 1
           }
         },
-        "T763": {
+        "T769": {
           "type": "object",
           "additionalProperties": false,
           "x-transit-field-order": [
@@ -24907,10 +25143,10 @@
           ],
           "properties": {
             "method": {
-              "$ref": "#/$defs/T764"
+              "$ref": "#/$defs/T770"
             },
             "metadata": {
-              "$ref": "#/$defs/T766"
+              "$ref": "#/$defs/T772"
             }
           },
           "required": [
@@ -24920,7 +25156,7 @@
             "metadata": []
           }
         },
-        "T764": {
+        "T770": {
           "type": "object",
           "additionalProperties": false,
           "x-transit-field-order": [
@@ -24933,7 +25169,7 @@
               "$ref": "#/$defs/T6"
             },
             "shape": {
-              "$ref": "#/$defs/T765"
+              "$ref": "#/$defs/T771"
             },
             "descriptor_digest": {
               "$ref": "#/$defs/T6"
@@ -24946,7 +25182,7 @@
           ],
           "x-transit-defaults": {}
         },
-        "T765": {
+        "T771": {
           "type": "string",
           "enum": [
             "unary",
@@ -24955,14 +25191,14 @@
             "bidi"
           ]
         },
-        "T766": {
+        "T772": {
           "type": "array",
           "maxItems": 128,
           "items": {
-            "$ref": "#/$defs/T767"
+            "$ref": "#/$defs/T773"
           }
         },
-        "T767": {
+        "T773": {
           "type": "object",
           "additionalProperties": false,
           "x-transit-field-order": [
@@ -24974,7 +25210,7 @@
               "$ref": "#/$defs/T6"
             },
             "value": {
-              "$ref": "#/$defs/T768"
+              "$ref": "#/$defs/T774"
             }
           },
           "required": [
@@ -24983,7 +25219,7 @@
           ],
           "x-transit-defaults": {}
         },
-        "T768": {
+        "T774": {
           "oneOf": [
             {
               "type": "object",
@@ -25005,13 +25241,13 @@
               ],
               "properties": {
                 "secret": {
-                  "$ref": "#/$defs/T769"
+                  "$ref": "#/$defs/T775"
                 }
               }
             }
           ]
         },
-        "T769": {
+        "T775": {
           "type": "object",
           "additionalProperties": false,
           "x-transit-field-order": [
@@ -25032,7 +25268,7 @@
           ],
           "x-transit-defaults": {}
         },
-        "T770": {
+        "T776": {
           "type": "object",
           "additionalProperties": false,
           "x-transit-field-order": [
@@ -25053,7 +25289,7 @@
           ],
           "x-transit-defaults": {}
         },
-        "T771": {
+        "T777": {
           "type": "object",
           "additionalProperties": false,
           "x-transit-field-order": [
@@ -25079,7 +25315,7 @@
           ],
           "x-transit-defaults": {}
         },
-        "T772": {
+        "T778": {
           "oneOf": [
             {
               "type": "object",
@@ -25089,7 +25325,7 @@
               ],
               "properties": {
                 "prepare": {
-                  "$ref": "#/$defs/T773"
+                  "$ref": "#/$defs/T779"
                 }
               }
             },
@@ -25113,7 +25349,7 @@
               ],
               "properties": {
                 "release": {
-                  "$ref": "#/$defs/T782"
+                  "$ref": "#/$defs/T788"
                 }
               }
             },
@@ -25137,13 +25373,13 @@
               ],
               "properties": {
                 "followup": {
-                  "$ref": "#/$defs/T783"
+                  "$ref": "#/$defs/T789"
                 }
               }
             }
           ]
         },
-        "T773": {
+        "T779": {
           "type": "object",
           "additionalProperties": false,
           "x-transit-field-order": [
@@ -25163,7 +25399,7 @@
               "$ref": "#/$defs/T6"
             },
             "request": {
-              "$ref": "#/$defs/T774"
+              "$ref": "#/$defs/T780"
             },
             "body": {
               "$ref": "#/$defs/T6"
@@ -25190,7 +25426,7 @@
             "max_attempts": 1
           }
         },
-        "T774": {
+        "T780": {
           "type": "object",
           "additionalProperties": false,
           "x-transit-field-order": [
@@ -25200,13 +25436,13 @@
           ],
           "properties": {
             "method": {
-              "$ref": "#/$defs/T775"
+              "$ref": "#/$defs/T781"
             },
             "target": {
-              "$ref": "#/$defs/T776"
+              "$ref": "#/$defs/T782"
             },
             "headers": {
-              "$ref": "#/$defs/T780"
+              "$ref": "#/$defs/T786"
             }
           },
           "required": [
@@ -25217,7 +25453,7 @@
             "headers": []
           }
         },
-        "T775": {
+        "T781": {
           "type": "string",
           "enum": [
             "GET",
@@ -25232,14 +25468,14 @@
             "QUERY"
           ]
         },
-        "T776": {
+        "T782": {
           "type": "array",
           "maxItems": 128,
           "items": {
-            "$ref": "#/$defs/T777"
+            "$ref": "#/$defs/T783"
           }
         },
-        "T777": {
+        "T783": {
           "oneOf": [
             {
               "type": "object",
@@ -25261,7 +25497,7 @@
               ],
               "properties": {
                 "variable": {
-                  "$ref": "#/$defs/T778"
+                  "$ref": "#/$defs/T784"
                 }
               }
             },
@@ -25273,13 +25509,13 @@
               ],
               "properties": {
                 "secret": {
-                  "$ref": "#/$defs/T779"
+                  "$ref": "#/$defs/T785"
                 }
               }
             }
           ]
         },
-        "T778": {
+        "T784": {
           "type": "object",
           "additionalProperties": false,
           "x-transit-field-order": [
@@ -25300,7 +25536,7 @@
           ],
           "x-transit-defaults": {}
         },
-        "T779": {
+        "T785": {
           "type": "object",
           "additionalProperties": false,
           "x-transit-field-order": [
@@ -25321,14 +25557,14 @@
           ],
           "x-transit-defaults": {}
         },
-        "T780": {
+        "T786": {
           "type": "array",
           "maxItems": 128,
           "items": {
-            "$ref": "#/$defs/T781"
+            "$ref": "#/$defs/T787"
           }
         },
-        "T781": {
+        "T787": {
           "type": "object",
           "additionalProperties": false,
           "x-transit-field-order": [
@@ -25340,7 +25576,7 @@
               "$ref": "#/$defs/T6"
             },
             "value": {
-              "$ref": "#/$defs/T776"
+              "$ref": "#/$defs/T782"
             }
           },
           "required": [
@@ -25349,7 +25585,7 @@
           ],
           "x-transit-defaults": {}
         },
-        "T782": {
+        "T788": {
           "type": "object",
           "additionalProperties": false,
           "x-transit-field-order": [
@@ -25370,7 +25606,7 @@
           ],
           "x-transit-defaults": {}
         },
-        "T783": {
+        "T789": {
           "type": "object",
           "additionalProperties": false,
           "x-transit-field-order": [
@@ -25387,7 +25623,7 @@
               "$ref": "#/$defs/T6"
             },
             "reason": {
-              "$ref": "#/$defs/T784"
+              "$ref": "#/$defs/T790"
             },
             "reference": {
               "$ref": "#/$defs/T222"
@@ -25401,7 +25637,7 @@
           ],
           "x-transit-defaults": {}
         },
-        "T784": {
+        "T790": {
           "type": "string",
           "enum": [
             "retry",
@@ -25410,7 +25646,7 @@
             "cancel"
           ]
         },
-        "T785": {
+        "T791": {
           "type": "object",
           "additionalProperties": false,
           "x-transit-field-order": [
@@ -25436,7 +25672,7 @@
           ],
           "x-transit-defaults": {}
         },
-        "T786": {
+        "T792": {
           "type": "object",
           "additionalProperties": false,
           "x-transit-field-order": [
@@ -25462,7 +25698,7 @@
           ],
           "x-transit-defaults": {}
         },
-        "T787": {
+        "T793": {
           "type": "object",
           "additionalProperties": false,
           "x-transit-field-order": [
@@ -26139,7 +26375,7 @@
                     "definition": {
                       "type": "string",
                       "enum": [
-                        "c7383122280829cd43637c50a25b476f27855dbb01900bab938221c1dd96f1eb"
+                        "bbc1b2f4662aba1ad7be4b244789eac1b0ab652645f02ff2e67998ada54d0b03"
                       ]
                     },
                     "code": {
@@ -26973,7 +27209,7 @@
                     "definition": {
                       "type": "string",
                       "enum": [
-                        "c7383122280829cd43637c50a25b476f27855dbb01900bab938221c1dd96f1eb"
+                        "bbc1b2f4662aba1ad7be4b244789eac1b0ab652645f02ff2e67998ada54d0b03"
                       ]
                     },
                     "code": {
@@ -28464,7 +28700,7 @@
                     "definition": {
                       "type": "string",
                       "enum": [
-                        "c7383122280829cd43637c50a25b476f27855dbb01900bab938221c1dd96f1eb"
+                        "bbc1b2f4662aba1ad7be4b244789eac1b0ab652645f02ff2e67998ada54d0b03"
                       ]
                     },
                     "code": {
@@ -29298,7 +29534,7 @@
                     "definition": {
                       "type": "string",
                       "enum": [
-                        "c7383122280829cd43637c50a25b476f27855dbb01900bab938221c1dd96f1eb"
+                        "bbc1b2f4662aba1ad7be4b244789eac1b0ab652645f02ff2e67998ada54d0b03"
                       ]
                     },
                     "code": {
@@ -30220,7 +30456,7 @@
         "T2": {
           "type": "string",
           "enum": [
-            "c7383122280829cd43637c50a25b476f27855dbb01900bab938221c1dd96f1eb"
+            "bbc1b2f4662aba1ad7be4b244789eac1b0ab652645f02ff2e67998ada54d0b03"
           ]
         },
         "T3": {
@@ -31458,7 +31694,7 @@
         "T2": {
           "type": "string",
           "enum": [
-            "c7383122280829cd43637c50a25b476f27855dbb01900bab938221c1dd96f1eb"
+            "bbc1b2f4662aba1ad7be4b244789eac1b0ab652645f02ff2e67998ada54d0b03"
           ]
         },
         "T3": {
@@ -34286,7 +34522,7 @@
         "T56": {
           "type": "string",
           "enum": [
-            "c7383122280829cd43637c50a25b476f27855dbb01900bab938221c1dd96f1eb"
+            "bbc1b2f4662aba1ad7be4b244789eac1b0ab652645f02ff2e67998ada54d0b03"
           ]
         },
         "T57": {
@@ -37562,7 +37798,7 @@
         "T58": {
           "type": "string",
           "enum": [
-            "c7383122280829cd43637c50a25b476f27855dbb01900bab938221c1dd96f1eb"
+            "bbc1b2f4662aba1ad7be4b244789eac1b0ab652645f02ff2e67998ada54d0b03"
           ]
         },
         "T59": {
@@ -40699,7 +40935,7 @@
                 "definition": {
                   "type": "string",
                   "enum": [
-                    "c7383122280829cd43637c50a25b476f27855dbb01900bab938221c1dd96f1eb"
+                    "bbc1b2f4662aba1ad7be4b244789eac1b0ab652645f02ff2e67998ada54d0b03"
                   ]
                 },
                 "catalogs": {
@@ -41523,7 +41759,7 @@
         "T14": {
           "type": "string",
           "enum": [
-            "c7383122280829cd43637c50a25b476f27855dbb01900bab938221c1dd96f1eb"
+            "bbc1b2f4662aba1ad7be4b244789eac1b0ab652645f02ff2e67998ada54d0b03"
           ]
         },
         "T15": {
@@ -43006,7 +43242,7 @@
         "T60": {
           "type": "string",
           "enum": [
-            "c7383122280829cd43637c50a25b476f27855dbb01900bab938221c1dd96f1eb"
+            "bbc1b2f4662aba1ad7be4b244789eac1b0ab652645f02ff2e67998ada54d0b03"
           ]
         },
         "T61": {
@@ -45172,7 +45408,7 @@
             "consistency"
           ],
           "x-transit-defaults": {
-            "definition": "c7383122280829cd43637c50a25b476f27855dbb01900bab938221c1dd96f1eb",
+            "definition": "bbc1b2f4662aba1ad7be4b244789eac1b0ab652645f02ff2e67998ada54d0b03",
             "sources": 2,
             "active_queries": 1,
             "page_rows": 1,
@@ -45185,7 +45421,7 @@
         "T3": {
           "type": "string",
           "enum": [
-            "c7383122280829cd43637c50a25b476f27855dbb01900bab938221c1dd96f1eb"
+            "bbc1b2f4662aba1ad7be4b244789eac1b0ab652645f02ff2e67998ada54d0b03"
           ]
         },
         "T4": {
@@ -45252,7 +45488,7 @@
             "executed"
           ],
           "x-transit-defaults": {
-            "definition": "c7383122280829cd43637c50a25b476f27855dbb01900bab938221c1dd96f1eb",
+            "definition": "bbc1b2f4662aba1ad7be4b244789eac1b0ab652645f02ff2e67998ada54d0b03",
             "executed": false
           }
         },
@@ -45336,7 +45572,7 @@
         "T13": {
           "type": "string",
           "enum": [
-            "c7383122280829cd43637c50a25b476f27855dbb01900bab938221c1dd96f1eb"
+            "bbc1b2f4662aba1ad7be4b244789eac1b0ab652645f02ff2e67998ada54d0b03"
           ]
         },
         "T14": {
@@ -48127,7 +48363,7 @@
             "requests"
           ],
           "x-transit-defaults": {
-            "definition": "c7383122280829cd43637c50a25b476f27855dbb01900bab938221c1dd96f1eb"
+            "definition": "bbc1b2f4662aba1ad7be4b244789eac1b0ab652645f02ff2e67998ada54d0b03"
           }
         },
         "T103": {
@@ -53522,7 +53758,7 @@
         "definition": {
           "type": "string",
           "enum": [
-            "c7383122280829cd43637c50a25b476f27855dbb01900bab938221c1dd96f1eb"
+            "bbc1b2f4662aba1ad7be4b244789eac1b0ab652645f02ff2e67998ada54d0b03"
           ]
         },
         "connection": {
@@ -53988,7 +54224,7 @@
         "T6": {
           "type": "string",
           "enum": [
-            "c7383122280829cd43637c50a25b476f27855dbb01900bab938221c1dd96f1eb"
+            "bbc1b2f4662aba1ad7be4b244789eac1b0ab652645f02ff2e67998ada54d0b03"
           ]
         },
         "T7": {
@@ -59838,7 +60074,7 @@
         "T205": {
           "type": "string",
           "enum": [
-            "c7383122280829cd43637c50a25b476f27855dbb01900bab938221c1dd96f1eb"
+            "bbc1b2f4662aba1ad7be4b244789eac1b0ab652645f02ff2e67998ada54d0b03"
           ]
         },
         "T206": {
@@ -67535,7 +67771,7 @@
           ],
           "x-transit-defaults": {
             "version": 1,
-            "definition": "c7383122280829cd43637c50a25b476f27855dbb01900bab938221c1dd96f1eb",
+            "definition": "bbc1b2f4662aba1ad7be4b244789eac1b0ab652645f02ff2e67998ada54d0b03",
             "max_columns": 128,
             "max_rows": 1024,
             "max_sql_bytes": 1048576,
@@ -67555,7 +67791,7 @@
         "T4": {
           "type": "string",
           "enum": [
-            "c7383122280829cd43637c50a25b476f27855dbb01900bab938221c1dd96f1eb"
+            "bbc1b2f4662aba1ad7be4b244789eac1b0ab652645f02ff2e67998ada54d0b03"
           ]
         },
         "T5": {
@@ -69582,7 +69818,7 @@
                 "definition": {
                   "type": "string",
                   "enum": [
-                    "c7383122280829cd43637c50a25b476f27855dbb01900bab938221c1dd96f1eb"
+                    "bbc1b2f4662aba1ad7be4b244789eac1b0ab652645f02ff2e67998ada54d0b03"
                   ]
                 },
                 "realm": {
@@ -71659,7 +71895,7 @@
                                                     "definition": {
                                                       "type": "string",
                                                       "enum": [
-                                                        "c7383122280829cd43637c50a25b476f27855dbb01900bab938221c1dd96f1eb"
+                                                        "bbc1b2f4662aba1ad7be4b244789eac1b0ab652645f02ff2e67998ada54d0b03"
                                                       ]
                                                     },
                                                     "realm": {
@@ -72440,7 +72676,7 @@
                                         "definition": {
                                           "type": "string",
                                           "enum": [
-                                            "c7383122280829cd43637c50a25b476f27855dbb01900bab938221c1dd96f1eb"
+                                            "bbc1b2f4662aba1ad7be4b244789eac1b0ab652645f02ff2e67998ada54d0b03"
                                           ]
                                         },
                                         "interpretation": {
@@ -73447,7 +73683,7 @@
                                                         "definition": {
                                                           "type": "string",
                                                           "enum": [
-                                                            "c7383122280829cd43637c50a25b476f27855dbb01900bab938221c1dd96f1eb"
+                                                            "bbc1b2f4662aba1ad7be4b244789eac1b0ab652645f02ff2e67998ada54d0b03"
                                                           ]
                                                         },
                                                         "realm": {
@@ -79592,7 +79828,7 @@
         "T243": {
           "type": "string",
           "enum": [
-            "c7383122280829cd43637c50a25b476f27855dbb01900bab938221c1dd96f1eb"
+            "bbc1b2f4662aba1ad7be4b244789eac1b0ab652645f02ff2e67998ada54d0b03"
           ]
         },
         "T244": {
@@ -86557,7 +86793,7 @@
         "T510": {
           "type": "string",
           "enum": [
-            "c7383122280829cd43637c50a25b476f27855dbb01900bab938221c1dd96f1eb"
+            "bbc1b2f4662aba1ad7be4b244789eac1b0ab652645f02ff2e67998ada54d0b03"
           ]
         },
         "T511": {
@@ -88614,7 +88850,7 @@
         "T3": {
           "type": "string",
           "enum": [
-            "c7383122280829cd43637c50a25b476f27855dbb01900bab938221c1dd96f1eb"
+            "bbc1b2f4662aba1ad7be4b244789eac1b0ab652645f02ff2e67998ada54d0b03"
           ]
         },
         "T4": {
@@ -93145,7 +93381,7 @@
         "T15": {
           "type": "string",
           "enum": [
-            "c7383122280829cd43637c50a25b476f27855dbb01900bab938221c1dd96f1eb"
+            "bbc1b2f4662aba1ad7be4b244789eac1b0ab652645f02ff2e67998ada54d0b03"
           ]
         },
         "T16": {
@@ -96052,6 +96288,977 @@
           ]
         }
       }
+    },
+    "ReplayAction": {
+      "oneOf": [
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "open"
+          ],
+          "properties": {
+            "open": {
+              "type": "object",
+              "additionalProperties": false,
+              "x-transit-field-order": [
+                "capture",
+                "chain",
+                "policy"
+              ],
+              "properties": {
+                "capture": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "x-transit-field-order": [
+                    "definition",
+                    "namespace",
+                    "state",
+                    "stream",
+                    "stream_name",
+                    "id",
+                    "writer",
+                    "pid",
+                    "input",
+                    "protocol",
+                    "caller_protocol",
+                    "endpoint",
+                    "policy",
+                    "deadline_ms",
+                    "limits"
+                  ],
+                  "properties": {
+                    "definition": {
+                      "type": "string",
+                      "enum": [
+                        "bbc1b2f4662aba1ad7be4b244789eac1b0ab652645f02ff2e67998ada54d0b03"
+                      ]
+                    },
+                    "namespace": {
+                      "type": "string",
+                      "maxLength": 524288
+                    },
+                    "state": {
+                      "type": "object",
+                      "additionalProperties": false,
+                      "x-transit-field-order": [
+                        "object",
+                        "revision",
+                        "digest"
+                      ],
+                      "properties": {
+                        "object": {
+                          "type": "object",
+                          "additionalProperties": false,
+                          "x-transit-field-order": [
+                            "scope",
+                            "branch",
+                            "object"
+                          ],
+                          "properties": {
+                            "scope": {
+                              "type": "object",
+                              "additionalProperties": false,
+                              "x-transit-field-order": [
+                                "realm",
+                                "resource",
+                                "catalog"
+                              ],
+                              "properties": {
+                                "realm": {
+                                  "type": "integer",
+                                  "minimum": 0,
+                                  "maximum": 9007199254740991,
+                                  "x-transit-bits": 64,
+                                  "x-transit-signed": false
+                                },
+                                "resource": {
+                                  "type": "integer",
+                                  "minimum": 0,
+                                  "maximum": 9007199254740991,
+                                  "x-transit-bits": 64,
+                                  "x-transit-signed": false
+                                },
+                                "catalog": {
+                                  "type": "string",
+                                  "maxLength": 524288
+                                }
+                              },
+                              "required": [
+                                "realm",
+                                "resource",
+                                "catalog"
+                              ],
+                              "x-transit-defaults": {}
+                            },
+                            "branch": {
+                              "type": "string",
+                              "maxLength": 524288
+                            },
+                            "object": {
+                              "type": "string",
+                              "maxLength": 524288
+                            }
+                          },
+                          "required": [
+                            "scope",
+                            "branch",
+                            "object"
+                          ],
+                          "x-transit-defaults": {}
+                        },
+                        "revision": {
+                          "type": "string",
+                          "maxLength": 524288
+                        },
+                        "digest": {
+                          "type": "string",
+                          "maxLength": 524288
+                        }
+                      },
+                      "required": [
+                        "object",
+                        "revision",
+                        "digest"
+                      ],
+                      "x-transit-defaults": {}
+                    },
+                    "stream": {
+                      "type": "object",
+                      "additionalProperties": false,
+                      "x-transit-field-order": [
+                        "definition",
+                        "interpretation",
+                        "partition"
+                      ],
+                      "properties": {
+                        "definition": {
+                          "type": "string",
+                          "enum": [
+                            "bbc1b2f4662aba1ad7be4b244789eac1b0ab652645f02ff2e67998ada54d0b03"
+                          ]
+                        },
+                        "interpretation": {
+                          "type": "object",
+                          "additionalProperties": false,
+                          "x-transit-field-order": [
+                            "object",
+                            "revision",
+                            "digest"
+                          ],
+                          "properties": {
+                            "object": {
+                              "type": "object",
+                              "additionalProperties": false,
+                              "x-transit-field-order": [
+                                "scope",
+                                "branch",
+                                "object"
+                              ],
+                              "properties": {
+                                "scope": {
+                                  "type": "object",
+                                  "additionalProperties": false,
+                                  "x-transit-field-order": [
+                                    "realm",
+                                    "resource",
+                                    "catalog"
+                                  ],
+                                  "properties": {
+                                    "realm": {
+                                      "type": "integer",
+                                      "minimum": 0,
+                                      "maximum": 9007199254740991,
+                                      "x-transit-bits": 64,
+                                      "x-transit-signed": false
+                                    },
+                                    "resource": {
+                                      "type": "integer",
+                                      "minimum": 0,
+                                      "maximum": 9007199254740991,
+                                      "x-transit-bits": 64,
+                                      "x-transit-signed": false
+                                    },
+                                    "catalog": {
+                                      "type": "string",
+                                      "maxLength": 524288
+                                    }
+                                  },
+                                  "required": [
+                                    "realm",
+                                    "resource",
+                                    "catalog"
+                                  ],
+                                  "x-transit-defaults": {}
+                                },
+                                "branch": {
+                                  "type": "string",
+                                  "maxLength": 524288
+                                },
+                                "object": {
+                                  "type": "string",
+                                  "maxLength": 524288
+                                }
+                              },
+                              "required": [
+                                "scope",
+                                "branch",
+                                "object"
+                              ],
+                              "x-transit-defaults": {}
+                            },
+                            "revision": {
+                              "type": "string",
+                              "maxLength": 524288
+                            },
+                            "digest": {
+                              "type": "string",
+                              "maxLength": 524288
+                            }
+                          },
+                          "required": [
+                            "object",
+                            "revision",
+                            "digest"
+                          ],
+                          "x-transit-defaults": {}
+                        },
+                        "partition": {
+                          "type": "integer",
+                          "minimum": 0,
+                          "maximum": 4294967295,
+                          "x-transit-bits": 32,
+                          "x-transit-signed": false
+                        }
+                      },
+                      "required": [
+                        "definition",
+                        "interpretation",
+                        "partition"
+                      ],
+                      "x-transit-defaults": {}
+                    },
+                    "stream_name": {
+                      "type": "string",
+                      "maxLength": 524288
+                    },
+                    "id": {
+                      "type": "string",
+                      "maxLength": 524288
+                    },
+                    "writer": {
+                      "type": "string",
+                      "maxLength": 524288
+                    },
+                    "pid": {
+                      "type": "string",
+                      "maxLength": 524288
+                    },
+                    "input": {
+                      "type": "object",
+                      "additionalProperties": false,
+                      "x-transit-field-order": [
+                        "target",
+                        "operation",
+                        "ordinal"
+                      ],
+                      "properties": {
+                        "target": {
+                          "type": "object",
+                          "additionalProperties": false,
+                          "x-transit-field-order": [
+                            "definition",
+                            "interpretation",
+                            "partition"
+                          ],
+                          "properties": {
+                            "definition": {
+                              "type": "string",
+                              "enum": [
+                                "bbc1b2f4662aba1ad7be4b244789eac1b0ab652645f02ff2e67998ada54d0b03"
+                              ]
+                            },
+                            "interpretation": {
+                              "type": "object",
+                              "additionalProperties": false,
+                              "x-transit-field-order": [
+                                "object",
+                                "revision",
+                                "digest"
+                              ],
+                              "properties": {
+                                "object": {
+                                  "type": "object",
+                                  "additionalProperties": false,
+                                  "x-transit-field-order": [
+                                    "scope",
+                                    "branch",
+                                    "object"
+                                  ],
+                                  "properties": {
+                                    "scope": {
+                                      "type": "object",
+                                      "additionalProperties": false,
+                                      "x-transit-field-order": [
+                                        "realm",
+                                        "resource",
+                                        "catalog"
+                                      ],
+                                      "properties": {
+                                        "realm": {
+                                          "type": "integer",
+                                          "minimum": 0,
+                                          "maximum": 9007199254740991,
+                                          "x-transit-bits": 64,
+                                          "x-transit-signed": false
+                                        },
+                                        "resource": {
+                                          "type": "integer",
+                                          "minimum": 0,
+                                          "maximum": 9007199254740991,
+                                          "x-transit-bits": 64,
+                                          "x-transit-signed": false
+                                        },
+                                        "catalog": {
+                                          "type": "string",
+                                          "maxLength": 524288
+                                        }
+                                      },
+                                      "required": [
+                                        "realm",
+                                        "resource",
+                                        "catalog"
+                                      ],
+                                      "x-transit-defaults": {}
+                                    },
+                                    "branch": {
+                                      "type": "string",
+                                      "maxLength": 524288
+                                    },
+                                    "object": {
+                                      "type": "string",
+                                      "maxLength": 524288
+                                    }
+                                  },
+                                  "required": [
+                                    "scope",
+                                    "branch",
+                                    "object"
+                                  ],
+                                  "x-transit-defaults": {}
+                                },
+                                "revision": {
+                                  "type": "string",
+                                  "maxLength": 524288
+                                },
+                                "digest": {
+                                  "type": "string",
+                                  "maxLength": 524288
+                                }
+                              },
+                              "required": [
+                                "object",
+                                "revision",
+                                "digest"
+                              ],
+                              "x-transit-defaults": {}
+                            },
+                            "partition": {
+                              "type": "integer",
+                              "minimum": 0,
+                              "maximum": 4294967295,
+                              "x-transit-bits": 32,
+                              "x-transit-signed": false
+                            }
+                          },
+                          "required": [
+                            "definition",
+                            "interpretation",
+                            "partition"
+                          ],
+                          "x-transit-defaults": {}
+                        },
+                        "operation": {
+                          "type": "object",
+                          "additionalProperties": false,
+                          "x-transit-field-order": [
+                            "scope",
+                            "principal",
+                            "operation"
+                          ],
+                          "properties": {
+                            "scope": {
+                              "type": "object",
+                              "additionalProperties": false,
+                              "x-transit-field-order": [
+                                "realm",
+                                "resource",
+                                "catalog"
+                              ],
+                              "properties": {
+                                "realm": {
+                                  "type": "integer",
+                                  "minimum": 0,
+                                  "maximum": 9007199254740991,
+                                  "x-transit-bits": 64,
+                                  "x-transit-signed": false
+                                },
+                                "resource": {
+                                  "type": "integer",
+                                  "minimum": 0,
+                                  "maximum": 9007199254740991,
+                                  "x-transit-bits": 64,
+                                  "x-transit-signed": false
+                                },
+                                "catalog": {
+                                  "type": "string",
+                                  "maxLength": 524288
+                                }
+                              },
+                              "required": [
+                                "realm",
+                                "resource",
+                                "catalog"
+                              ],
+                              "x-transit-defaults": {}
+                            },
+                            "principal": {
+                              "type": "integer",
+                              "minimum": 0,
+                              "maximum": 9007199254740991,
+                              "x-transit-bits": 64,
+                              "x-transit-signed": false
+                            },
+                            "operation": {
+                              "type": "string",
+                              "maxLength": 524288
+                            }
+                          },
+                          "required": [
+                            "scope",
+                            "principal",
+                            "operation"
+                          ],
+                          "x-transit-defaults": {}
+                        },
+                        "ordinal": {
+                          "type": "integer",
+                          "minimum": 0,
+                          "maximum": 4294967295,
+                          "x-transit-bits": 32,
+                          "x-transit-signed": false
+                        }
+                      },
+                      "required": [
+                        "target",
+                        "operation",
+                        "ordinal"
+                      ],
+                      "x-transit-defaults": {}
+                    },
+                    "protocol": {
+                      "type": "integer",
+                      "minimum": 0,
+                      "maximum": 4294967295,
+                      "x-transit-bits": 32,
+                      "x-transit-signed": false
+                    },
+                    "caller_protocol": {
+                      "type": "string",
+                      "enum": [
+                        "raw_cast",
+                        "envelope"
+                      ]
+                    },
+                    "endpoint": {
+                      "type": "string",
+                      "maxLength": 524288
+                    },
+                    "policy": {
+                      "type": "string",
+                      "maxLength": 524288
+                    },
+                    "deadline_ms": {
+                      "type": "string",
+                      "maxLength": 524288
+                    },
+                    "limits": {
+                      "type": "object",
+                      "additionalProperties": false,
+                      "x-transit-field-order": [
+                        "segment_bytes",
+                        "capture_bytes",
+                        "segments"
+                      ],
+                      "properties": {
+                        "segment_bytes": {
+                          "type": "integer",
+                          "minimum": 0,
+                          "maximum": 4294967295,
+                          "x-transit-bits": 32,
+                          "x-transit-signed": false
+                        },
+                        "capture_bytes": {
+                          "type": "string",
+                          "maxLength": 524288
+                        },
+                        "segments": {
+                          "type": "integer",
+                          "minimum": 0,
+                          "maximum": 4294967295,
+                          "x-transit-bits": 32,
+                          "x-transit-signed": false
+                        }
+                      },
+                      "required": [
+                        "segment_bytes",
+                        "capture_bytes",
+                        "segments"
+                      ],
+                      "x-transit-defaults": {}
+                    }
+                  },
+                  "required": [
+                    "definition",
+                    "namespace",
+                    "state",
+                    "stream",
+                    "stream_name",
+                    "id",
+                    "writer",
+                    "pid",
+                    "input",
+                    "protocol",
+                    "caller_protocol",
+                    "endpoint",
+                    "policy",
+                    "deadline_ms",
+                    "limits"
+                  ],
+                  "x-transit-defaults": {}
+                },
+                "chain": {
+                  "type": "string",
+                  "maxLength": 524288
+                },
+                "policy": {
+                  "type": "string",
+                  "enum": [
+                    "captured",
+                    "require_unredacted"
+                  ]
+                }
+              },
+              "required": [
+                "capture",
+                "chain",
+                "policy"
+              ],
+              "x-transit-defaults": {}
+            }
+          }
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "next"
+          ],
+          "properties": {
+            "next": {
+              "type": "string",
+              "maxLength": 524288
+            }
+          }
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "close"
+          ],
+          "properties": {
+            "close": {
+              "type": "string",
+              "maxLength": 524288
+            }
+          }
+        }
+      ]
+    },
+    "ReplayResult": {
+      "oneOf": [
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "opened"
+          ],
+          "properties": {
+            "opened": {
+              "type": "object",
+              "additionalProperties": false,
+              "x-transit-field-order": [
+                "scope",
+                "coverage"
+              ],
+              "properties": {
+                "scope": {
+                  "type": "string",
+                  "maxLength": 524288
+                },
+                "coverage": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "x-transit-field-order": [
+                    "members",
+                    "bytes",
+                    "chain"
+                  ],
+                  "properties": {
+                    "members": {
+                      "type": "integer",
+                      "minimum": 0,
+                      "maximum": 4294967295,
+                      "x-transit-bits": 32,
+                      "x-transit-signed": false
+                    },
+                    "bytes": {
+                      "type": "string",
+                      "maxLength": 524288
+                    },
+                    "chain": {
+                      "type": "string",
+                      "maxLength": 524288
+                    }
+                  },
+                  "required": [
+                    "members",
+                    "bytes",
+                    "chain"
+                  ],
+                  "x-transit-defaults": {}
+                }
+              },
+              "required": [
+                "scope",
+                "coverage"
+              ],
+              "x-transit-defaults": {}
+            }
+          }
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "member"
+          ],
+          "properties": {
+            "member": {
+              "type": "object",
+              "additionalProperties": false,
+              "x-transit-field-order": [
+                "ordinal",
+                "kind",
+                "bytes"
+              ],
+              "properties": {
+                "ordinal": {
+                  "type": "integer",
+                  "minimum": 0,
+                  "maximum": 4294967295,
+                  "x-transit-bits": 32,
+                  "x-transit-signed": false
+                },
+                "kind": {
+                  "oneOf": [
+                    {
+                      "type": "object",
+                      "additionalProperties": false,
+                      "required": [
+                        "http"
+                      ],
+                      "properties": {
+                        "http": {
+                          "type": "string",
+                          "enum": [
+                            "request_template",
+                            "request_head",
+                            "request_body",
+                            "response_head",
+                            "response_body",
+                            "response_trailers",
+                            "timing",
+                            "omission",
+                            "completion"
+                          ]
+                        }
+                      }
+                    },
+                    {
+                      "type": "object",
+                      "additionalProperties": false,
+                      "required": [
+                        "grpc"
+                      ],
+                      "properties": {
+                        "grpc": {
+                          "type": "string",
+                          "enum": [
+                            "request_metadata",
+                            "request_batch",
+                            "endpoint_policy",
+                            "initial_metadata",
+                            "response_message",
+                            "response_body",
+                            "half_close",
+                            "trailers",
+                            "timing",
+                            "omission",
+                            "completion"
+                          ]
+                        }
+                      }
+                    }
+                  ]
+                },
+                "bytes": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "x-transit-field-order": [
+                    "base64"
+                  ],
+                  "properties": {
+                    "base64": {
+                      "type": "string",
+                      "maxLength": 5592408
+                    }
+                  },
+                  "required": [
+                    "base64"
+                  ],
+                  "x-transit-defaults": {}
+                }
+              },
+              "required": [
+                "ordinal",
+                "kind",
+                "bytes"
+              ],
+              "x-transit-defaults": {}
+            }
+          }
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "complete"
+          ],
+          "properties": {
+            "complete": {
+              "type": "object",
+              "additionalProperties": false,
+              "x-transit-field-order": [
+                "coverage",
+                "terminal"
+              ],
+              "properties": {
+                "coverage": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "x-transit-field-order": [
+                    "members",
+                    "bytes",
+                    "chain"
+                  ],
+                  "properties": {
+                    "members": {
+                      "type": "integer",
+                      "minimum": 0,
+                      "maximum": 4294967295,
+                      "x-transit-bits": 32,
+                      "x-transit-signed": false
+                    },
+                    "bytes": {
+                      "type": "string",
+                      "maxLength": 524288
+                    },
+                    "chain": {
+                      "type": "string",
+                      "maxLength": 524288
+                    }
+                  },
+                  "required": [
+                    "members",
+                    "bytes",
+                    "chain"
+                  ],
+                  "x-transit-defaults": {}
+                },
+                "terminal": {
+                  "oneOf": [
+                    {
+                      "type": "object",
+                      "additionalProperties": false,
+                      "required": [
+                        "http"
+                      ],
+                      "properties": {
+                        "http": {
+                          "type": "object",
+                          "additionalProperties": false,
+                          "x-transit-field-order": [
+                            "status",
+                            "request_bytes",
+                            "response_bytes",
+                            "heads",
+                            "framing"
+                          ],
+                          "properties": {
+                            "status": {
+                              "type": "integer",
+                              "minimum": 0,
+                              "maximum": 65535,
+                              "x-transit-bits": 16,
+                              "x-transit-signed": false
+                            },
+                            "request_bytes": {
+                              "type": "string",
+                              "maxLength": 524288
+                            },
+                            "response_bytes": {
+                              "type": "string",
+                              "maxLength": 524288
+                            },
+                            "heads": {
+                              "type": "integer",
+                              "minimum": 0,
+                              "maximum": 255,
+                              "x-transit-bits": 8,
+                              "x-transit-signed": false
+                            },
+                            "framing": {
+                              "type": "string",
+                              "enum": [
+                                "none",
+                                "length",
+                                "chunked",
+                                "close"
+                              ]
+                            }
+                          },
+                          "required": [
+                            "status",
+                            "request_bytes",
+                            "response_bytes",
+                            "heads",
+                            "framing"
+                          ],
+                          "x-transit-defaults": {}
+                        }
+                      }
+                    },
+                    {
+                      "type": "object",
+                      "additionalProperties": false,
+                      "required": [
+                        "grpc"
+                      ],
+                      "properties": {
+                        "grpc": {
+                          "type": "object",
+                          "additionalProperties": false,
+                          "x-transit-field-order": [
+                            "status",
+                            "sent_messages",
+                            "received_messages",
+                            "sent_bytes",
+                            "received_bytes",
+                            "half_closed"
+                          ],
+                          "properties": {
+                            "status": {
+                              "type": "integer",
+                              "minimum": 0,
+                              "maximum": 4294967295,
+                              "x-transit-bits": 32,
+                              "x-transit-signed": false
+                            },
+                            "sent_messages": {
+                              "type": "integer",
+                              "minimum": 0,
+                              "maximum": 4294967295,
+                              "x-transit-bits": 32,
+                              "x-transit-signed": false
+                            },
+                            "received_messages": {
+                              "type": "integer",
+                              "minimum": 0,
+                              "maximum": 4294967295,
+                              "x-transit-bits": 32,
+                              "x-transit-signed": false
+                            },
+                            "sent_bytes": {
+                              "type": "integer",
+                              "minimum": 0,
+                              "maximum": 4294967295,
+                              "x-transit-bits": 32,
+                              "x-transit-signed": false
+                            },
+                            "received_bytes": {
+                              "type": "integer",
+                              "minimum": 0,
+                              "maximum": 4294967295,
+                              "x-transit-bits": 32,
+                              "x-transit-signed": false
+                            },
+                            "half_closed": {
+                              "type": "string",
+                              "enum": [
+                                "no",
+                                "yes"
+                              ]
+                            }
+                          },
+                          "required": [
+                            "status",
+                            "sent_messages",
+                            "received_messages",
+                            "sent_bytes",
+                            "received_bytes",
+                            "half_closed"
+                          ],
+                          "x-transit-defaults": {}
+                        }
+                      }
+                    }
+                  ]
+                }
+              },
+              "required": [
+                "coverage",
+                "terminal"
+              ],
+              "x-transit-defaults": {}
+            }
+          }
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "closed"
+          ],
+          "properties": {
+            "closed": {
+              "type": "object",
+              "maxProperties": 0
+            }
+          }
+        }
+      ]
     }
   }
 }

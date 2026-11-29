@@ -22,3 +22,5 @@ export const CatalogAction: Validator;
 export const CatalogResult: Validator;
 export const BehaviorAction: Validator;
 export const BehaviorResult: Validator;
+export const ReplayAction: Validator;
+export const ReplayResult: Validator;
