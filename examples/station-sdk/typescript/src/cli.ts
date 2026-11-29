@@ -43,10 +43,11 @@ try {
       claim = turn.input.claimTurn;
       await handler.handle(turn);
     }, "stop");
-    if (outcome !== "committed" || claim === undefined)
+    if (outcome === "recovering") continue;
+    if (outcome !== "committed")
       throw new Error("Resolve the original turn through the saved binding: " + outcome);
-    await session.releaseInput(claim);
-    console.log(JSON.stringify({ claim_turn: claim.toString(), outcome }));
+    if (claim !== undefined) await session.releaseInput(claim);
+    console.log(JSON.stringify({ claim_turn: claim?.toString(), outcome }));
     remaining--;
   }
 } finally {

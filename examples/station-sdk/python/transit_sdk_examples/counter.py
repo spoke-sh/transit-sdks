@@ -52,9 +52,15 @@ class Requester:
 
 
 def consume(session: Session, handler: Counter | Requester | TableService, count: int) -> None:
-    for _ in range(count):
+    while count:
         event = session.open('stop')
         if isinstance(event, Result):
+            if event == Result.RECOVERING:
+                continue
+            if event == Result.COMMITTED:
+                print(json.dumps({'outcome': event.value}), flush=True)
+                count -= 1
+                continue
             raise RuntimeError(f'Station returned {event.value} before dispatch')
         try:
             handler.handle(event)
@@ -65,6 +71,7 @@ def consume(session: Session, handler: Counter | Requester | TableService, count
             raise RuntimeError('Turn outcome requires resolution through the saved binding')
         session.release_input(event.input.claim_turn)
         print(json.dumps({'turn': event.turn, 'claim_turn': event.input.claim_turn, 'outcome': 'committed'}), flush=True)
+        count -= 1
 
 
 def main() -> None:
