@@ -4,8 +4,8 @@ module Transit
   module Station
     module Catalog
       module Retained
-        Reference = Data.define(:slot, :database, :schema, :object_id, :kind) do
-          def initialize(slot:, database:, schema:, object_id:, kind:)
+        Reference = Data.define(:slot, :database, :schema, :data_object, :kind) do
+          def initialize(slot:, database:, schema:, data_object:, kind:)
             saved = Values.text(slot, 16384)
             value = Values.object(JSON.parse(saved), %w[definition store upload job source request])
             Values.definition(value.fetch('definition'))
@@ -20,10 +20,10 @@ module Transit
             Internal.integer(value.fetch('source'), min: 0, max: 0xffffffff)
             Values.decimal(job.fetch('operation'))
             Values.content(value.fetch('request'))
-            ids = [database,schema,object_id].map { |v| Values.wide(v) }
+            ids = [database,schema,data_object].map { |v| Values.wide(v) }
             raise ArgumentError, 'Expected distinct policy objects' unless ids.uniq == ids
             Values.symbol(kind, %i[table kv document])
-            super(slot: saved, database: database, schema: schema, object_id: object_id, kind: kind)
+            super(slot: saved, database: database, schema: schema, data_object: data_object, kind: kind)
           end
         end
         Cursor = Data.define(:index, :rows, :previous, :done, :basis, :schema) do
@@ -66,7 +66,7 @@ module Transit
           end
           def prepare_read(ref, cursor = Cursor.new)
             prepare('read'=>{'slot'=>JSON.parse(ref.slot),'cursor'=>cursor.wire,'kind'=>ref.kind.to_s,
-              'authority'=>{'database'=>ref.database.to_s,'schema'=>ref.schema.to_s,'table'=>ref.object_id.to_s}})
+              'authority'=>{'database'=>ref.database.to_s,'schema'=>ref.schema.to_s,'table'=>ref.data_object.to_s}})
           end
           def prepare_cancel(ref) = prepare('cancel'=>{'slot'=>JSON.parse(ref.slot),'database'=>ref.database.to_s})
           def send(work)

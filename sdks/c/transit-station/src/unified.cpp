@@ -1,4 +1,4 @@
-#include "internal.hpp"
+#include "query_handle.hpp"
 #include "catalog_internal.hpp"
 #include <transit/unified_query.h>
 #include <cmath>
@@ -202,11 +202,9 @@ void inspected_predicate(const Raw &raw,const Bytes &bytes,const std::string &pa
     }
     if(depth!=1)fail(TRANSIT_SDK_INCOMPATIBLE_NATIVE,"inspection-program-shape");
 }
-struct NativeQuery {
-    Local local;
-    std::unique_ptr<station_query_client,decltype(&::station_unified_query_destroy)> handle;
+struct NativeQuery : QueryHandle {
     NativeQuery(const transit_sdk_config &config,const transit_sdk_credential &identity,transit_station_unified_connection c,const transit_station_unified_tables *tables)
-        :local(config.native_directory),handle(nullptr,local.station_unified_query_destroy) {
+        :QueryHandle(config.native_directory) {
         require(config.sdk_version==TRANSIT_SDK_VERSION,"query-sdk-version");credential(identity);process(c.source);process(c.requester);resource_check(c.resource);resource_check(c.requests);
         require(identity.realm==c.source.realm && c.source.realm==c.resource.realm && c.source.realm==c.requester.realm && c.source.realm==c.requests.realm,"query-realm");
         if(c.has_role)counter(c.role,true);
@@ -216,16 +214,9 @@ struct NativeQuery {
             direct="{\"url\":"+quote(text(tables->url,2048))+",\"connection\":{\"scope\":"+logical::encode(transit::sdk::catalog_detail::scope_wire(tables->scope))+",\"branch\":"+quote(decimal(tables->branch))+",\"audience\":"+decimal(tables->audience)+",\"principal\":"+decimal(identity.principal)+",\"role\":"+(c.has_role?decimal(c.role):"null")+"}}";
         }
         const auto url=text(config.url,2048);const auto json="{\"connection\":{\"realm\":"+decimal(identity.realm)+",\"principal\":"+decimal(identity.principal)+",\"source\":"+decimal(c.source.pid)+",\"resource\":"+decimal(c.resource.resource)+",\"requester\":"+decimal(c.requester.pid)+",\"requests\":"+decimal(c.requests.resource)+",\"role\":"+(c.has_role?decimal(c.role):"null")+"},\"tables\":"+direct+",\"timeout_ms\":"+decimal(config.timeout_ms)+"}";
-        Seed seed(identity.seed_file);station_query_client *pointer=nullptr;
-        const auto status=local.station_unified_query_create(STATION_ABI_VERSION,reinterpret_cast<const uint8_t*>(url.data()),url.size(),seed.data(),reinterpret_cast<const uint8_t*>(json.data()),json.size(),&pointer);
-        handle.reset(pointer);local.raw.check(status,{},"open-query");require(pointer,"query-handle");
+        open(url,identity.seed_file,json);
         const auto caps=call("{\"capabilities\":{}}");require(local.raw.number(caps,"capabilities/version")==1,"query-version");
         for(const char *kind:{"kv","table","document"})require(local.raw.boolean(caps,std::string("capabilities/")+kind),"query-sources");
-    }
-    Bytes call(const std::string &action,bool mutation=false) {
-        require(action.size()<=TRANSIT_CLIENT_MAX_BODY,"query-action-bound");station_buffer *buffer=nullptr;
-        const auto status=local.station_unified_query_call(handle.get(),reinterpret_cast<const uint8_t*>(action.data()),action.size(),&buffer);
-        return local.result(status,buffer,"query-action",mutation);
     }
 };
 

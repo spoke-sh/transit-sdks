@@ -124,3 +124,17 @@ Manifest `source_kind` selects the `source` and `cut` unions: Tables use
 `source.native_version` and `cut.native_revision`. A direct Table cut has no
 native resource revision. Verified result reads after pin closure still check
 current source and result authority.
+
+## Reading a service-managed finite result
+
+Open a requester with its own credential, Catalog connection and result service
+URL. The reference contains the original slot bytes and the database, schema
+and data object used to authorize each disclosure. Start with a zero-initialized
+cursor. Save the signed read or cancellation before sending it. Each page
+returns Arrow IPC and a verified cursor. The cumulative row count on a terminal
+cursor is the result total. A repeated terminal read returns the same count and
+empty bytes. Resend the original signed cancellation after an uncertain outcome.
+
+Include `<transit/retained.hpp>` and use `station::retained::Client`. The client
+owns its native worker. Prepared bytes, pages and cursors may outlive it. Sending
+returns a variant containing a page or the authoritative cancellation phase.

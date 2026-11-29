@@ -1,0 +1,43 @@
+#include "retained_io.h"
+int main(int argc, char **argv) {
+    assert(argc == 12 || argc == 15 || argc == 21);
+    transit_sdk_config config = transit_sdk_growing_config(argv[2]);
+    config.timeout_ms = 30000;
+    transit_sdk_credential credential = {number(argv[5]), number(argv[6]), argv[4]};
+    transit_station_catalog_connection connection = {{{credential.realm, number(argv[7])}, number(argv[8])},
+                                                     number(argv[9]),
+                                                     number(argv[10]),
+                                                     strcmp(argv[11], "-") != 0,
+                                                     0};
+    if (connection.has_role)
+        connection.role = number(argv[11]);
+    transit_retained_client *client = NULL;
+    checked(transit_retained_open(&config, &credential, connection, argv[3], &client));
+    transit_sdk_bytes original = read_saved(".", "input");
+    if (!strcmp(argv[1], "send")) {
+        transit_retained_result result;
+        checked(transit_retained_send(client, original, &result));
+        if (result.outcome == TRANSIT_RETAINED_PAGE) {
+            transit_sdk_bytes arrow = {result.arrow.data, result.arrow.size};
+            report_page(result.cursor, arrow, result.rows);
+        } else {
+            printf("{\"phase\":\"%s\"}\n", result.outcome == TRANSIT_RETAINED_COMPLETE ? "complete" : "cancelled");
+        }
+        transit_sdk_buffer_release(&result.arrow);
+    } else {
+        transit_retained_reference ref = {original, number(argv[12]), number(argv[13]), number(argv[14]),
+                                          TRANSIT_RETAINED_TABLE};
+        transit_sdk_buffer signed_work;
+        if (!strcmp(argv[1], "cancel"))
+            checked(transit_retained_prepare_cancel(client, &ref, &signed_work));
+        else {
+            transit_retained_cursor cursor = cursor_args(argc, argv);
+            checked(transit_retained_prepare_read(client, &ref, &cursor, &signed_work));
+        }
+        assert(fwrite(signed_work.data, 1, signed_work.size, stdout) == signed_work.size);
+        transit_sdk_buffer_release(&signed_work);
+    }
+    free((void *)original.data);
+    transit_retained_destroy(client);
+    return 0;
+}

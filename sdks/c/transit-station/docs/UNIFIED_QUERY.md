@@ -143,3 +143,18 @@ pointer before the output pointer; pass null for native-only sources. Lookup own
 its returned schema until `transit_station_unified_table_definition_destroy`;
 `transit_station_unified_table_definition_get` returns a borrowed view.
 The optional capture pointer precedes the output pointer in `authorize_bundle`.
+
+## Reading a service-managed finite result
+
+Open a requester with its own credential, Catalog connection and result service
+URL. The reference contains the original slot bytes and the database, schema
+and data object used to authorize each disclosure. Start with a zero-initialized
+cursor. Save the signed read or cancellation before sending it. Each page
+returns Arrow IPC and a verified cursor. The cumulative row count on a terminal
+cursor is the result total. A repeated terminal read returns the same count and
+empty bytes. Resend the original signed cancellation after an uncertain outcome.
+
+Include `<transit/retained.h>`. Release buffers from
+`transit_retained_prepare_read`, `transit_retained_prepare_cancel` and
+`transit_retained_send` with `transit_sdk_buffer_release`. Destroying the client
+joins the owned native worker. The returned buffers survive client destruction.

@@ -162,6 +162,7 @@ Schema decode_schema(const Json &input, Arena &a) {
 }} // namespace
 void current(const Json &v) { require(v.string() == STATION_ABI_DEFINITION, "catalog-response-definition"); }
 Scope decode_scope(const Json &value) { return scope(value); }
+Content decode_content(const Json &value) { return content(value); }
 Interpretation decode_interpretation(const Json &value) { return interpretation(value); }
 Connection decode_connection(const Json &value) { return connection(value); }
 bool equal(const Json &a, const Json &b) {

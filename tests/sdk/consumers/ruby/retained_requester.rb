@@ -24,7 +24,7 @@ begin
   else
     ref = input.fetch('reference')
     auth = ref.fetch('authority')
-    reference = r::Reference.new(slot: JSON.generate(ref.fetch('slot')), database: Integer(auth.fetch('database')),schema: Integer(auth.fetch('schema')),object_id: Integer(auth.fetch('table')),kind: :table)
+    reference = r::Reference.new(slot: JSON.generate(ref.fetch('slot')), database: Integer(auth.fetch('database')),schema: Integer(auth.fetch('schema')),data_object: Integer(auth.fetch('table')),kind: :table)
     prev = input['cursor']
     cursor = prev ? r::Cursor.new(**prev.transform_keys(&:to_sym).merge(index: Integer(prev.fetch('index')),rows: Integer(prev.fetch('rows')))) : r::Cursor.new
     work = input.fetch('action') == 'cancel' ? client.prepare_cancel(reference) : client.prepare_read(reference,cursor)

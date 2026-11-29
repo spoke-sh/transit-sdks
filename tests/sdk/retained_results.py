@@ -5,7 +5,7 @@ from pathlib import Path
 import shutil
 import subprocess
 import sys
-from sdk.direct_sdk_catalog import install_beam, install_dotnet, install_java, install_node, install_python, install_ruby, install_rust
+from sdk.direct_sdk_catalog import c_application, install_c, install_beam, install_dotnet, install_java, install_node, install_python, install_ruby, install_rust
 from sdk.paths import ROOT
 from storage.tables.direct_table_service import run
 
@@ -42,10 +42,37 @@ def exercise(packages, endpoint, profile, seed):
     programs.extend([(['erl', '-noshell', '-pa', classes, '-eval', 'retained_requester:main(transit_retained),halt().'], env, beam),
                      (['elixir', '-pa', classes, '-e', ':retained_requester.main(RetainedAdapter)'], env, beam)])
 
+    native = profile.parent / 'requester-c'
+    packages_env = install_c(packages / 'c', native)
+    for header in ('catalog_sdk_io.h','consumers/retained_io.h'):
+        shutil.copy2(ROOT / 'tests/sdk' / header, native)
+    for language, extension in [('c','c'),('cpp','cpp')]:
+        binary = c_application(native, packages_env, language, 'retained_requester.' + extension)
+        programs.append(([binary.rename(native / language)], packages_env[0], native))
+
     def invoke(program, **operation):
         command, env, cwd = programs[program]
-        output = subprocess.check_output(command, cwd=cwd, env=env, timeout=90,
-                                         input=json.dumps(dict(operation, config=config)).encode())
+        if cwd == native:
+            connection = config['connection']
+            scope = connection['scope']
+            action = operation.get('action', 'send')
+            args = [action, config['url'], config['result'], config['seed'], scope['realm'], connection['principal'],
+                    scope['resource'], scope['catalog'], connection['audience'], connection['branch'],
+                    '-' if connection['role'] is None else connection['role']]
+            if action == 'send':
+                (cwd / 'input').write_text(operation['signed'])
+            else:
+                ref = operation['reference']
+                (cwd / 'input').write_text(json.dumps(ref['slot']))
+                args.extend(ref['authority'][key] for key in ('database','schema','table'))
+                if cursor := operation.get('cursor'):
+                    args.extend([cursor['index'],cursor['rows'],int(cursor['done']),cursor['previous'],cursor['basis'],cursor['schema']])
+            output = subprocess.check_output([*command,*map(str,args)],cwd=cwd,env=env,timeout=90)
+            if action != 'send':
+                return dict(signed=output.decode())
+        else:
+            output = subprocess.check_output(command, cwd=cwd, env=env, timeout=90,
+                                             input=json.dumps(dict(operation, config=config)).encode())
         reply = json.loads(output)
         if 'arrowHex' in reply:
             reply['arrow'] = base64.b64encode(bytes.fromhex(reply.pop('arrowHex'))).decode()
@@ -77,7 +104,7 @@ def exercise(packages, endpoint, profile, seed):
             assert repeat == dict(arrow='', count=0, total=str(count), cursor=cursor)
         cancel = invoke(0, action='cancel', reference=ref)
         assert all(invoke(i, **cancel) == dict(phase='complete') for i in range(len(programs)))
-    print('Installed Python, Node, Ruby, Rust, Java, .NET, Erlang and Elixir exchanged signed requests, exact Arrow pages, terminal cursors and original cancellation decisions.')
+    print('Installed Python, Node, Ruby, Rust, Java, .NET, Erlang, Elixir, C and C++ exchanged signed requests, exact Arrow pages, terminal cursors and original cancellation decisions.')
 
 
 if __name__ == '__main__':

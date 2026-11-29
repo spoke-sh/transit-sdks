@@ -1,0 +1,199 @@
+#include <transit/retained.h>
+#include "document_change.hpp"
+#include "query_handle.hpp"
+
+using namespace transit::sdk::catalog_detail;
+namespace ld = transit::sdk::logical_detail;
+namespace sd = transit::sdk::station_detail;
+
+struct transit_retained_client {
+    Worker worker;
+    std::unique_ptr<sd::QueryHandle> native;
+    ~transit_retained_client() {
+        worker.close([&] { native.reset(); });
+    }
+    Json request(const char *name, Json value, bool mutation = false) {
+        require(bool(native), "retained-client");
+        const auto action = ld::encode(tag("retained", tag(name, std::move(value))));
+        const auto reply = ld::parse(native->call(action, mutation));
+        reply.fields({"retained"});
+        return reply.at("retained");
+    }
+};
+
+namespace {
+constexpr size_t signed_limit = 16384;
+const char *kind_name(transit_retained_kind kind) {
+    switch (kind) {
+    case TRANSIT_RETAINED_TABLE:
+        return "table";
+    case TRANSIT_RETAINED_KV:
+        return "kv";
+    case TRANSIT_RETAINED_DOCUMENT:
+        return "document";
+    }
+    fail(TRANSIT_SDK_INVALID_ARGUMENT, "retained-source-kind");
+}
+Json digest_value(const uint8_t (&bytes)[32]) { return Json::string(hex(Bytes(std::begin(bytes), std::end(bytes)))); }
+void read_digest(const Json &value, uint8_t (&destination)[32]) {
+    const auto bytes = unhex(value.string(), 32);
+    require(bytes.size() == 32 && hex(bytes) == value.string(), "retained-digest");
+    std::copy(bytes.begin(), bytes.end(), destination);
+}
+Json slot(const transit_retained_reference &ref) {
+    require(ref.database && ref.schema && ref.object && ref.database != ref.schema && ref.database != ref.object &&
+                ref.schema != ref.object,
+            "retained-policy-objects");
+    (void)kind_name(ref.kind);
+    auto value = ld::parse(ref.slot, signed_limit);
+    value.fields({"definition", "store", "upload", "job", "source", "request"});
+    current(value.at("definition"));
+    const auto store = decode_interpretation(value.at("store")).object;
+    if (!value.at("upload").is_null()) {
+        const auto upload = decode_interpretation(value.at("upload")).object;
+        require(same_scope(store.scope, upload.scope) && store.branch == upload.branch && store.object != upload.object,
+                "retained-upload-scope");
+    }
+    const auto &job = value.at("job");
+    job.fields({"scope", "principal", "operation"});
+    require(same_scope(store.scope, decode_scope(job.at("scope"))), "retained-job-scope");
+    (void)job.at("principal").number(TRANSIT_CLIENT_MAX_COUNTER);
+    (void)ld::wide(job.at("operation"), false);
+    (void)value.at("source").number(UINT32_MAX);
+    (void)decode_content(value.at("request"));
+    return value;
+}
+Json encode_cursor(const transit_retained_cursor &cursor) {
+    Json source;
+    if (cursor.index) {
+        source = Json::object({{"basis", digest_value(cursor.basis)}, {"schema", digest_value(cursor.schema)}});
+    } else {
+        const auto empty = [](const auto &digest) {
+            return std::all_of(std::begin(digest), std::end(digest), [](uint8_t b) { return b == 0; });
+        };
+        require(!cursor.rows && !cursor.done && empty(cursor.previous) && empty(cursor.basis) && empty(cursor.schema),
+                "retained-initial-cursor");
+    }
+    return Json::object({{"index", wide(cursor.index, true)},
+                         {"rows", wide(cursor.rows, true)},
+                         {"done", Json::boolean(cursor.done)},
+                         {"source", std::move(source)},
+                         {"previous", digest_value(cursor.previous)}});
+}
+transit_retained_result page(const Json &value) {
+    value.fields({"cursor", "rows", "total", "arrow", "basis", "schema"});
+    transit_retained_result result{};
+    auto &cursor = result.cursor;
+    const auto &c = value.at("cursor");
+    c.fields({"index", "rows", "done", "source", "previous"});
+    cursor.index = ld::wide(c.at("index"), false);
+    cursor.rows = ld::wide(c.at("rows"));
+    cursor.done = c.at("done").boolean();
+    read_digest(c.at("previous"), cursor.previous);
+    const auto &source = c.at("source");
+    source.fields({"schema", "basis"});
+    read_digest(source.at("basis"), cursor.basis);
+    read_digest(source.at("schema"), cursor.schema);
+    require(equal(source.at("basis"), value.at("basis")) && equal(source.at("schema"), value.at("schema")) &&
+                cursor.done == !value.at("total").is_null() &&
+                (!cursor.done || ld::wide(value.at("total")) == cursor.rows),
+            "retained-page-evidence");
+    result.rows = static_cast<uint8_t>(value.at("rows").number(UINT8_MAX));
+    value.at("arrow").fields({"base64"});
+    result.arrow = owned(sd::read_binary_value(value.at("arrow")));
+    return result;
+}
+transit_sdk_error prepare(transit_retained_client *client, const transit_retained_reference *ref,
+                          const transit_retained_cursor *cursor, transit_sdk_buffer *out, bool cancel) {
+    Uninterruptible guard;
+    if (out)
+        *out = {};
+    return boundary([&] {
+        require(client && ref && out && (cancel || cursor), "retained-prepare");
+        client->worker.run([&] {
+            Json payload = Json::object({{"slot", slot(*ref)}});
+            if (cancel) {
+                payload.members.emplace_back("database", wide(ref->database));
+            } else {
+                payload.members.emplace_back("authority", Json::object({{"database", wide(ref->database)},
+                                                                        {"schema", wide(ref->schema)},
+                                                                        {"table", wide(ref->object)}}));
+                payload.members.emplace_back("kind", Json::string(kind_name(ref->kind)));
+                payload.members.emplace_back("cursor", encode_cursor(*cursor));
+            }
+            const auto reply = client->request(cancel ? "cancel" : "read", std::move(payload));
+            reply.fields({"prepared"});
+            const auto &signed_work = reply.at("prepared").string();
+            require(!signed_work.empty() && signed_work.size() <= signed_limit, "retained-signed-size");
+            *out = owned(sd::json(signed_work));
+        });
+    });
+}
+} // namespace
+
+extern "C" {
+transit_sdk_error transit_retained_open(const transit_sdk_config *config, const transit_sdk_credential *identity,
+                                        transit_station_catalog_connection connection, const char *result_url,
+                                        transit_retained_client **out) {
+    Uninterruptible guard;
+    if (out)
+        *out = nullptr;
+    return boundary([&] {
+        require(config && identity && out && config->sdk_version == TRANSIT_SDK_VERSION, "retained-config");
+        credential(*identity);
+        require(identity->realm == connection.scope.resource.realm, "retained-realm");
+        auto client = std::make_unique<transit_retained_client>();
+        client->worker.run([&] {
+            client->native = std::make_unique<sd::QueryHandle>(config->native_directory);
+            auto retained = Json::object({{"url", Json::string(text(result_url, 2048))},
+                                          {"connection", connection_wire(connection, identity->principal)}});
+            auto options =
+                Json::object({{"timeout_ms", Json::integer(config->timeout_ms)}, {"retained", std::move(retained)}});
+            client->native->open(text(config->url, 2048), identity->seed_file, ld::encode(options));
+        });
+        *out = client.release();
+    });
+}
+void transit_retained_destroy(transit_retained_client *client) {
+    Uninterruptible guard;
+    delete client;
+}
+transit_sdk_error transit_retained_prepare_read(transit_retained_client *client, const transit_retained_reference *ref,
+                                                const transit_retained_cursor *cursor, transit_sdk_buffer *out) {
+    return prepare(client, ref, cursor, out, false);
+}
+transit_sdk_error transit_retained_prepare_cancel(transit_retained_client *client,
+                                                  const transit_retained_reference *ref, transit_sdk_buffer *out) {
+    return prepare(client, ref, nullptr, out, true);
+}
+transit_sdk_error transit_retained_send(transit_retained_client *client, transit_sdk_bytes saved,
+                                        transit_retained_result *out) {
+    Uninterruptible guard;
+    if (out)
+        *out = {};
+    return boundary([&] {
+        require(client && out, "retained-send");
+        client->worker.run([&] {
+            const auto work = ld::parse(saved, signed_limit);
+            const auto &action = work.at("action");
+            const auto &kind = action.kind == Json::Kind::String ? action.string() : action.variant().first;
+            const bool cancel = kind == "cancel";
+            require(cancel || (action.kind == Json::Kind::Object && kind == "read"), "retained-signed-action");
+            const auto serialized = std::string(reinterpret_cast<const char *>(saved.data), saved.size);
+            const auto reply = client->request("send", Json::string(serialized), cancel);
+            if (cancel) {
+                const auto &phase = reply.at("phase").string();
+                if (phase == "complete")
+                    out->outcome = TRANSIT_RETAINED_COMPLETE;
+                else if (phase == "cancelled")
+                    out->outcome = TRANSIT_RETAINED_CANCELLED;
+                else
+                    fail(TRANSIT_SDK_UNKNOWN_OUTCOME, "retained-cancel-phase");
+            } else {
+                reply.fields({"page"});
+                *out = page(reply.at("page"));
+            }
+        });
+    });
+}
+}

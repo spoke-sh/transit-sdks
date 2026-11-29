@@ -467,8 +467,8 @@ def install_c(packages, target, *, examples=False):
     assert len(artifacts) == (8 if examples else 6)
     (target / 'artifacts.json').write_text(json.dumps(artifacts))
     for path in ('sdks/c/transit-station/include/transit/catalog.h', 'sdks/c/transit-station/include/transit/behavior.h',
-                 'sdks/c/transit-station/include/transit/capture.h', 'sdks/c/transit-station/include/transit/document_change.h', 'sdks/c/transit-station/include/transit/definition_station.h',
-                 'sdks/cpp/transit-station-sdk/include/transit/catalog.hpp', 'sdks/cpp/transit-station-sdk/include/transit/catalog_values.hpp'):
+                 'sdks/c/transit-station/include/transit/capture.h', 'sdks/c/transit-station/include/transit/retained.h', 'sdks/c/transit-station/include/transit/document_change.h', 'sdks/c/transit-station/include/transit/definition_station.h',
+                 'sdks/cpp/transit-station-sdk/include/transit/catalog.hpp', 'sdks/cpp/transit-station-sdk/include/transit/catalog_values.hpp', 'sdks/cpp/transit-station-sdk/include/transit/retained.hpp'):
         assert (prefix / 'include/transit' / Path(path).name).read_bytes() == (ROOT / path).read_bytes(), 'Rebuild matching C/C++ artifacts'
     env = {k: v for k, v in os.environ.items() if k not in ('TRANSIT_LIBRARY_DIR', 'LD_LIBRARY_PATH', 'LIBRARY_PATH', 'CPATH', 'CPLUS_INCLUDE_PATH', 'C_INCLUDE_PATH')}
     env['PKG_CONFIG_PATH'] = str(prefix / 'lib/pkgconfig')

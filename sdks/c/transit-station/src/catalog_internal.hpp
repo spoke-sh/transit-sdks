@@ -108,6 +108,7 @@ constexpr size_t max_action = TRANSIT_SDK_STATION_CATALOG_ACTION_BYTES;
 constexpr size_t max_result = TRANSIT_SDK_STATION_CATALOG_LINE_BYTES;
 constexpr size_t max_intent = TRANSIT_SDK_STATION_CATALOG_INTENT_BYTES;
 Connection decode_connection(const Json &);
+Content decode_content(const Json &);
 Scope decode_scope(const Json &);
 Interpretation decode_interpretation(const Json &);
 bool equal(const Json &, const Json &);
