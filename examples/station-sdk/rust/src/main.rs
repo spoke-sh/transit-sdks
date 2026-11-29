@@ -1,7 +1,7 @@
 use serde_json::{Value, json};
 use std::{env, fs, thread, time::Duration};
 use transit_client::{ClientConfig, Credential};
-use transit_sdk_examples::{counter, requester};
+use transit_sdk_examples::{counter, requester, table_service};
 use transit_station_sdk::{
     behavior::{Binding, FailurePolicy, Step},
     catalog::Client,
@@ -12,7 +12,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let (path, role, mut remaining) = match args.as_slice() {
         [path, role] => (path, role, 1u64),
         [path, role, flag, n] if flag == "--commits" => (path, role, n.parse()?),
-        _ => return Err("expected CONFIG service|requester [--commits N]".into()),
+        _ => return Err("expected CONFIG service|requester|table [--commits N]".into()),
     };
     if remaining == 0 {
         return Err("commit count must be positive".into());
@@ -20,6 +20,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let handler = match role.as_str() {
         "service" => counter,
         "requester" => requester,
+        "table" => table_service,
         _ => return Err("unknown counter role".into()),
     };
     let config: Value = serde_json::from_slice(&fs::read(path)?)?;
@@ -37,10 +38,15 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         binding.connection().clone(),
         None,
     )?;
+    let target = if role == "table" {
+        binding.clone()
+    } else {
+        peer
+    };
     let mut session = client.bind_behavior(binding)?;
     session.bootstrap()?;
     while remaining > 0 {
-        match session.step(FailurePolicy::BlockInput, |turn| handler(turn, &peer))? {
+        match session.step(FailurePolicy::BlockInput, |turn| handler(turn, &target))? {
             Step::Committed => {
                 println!("{}", json!({"completed":session.progress()?.completed}));
                 remaining -= 1;

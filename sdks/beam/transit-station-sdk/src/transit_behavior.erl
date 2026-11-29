@@ -1,7 +1,7 @@
 %% Signed callbacks over the catalog client's joined worker.
 -module(transit_behavior).
 -include("transit_catalog.hrl").
--export([restore/1,save/1,connection/1,principal/1,table_name/1,bind/2,bootstrap/1,
+-export([restore/1,save/1,connection/1,principal/1,pid/1,table_name/1,bind/2,bootstrap/1,
          progress/1,retry_blocked/1,release_input/2,step/3,execute/3]).
 -export([input/1,get/2,put/3,delete/2,journal/2,emit/2,read_table/2,table/3,
          document_head/2,change_document/6,write_document/2,delete_document/2,
@@ -35,6 +35,7 @@ restore(Saved) ->
 save(#binding{saved=Saved}) -> Saved.
 connection(#binding{connection=C}) -> C.
 principal(#binding{principal=P}) -> P.
+pid(#binding{actor=#{<<"pid">> := P}}) -> positive(P).
 table_name(#binding{actor=#{<<"table_name">> := N}}) -> N.
 bind({transit_catalog_client,Worker,_,C,P},#binding{connection=C,principal=P}=B) ->
     S = #session{worker=Worker,binding=B},
@@ -127,8 +128,15 @@ bytes(#{<<"base64">> := Encoded}) ->
     true = base64:encode(B) =:= Encoded, transit_sdk_value:bytes(B,65536).
 input(#turn{event=E}) ->
     #{kind=>known(maps:get(<<"kind">>,E),[cast,call,reply,cancel,timeout]),body=>bytes(maps:get(<<"input">>,E)),
-      origin=>maps:get(<<"origin">>,E),claim_turn=>positive(maps:get(<<"claim_turn">>,E)),
+      origin=>origin(maps:get(<<"origin">>,E)),claim_turn=>positive(maps:get(<<"claim_turn">>,E)),
       turn=>positive(maps:get(<<"turn">>,maps:get(<<"scope">>,E))),correlation=>transit_sdk_value:wide(maps:get(<<"correlation">>,E))}.
+origin(null) -> undefined;
+origin(#{<<"actor">> := #{<<"realm">> := R,<<"pid">> := P,<<"generation">> := G,<<"principal">> := U,
+                        <<"code">> := Code,<<"workload">> := Workload,<<"transaction">> := Op}}) ->
+    {actor,#{realm=>positive(R),pid=>positive(P),generation=>positive(G),principal=>transit_sdk_value:wide(U),
+             code=>Code,workload=>Workload,transaction=>operation(Op)}};
+origin(#{<<"external">> := P}) -> {external,transit_sdk_value:wide(P)};
+origin(#{<<"observer">> := P}) -> {observer,transit_sdk_value:wide(P)}.
 access(#turn{owner=Owner,ref=Ref,active=Active},Fun) ->
     transit_sdk_value:protect(fun() ->
         case {atomics:get(Active,1),self() =:= Owner} of

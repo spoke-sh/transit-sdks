@@ -21,3 +21,7 @@ a starting ordinal and a row callback. It returns the terminal row count when th
 shared reader verifies completion. The caller closes the original query.
 
 [Application codecs and cross-language examples](../README.md)
+
+The `table` role applies an Insert, Update or Delete from its declared Queue to
+its bound Table. The installed example proof replaces each process and checks
+the accepted row and its nullable value after each decision.

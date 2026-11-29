@@ -1,11 +1,17 @@
 -module(transit_example_counter).
--behaviour(transit_station_handler).
--include_lib("transit_station_sdk/include/transit_station_sdk.hrl").
--export([initialize/2, handle_message/3]).
-initialize(Turn, Context) -> {ok, State} = transit_turn:state(Turn), {ok, ok} = transit_turn:put(State, transit_example_keys:total(), 0), {ok, Context}.
-handle_message(Turn, #transit_incoming{kind = cast, value = {add, Value}}, Context) ->
-    {ok, State} = transit_turn:state(Turn), {ok, Total} = transit_turn:require(State, transit_example_keys:total()),
-    {ok, ok} = transit_turn:put(State, transit_example_keys:total(), Total + Value), {ok, Context};
-handle_message(Turn, #transit_incoming{kind = call, value = read}, Context) ->
-    {ok, State} = transit_turn:state(Turn), {ok, Total} = transit_turn:require(State, transit_example_keys:total()),
-    {ok, ok} = transit_turn:reply(Turn, {total, Total}, transit_example_reply_codec), {ok, Context}.
+-export([handle/2]).
+
+handle(Turn,Requester) ->
+    #{kind:=Kind,body:=Bytes,origin:=Origin} = transit_behavior:input(Turn),
+    {ok,Message} = transit_example_counter_codec:decode(Bytes),
+    {ok,Previous} = transit_behavior:get(Turn,<<"total">>),
+    {ok,Total} = case Previous of undefined -> {ok,0}; _ -> transit_example_u64_codec:decode(Previous) end,
+    Expected = transit_behavior:pid(Requester),
+    case {Kind,Message,Origin} of
+        {cast,{add,Amount},_} ->
+            {ok,Next} = transit_example_u64_codec:encode(Total+Amount),
+            transit_behavior:put(Turn,<<"total">>,Next);
+        {call,read,{actor,#{pid:=Expected}}} ->
+            {ok,Reply} = transit_example_reply_codec:encode({total,Total}),
+            transit_behavior:reply(Turn,Requester,Reply)
+    end.

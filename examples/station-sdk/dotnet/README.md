@@ -10,3 +10,7 @@ declared Table. Its BIGINT primary key is `id` and its nullable BIGINT column
 is `value`. The input and mutation commit in one actor transaction.
 
 [Application codecs](../README.md) · [.NET Station SDK](../../../sdks/dotnet/transit-station-sdk/README.md)
+
+The `table` role applies an Insert, Update or Delete from its declared Queue to
+its bound Table. The installed example proof replaces each process and checks
+the accepted row and its nullable value after each decision.

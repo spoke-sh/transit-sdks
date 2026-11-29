@@ -1,19 +1,18 @@
 # Public Station SDK examples
 
-M11's public service/requester examples use the shared application formats below.
-The format and [fixtures](../../tests/sdk/sdk-codecs-v1.json) are defined
-before language codecs. Implementations, installation commands and executable
-qualification are added with each SDK; this contract alone is not a runnable
-example or proof of support.
+The counter, requester and Table service use the application formats below.
+The [neutral fixtures](../../tests/sdk/sdk-codecs-v1.json) give the exact bytes.
 
 Executable installed examples are available in [Python](python/README.md),
 [TypeScript](typescript/README.md), [Rust](rust/README.md), [Ruby](ruby/README.md),
 [C](c/README.md), [C++](cpp/README.md), [Java](java/README.md) and
 [.NET](dotnet/README.md), [Erlang](erlang/README.md) and [Elixir](elixir/README.md).
-Their clean-consumer proofs run the same
-counter, requester, retained Table and multi-segment query schedule. The
-[public language ring](https://github.com/spoke-sh/transit/blob/f769f960618e53ce10ab3f1c016dc9f489b237e3/docs/history/qualification/verification.md#public-sdk-interoperability) also runs
-every language in both roles against a different-language peer.
+The [installed example schedule](../../tests/sdk/station_examples.py) checks a
+counter call across process replacements and three queued mutations of a
+declared Table. It runs with both C and C++ hosts and with Erlang and Elixir
+hosts replacing one another. The earlier
+[language-ring qualification](https://github.com/spoke-sh/transit/blob/f769f960618e53ce10ab3f1c016dc9f489b237e3/docs/history/qualification/verification.md#public-sdk-interoperability)
+records results for the runtime revision identified there.
 
 ## Counter messages v1
 
@@ -44,14 +43,8 @@ with prefix `54 53 51 01` (ASCII `TSQ`, version 1). Initialize (1), Rows (3), St
 (7) carry an eight-byte signed little-endian key, a one-byte nullable marker
 (0 = null, 1 = present) and, when present, an eight-byte signed little-endian
 value. Delete (8) carries only the signed key. Encoded sizes are 5, 13, 14 or 22
-bytes. Service roles accept Initialize, Insert, Rows, Advance, Update and Delete;
-the requester accepts Start and NotReady. Native verified result completion is
-a separate event, never an application message.
-
-The [queued Table contract](TABLES.md) defines durable operation identities,
-continuations, the four-column schema, private-turn bounds and compact outcome
-records. It identifies its implementation and fixtures separately from runtime
-qualification.
+bytes. The installed [Table service](TABLES.md) executes Insert, Update and Delete.
+Readers consume verified relational results using a separate retained query.
 
 All decoders require exact prefix/version, known tag, exact length and marker.
 Reject truncated/trailing data and unsupported versions rather than guessing a

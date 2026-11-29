@@ -2,15 +2,16 @@
 import { readFile } from "node:fs/promises";
 import { Credential } from "@transit/client";
 import { behavior, catalog } from "@transit/station";
+import { TableService } from "./query.ts";
 import { Counter, Requester } from "./counter.ts";
 
 const [path, role, flag, count] = process.argv.slice(2);
 if (
   !path ||
-  (role !== "service" && role !== "requester") ||
+  (role !== "service" && role !== "requester" && role !== "table") ||
   (flag !== undefined && flag !== "--commits")
 )
-  throw new TypeError("Usage: transit-node-counter CONFIG service|requester [--commits N]");
+  throw new TypeError("Usage: transit-node-counter CONFIG service|requester|table [--commits N]");
 let remaining = count === undefined ? 1 : Number(count);
 if (!Number.isSafeInteger(remaining) || remaining < 1)
   throw new TypeError("--commits must be positive");
@@ -25,7 +26,11 @@ const client = await catalog.Client.open(
 );
 try {
   const session = await client.bindBehavior(binding);
-  const handler = role === "service" ? new Counter(peer) : new Requester(peer);
+  const handler = {
+    service: () => new Counter(peer),
+    requester: () => new Requester(peer),
+    table: () => new TableService(binding),
+  }[role]();
   await session.bootstrap();
   while (remaining > 0) {
     let claim: bigint | undefined;

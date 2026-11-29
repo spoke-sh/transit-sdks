@@ -1,12 +1,20 @@
 -module(transit_example_requester).
--behaviour(transit_station_handler).
--include_lib("transit_station_sdk/include/transit_station_sdk.hrl").
--export([handle_message/3]).
-handle_message(Turn, #transit_incoming{kind = cast, value = start}, #{peer := Peer} = Context) ->
-    {ok, State} = transit_turn:state(Turn), {ok, missing} = transit_turn:find(State, transit_example_keys:request()),
-    {ok, Correlation} = transit_turn:call(Turn, Peer, read, transit_example_counter_codec, untimed),
-    {ok, ok} = transit_turn:put(State, transit_example_keys:request(), Correlation), {ok, Context};
-handle_message(Turn, #transit_incoming{kind = reply, value = {total, Value}} = Input, #{peer := Peer} = Context) ->
-    {ok, State} = transit_turn:state(Turn), {ok, Correlation} = transit_turn:require(State, transit_example_keys:request()),
-    {ok, ok} = transit_turn:require_reply(Turn, Input, Peer, Correlation),
-    {ok, ok} = transit_turn:put(State, transit_example_keys:observed(), Value), {ok, Context}.
+-export([handle/2]).
+
+handle(Turn,Counter) ->
+    #{kind:=Kind,body:=Bytes,origin:=Origin,correlation:=Correlation} = transit_behavior:input(Turn),
+    {ok,Message} = transit_example_requester_codec:decode(Bytes),
+    Expected = transit_behavior:pid(Counter),
+    case {Kind,Message,Origin} of
+        {cast,start,_} ->
+            {ok,undefined} = transit_behavior:get(Turn,<<"request">>),
+            {ok,Read} = transit_example_counter_codec:encode(read),
+            {ok,Id} = transit_behavior:call(Turn,Counter,Read,undefined,undefined),
+            {ok,Saved} = transit_example_u64_codec:encode(Id),
+            transit_behavior:put(Turn,<<"request">>,Saved);
+        {reply,{total,Value},{actor,#{pid:=Expected}}} ->
+            {ok,Saved} = transit_behavior:get(Turn,<<"request">>),
+            {ok,Correlation} = transit_example_u64_codec:decode(Saved),
+            {ok,Observed} = transit_example_u64_codec:encode(Value),
+            transit_behavior:put(Turn,<<"observed">>,Observed)
+    end.

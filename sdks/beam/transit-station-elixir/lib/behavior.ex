@@ -7,6 +7,7 @@ defmodule Transit.Station.Sdk.Behavior do
   def save(binding), do: :transit_behavior.save(binding)
   def connection(binding), do: Catalog.convert(:transit_behavior.connection(binding))
   def principal(binding), do: :transit_behavior.principal(binding)
+  def pid(binding), do: :transit_behavior.pid(binding)
   def table_name(binding), do: :transit_behavior.table_name(binding)
   def bind(client, binding), do: result(:transit_catalog.bind_behavior(client, binding))
   def bootstrap(session), do: result(:transit_behavior.bootstrap(session))

@@ -4,14 +4,19 @@ require 'json'
 require 'transit/sdk_examples'
 
 path, role, flag, count = ARGV
-raise ArgumentError, 'CONFIG service|requester [--commits COUNT]' unless [2, 4].include?(ARGV.length) && (flag.nil? || flag == '--commits')
+raise ArgumentError, 'CONFIG service|requester|table [--commits COUNT]' unless [2, 4].include?(ARGV.length) && (flag.nil? || flag == '--commits')
 remaining = count ? Integer(count, 10) : 1
 raise ArgumentError, 'Commit count must be positive' unless remaining.positive?
 config = JSON.parse(File.binread(path))
 catalog = Transit::Station::Catalog
 binding = catalog::Behavior::Binding.restore(JSON.generate(config.fetch('binding')))
 peer = catalog::Behavior::Binding.restore(JSON.generate(config.fetch('peer_binding')))
-handler = { 'service' => Transit::Examples::Counter, 'requester' => Transit::Examples::Requester }.fetch(role).new(peer)
+handler = case role
+          when 'service' then Transit::Examples::Counter.new(peer)
+          when 'requester' then Transit::Examples::Requester.new(peer)
+          when 'table' then Transit::Examples::TableService.new(binding)
+          else raise ArgumentError, 'Unknown application role'
+          end
 client = Transit::ClientConfig.new(url: config.fetch('url'), profile: :native_v1)
 credential = Transit::Credential.new(realm: binding.connection.scope.resource.realm, principal: binding.principal, seed_file: config.fetch('seed_file'))
 catalog::Client.open(client, credential, binding.connection) do |signed|

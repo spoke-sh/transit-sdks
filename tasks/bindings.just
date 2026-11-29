@@ -132,6 +132,7 @@ python-test: python-build
     export TRANSIT_SDK_BUILT=1
     just bindings::direct-catalog-python
     python3 -B tests/runner/launch.py tests/sdk/domain.py relational python
+    python3 -B tests/runner/launch.py tests/sdk/domain.py examples .cache/bindings/ReleaseSafe/wheels --language python
 
 # Build installed Node SDK tarballs with independent native artifacts.
 node-build:
@@ -170,6 +171,7 @@ node-sdk-test: node-build
     export TRANSIT_SDK_BUILT=1
     just bindings::direct-catalog-node
     python3 -B tests/runner/launch.py tests/sdk/domain.py relational node
+    python3 -B tests/runner/launch.py tests/sdk/domain.py examples .cache/bindings/ReleaseSafe/node --language node
 
 # Qualify installed logical values and Arrow ownership outside the checkout.
 logical-test: python-build node-build
@@ -208,6 +210,7 @@ rust-sdk-test: rust-build
     python3 -B tests/runner/launch.py tests/sdk/consumers/rust/rust_station_sdk.py "${authority_prefix}/bin/transit" "${native_prefix}/tests/native-client-fixture" "${native_prefix}/lib/libtransit_client.so" .cache/bindings/ReleaseSafe/rust "${native_prefix}/bin/transit-station-http-worker" "${native_prefix}/bin/transit-station-grpc-worker"
     export TRANSIT_SDK_BUILT=1
     just bindings::direct-catalog-rust
+    python3 -B tests/runner/launch.py tests/sdk/domain.py examples .cache/bindings/ReleaseSafe/rust --language rust
 
 # Build independent Ruby gems; native executables remain separate dependencies.
 ruby-build:
@@ -244,6 +247,7 @@ ruby-sdk-test: ruby-build
     python3 -B tests/runner/launch.py tests/sdk/sdk_grpc_runner.py "${authority_prefix}/bin/transit" "${native_prefix}/tests/native-client-fixture" "${native_prefix}/lib/libtransit_client.so" "${native_prefix}/bin/transit-station-grpc-worker" .cache/bindings/ReleaseSafe --language ruby
     export TRANSIT_SDK_BUILT=1
     just bindings::direct-catalog-ruby
+    python3 -B tests/runner/launch.py tests/sdk/domain.py examples .cache/bindings/ReleaseSafe/ruby --language ruby
 
 # Build independent C/C++ prefixes with standard pkg-config metadata.
 c-build:
@@ -317,6 +321,7 @@ dotnet-sdk-test: dotnet-build
     python3 -B tests/runner/launch.py tests/sdk/sdk_grpc_runner.py "${authority_prefix}/bin/transit" "${native_prefix}/tests/native-client-fixture" "${native_prefix}/lib/libtransit_client.so" "${native_prefix}/bin/transit-station-grpc-worker" .cache/bindings/ReleaseSafe --language dotnet
     export TRANSIT_SDK_BUILT=1
     just bindings::direct-catalog-dotnet
+    python3 -B tests/runner/launch.py tests/sdk/domain.py examples .cache/bindings/ReleaseSafe/dotnet --language dotnet
 
 # Build separate standard OTP client/Station applications, examples and native artifacts.
 beam-build:
@@ -342,6 +347,8 @@ beam-sdk-test: beam-build
     python3 -B tests/runner/launch.py tests/sdk/sdk_grpc_runner.py "${authority_prefix}/bin/transit" "${native_prefix}/tests/native-client-fixture" "${native_prefix}/lib/libtransit_client.so" "${native_prefix}/bin/transit-station-grpc-worker" .cache/bindings/ReleaseSafe --language beam
     export TRANSIT_SDK_BUILT=1
     just bindings::direct-catalog-beam
+    python3 -B tests/runner/launch.py tests/sdk/domain.py examples .cache/bindings/ReleaseSafe/beam --language erlang
+    python3 -B tests/runner/launch.py tests/sdk/domain.py examples .cache/bindings/ReleaseSafe/beam --language elixir
 
 # Every public language serves and requests a foreign peer through installed APIs.
 sdk-interop: python-build node-build rust-build ruby-build c-build java-build dotnet-build beam-build

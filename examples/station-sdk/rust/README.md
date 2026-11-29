@@ -11,3 +11,7 @@ declared Table with BIGINT primary key `id` and nullable BIGINT `value`. The Que
 input and the parameterized Table mutation commit together.
 
 [Shared application codecs](../README.md) · [Rust Station SDK](../../../sdks/rust/transit-station-sdk/README.md)
+
+The `table` role applies an Insert, Update or Delete from its declared Queue to
+its bound Table. The installed example proof replaces each process and checks
+the accepted row and its nullable value after each decision.

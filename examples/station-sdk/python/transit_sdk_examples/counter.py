@@ -5,6 +5,7 @@ from pathlib import Path
 from transit_client.errors import HandlerError
 from transit_station import Binding, Result, Session, Turn
 from transit_station.catalog import Client
+from .query import TableService
 from .codecs import Add, Read, Start, Total, counter_codec, requester_codec, total_codec, u64
 
 TOTAL, REQUEST, OBSERVED = b'total', b'request', b'observed'
@@ -50,7 +51,7 @@ class Requester:
             raise HandlerError('Unexpected requester message')
 
 
-def consume(session: Session, handler: Counter | Requester, count: int) -> None:
+def consume(session: Session, handler: Counter | Requester | TableService, count: int) -> None:
     for _ in range(count):
         event = session.open('stop')
         if isinstance(event, Result):
@@ -68,7 +69,7 @@ def consume(session: Session, handler: Counter | Requester, count: int) -> None:
 
 def main() -> None:
     parser = argparse.ArgumentParser()
-    parser.add_argument('role', choices=('service', 'requester'))
+    parser.add_argument('role', choices=('service', 'requester', 'table'))
     parser.add_argument('config', type=Path)
     parser.add_argument('--commits', type=int, default=1)
     args = parser.parse_args()
@@ -80,7 +81,14 @@ def main() -> None:
                 service_url=config.get('service_url')) as client:
         session = client.bind_behavior(binding)
         session.bootstrap()
-        consume(session, Counter(peer) if args.role == 'service' else Requester(peer), args.commits)
+        handler: Counter | Requester | TableService
+        if args.role == 'service':
+            handler = Counter(peer)
+        elif args.role == 'requester':
+            handler = Requester(peer)
+        else:
+            handler = TableService(binding)
+        consume(session, handler, args.commits)
 
 
 if __name__ == '__main__':

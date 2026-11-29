@@ -848,7 +848,7 @@
     {
       "id": "installed-example-actor-replacement",
       "steps": [
-        "Run the installed C, C++ and Java counter and requester examples.",
+        "Run the packaged counter, requester and Table applications in each supported Station language.",
         "Replace both hosts across an authenticated call and reply, then change a declared Table with three fresh hosts.",
         "Read signed KV, Stream, Queue and Table observations after disk restart."
       ],
@@ -867,6 +867,36 @@
         },
         {
           "task": "bindings::c-sdk-test",
+          "source": "tests/sdk/station_examples.py",
+          "anchor": "observe(3, [])"
+        },
+        {
+          "task": "bindings::python-test",
+          "source": "tests/sdk/station_examples.py",
+          "anchor": "observe(3, [])"
+        },
+        {
+          "task": "bindings::node-sdk-test",
+          "source": "tests/sdk/station_examples.py",
+          "anchor": "observe(3, [])"
+        },
+        {
+          "task": "bindings::rust-sdk-test",
+          "source": "tests/sdk/station_examples.py",
+          "anchor": "observe(3, [])"
+        },
+        {
+          "task": "bindings::ruby-sdk-test",
+          "source": "tests/sdk/station_examples.py",
+          "anchor": "observe(3, [])"
+        },
+        {
+          "task": "bindings::dotnet-sdk-test",
+          "source": "tests/sdk/station_examples.py",
+          "anchor": "observe(3, [])"
+        },
+        {
+          "task": "bindings::beam-sdk-test",
           "source": "tests/sdk/station_examples.py",
           "anchor": "observe(3, [])"
         }

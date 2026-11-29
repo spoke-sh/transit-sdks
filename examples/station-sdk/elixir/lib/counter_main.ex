@@ -1,74 +1,69 @@
 defmodule Transit.SdkExamples.CounterMain do
   alias Transit.Client
-  alias Transit.Station.Sdk.{Activation, ServiceConfig, Runner, Committed}
-  alias Transit.SdkExamples.{Counter, Requester, CounterCodec, RequesterCodec}
+  alias Transit.Station.Sdk.{Behavior, Catalog}
+  alias Transit.SdkExamples.{Counter, Requester, TableService}
+
   def main(args \\ System.argv())
-  def main([path, role, "--commits", count]), do: run(path, role, String.to_integer(count))
   def main([path, role]), do: run(path, role, 1)
+  def main([path, role, "--commits", count]), do: run(path, role, String.to_integer(count))
 
   defp run(path, role, count) when count > 0 do
-    {:ok, input} = File.open(path, [:read, :binary])
+    cfg =
+      File.open!(path, [:read, :binary], fn file ->
+        bytes = IO.binread(file, 262_145)
+        true = is_binary(bytes) and byte_size(bytes) <= 262_144
+        :json.decode(bytes)
+      end)
 
-    bytes =
-      try do
-        IO.binread(input, 8193)
-      after
-        File.close(input)
-      end
+    {:ok, binding} = Behavior.restore(IO.iodata_to_binary(:json.encode(cfg["binding"])))
+    {:ok, peer} = Behavior.restore(IO.iodata_to_binary(:json.encode(cfg["peer_binding"])))
+    connection = Behavior.connection(binding)
+    {:ok, config} = Client.config(cfg["url"], :native_v1)
 
-    true = is_binary(bytes) and byte_size(bytes) <= 8192
-    cfg = :json.decode(bytes)
-    "native_v1" = cfg["profile"]
-    {:ok, client} = Client.config(cfg["url"], :native_v1)
-    {:ok, process} = Client.process(cfg["realm"], cfg["pid"])
-    {:ok, peer} = Client.process(cfg["realm"], cfg["peer"])
-    {:ok, credential} = Client.credential(cfg["realm"], cfg["principal"], cfg["seed_file"])
-
-    service = %ServiceConfig{
-      client: client,
-      activation: %Activation{
-        process: process,
-        generation: cfg["generation"],
-        credential: credential
-      }
-    }
-
-    {handler, codec} =
-      case role do
-        "service" -> {Counter, CounterCodec}
-        "requester" -> {Requester, RequesterCodec}
-      end
-
-    {:ok, runner} =
-      Runner.open(service, handler, %{peer: peer}, codec,
-        failure_policy: :stop,
-        recovery: :fresh_ownership
+    {:ok, identity} =
+      Client.credential(
+        connection.scope.resource.realm,
+        Behavior.principal(binding),
+        cfg["seed_file"]
       )
 
+    {:ok, client} = Catalog.open(config, identity, connection)
+
     try do
-      advance(runner, count)
+      {:ok, session} = Behavior.bind(client, binding)
+      {:ok, :ok} = Behavior.bootstrap(session)
+
+      handler =
+        case role do
+          "service" -> &Counter.handle(&1, peer)
+          "requester" -> &Requester.handle(&1, peer)
+          "table" -> &TableService.handle(&1, binding)
+        end
+
+      advance(session, handler, count)
     after
-      Runner.close(runner)
+      Catalog.close(client)
     end
   end
 
-  defp advance(_, 0), do: :ok
+  defp advance(_, _, 0), do: :ok
 
-  defp advance(runner, count) do
-    case Runner.next(runner) do
-      {:ok, %Committed{input: input, receipt: receipt}} ->
-        IO.puts(:json.encode(%{input: input, committed: receipt.position}))
-        advance(runner, count - 1)
+  defp advance(session, handler, count) do
+    case Behavior.step(session, :block_input, handler) do
+      {:ok, :committed} ->
+        {:ok, %{completed: done}} = Behavior.progress(session)
+        IO.puts(:json.encode(%{completed: done}))
+        advance(session, handler, count - 1)
 
       {:ok, :idle} ->
         Process.sleep(20)
-        advance(runner, count)
+        advance(session, handler, count)
 
-      {:ok, :progress} ->
-        advance(runner, count)
+      {:ok, :recovering} ->
+        advance(session, handler, count)
 
       _ ->
-        raise "Runner stopped; recovery evidence must be inspected"
+        raise "Inspect the original signed binding to resolve this turn"
     end
   end
 end

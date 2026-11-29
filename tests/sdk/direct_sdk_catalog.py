@@ -16,13 +16,14 @@ from sdk.sdk_unified import Consumer
 
 
 
-def install_python(wheels, target):
+def install_python(wheels, target, *, examples=False):
     """Install the exact packaged Catalog/Query SDK for proofs and benchmarks."""
     target.mkdir()
     packages = target / 'wheels'
     packages.mkdir()
     names = {'transit_client', 'transit_native_client', 'transit_station', 'transit_native_station'}
     artifacts = {}
+    if examples: names.add('transit_sdk_examples')
     for path in Path(wheels).glob('*.whl'):
         if path.name.split('-')[0] not in names or path.name.split('-')[1] != '0.0.1': continue
         shutil.copy2(path, packages / path.name)
@@ -31,13 +32,13 @@ def install_python(wheels, target):
             with zipfile.ZipFile(path) as archive:
                 for name in ('catalog.py', 'catalog_values.py', 'document_catalog.py', 'document_collection.py', 'document_source.py', 'behavior.py', 'capture.py', 'replay.py', 'relational.py', 'station-abi.json'):
                     assert archive.read('transit_station/' + name) == (ROOT / 'sdks/python/transit-station/transit_station' / name).read_bytes(), 'Rebuild matching Python wheels'
-    assert len(artifacts) == 4
+    assert len(artifacts) == len(names)
     (target / 'artifacts.json').write_text(json.dumps(artifacts))
     env = {k: v for k, v in os.environ.items() if k not in ('PYTHONPATH', 'PYTHONHOME', 'TRANSIT_LIBRARY_DIR')}
     venv = target / 'venv'
     subprocess.run([sys.executable, '-m', 'venv', '--without-pip', str(venv)], env=env, check=True)
     python = str(venv / 'bin/python')
-    subprocess.run([sys.executable, '-m', 'pip', '--python', python, 'install', '--no-index', '--find-links', str(packages), 'transit-station==0.0.1'],
+    subprocess.run([sys.executable, '-m', 'pip', '--python', python, 'install', '--no-index', '--find-links', str(packages), ('transit-sdk-examples==0.0.1' if examples else 'transit-station==0.0.1')],
                    env=env, check=True, stdout=subprocess.DEVNULL)
     return python, env, artifacts
 
@@ -116,13 +117,16 @@ def schedule(target, modes, connect, restart, policy, *, retained_sql=True, hist
         finally: consumer.close()
 
 
-def install_node(packages, target):
+def install_node(packages, target, *, examples=False):
     """Install the exact packaged Catalog/Query SDK for proofs and benchmarks."""
     target.mkdir()
     copies = target / 'packages'
     copies.mkdir()
     artifacts, dependencies = {}, {}
-    for name in ('client', 'native-client', 'station', 'native-station'):
+    names = ('client', 'native-client', 'station', 'native-station')
+    if examples:
+        names += ('sdk-examples',)
+    for name in names:
         path = Path(packages).resolve() / f'transit-{name}-0.0.1.tgz'
         copy = copies / path.name
         shutil.copy2(path, copy)
@@ -157,14 +161,17 @@ def exercise_node(packages, root, authority, service, profile, restart, policy):
     schedule(target, ('node',), connect, restart, policy, historical_catalog=True)
 
 
-def install_ruby(packages, target):
+def install_ruby(packages, target, *, examples=False):
     target.mkdir()
     default = subprocess.check_output(['ruby', '-rrubygems', '-e', 'puts Gem.default_dir'], text=True).strip()
     env = {k: v for k, v in os.environ.items() if k not in ('RUBYLIB', 'RUBYOPT', 'GEM_HOME', 'GEM_PATH', 'TRANSIT_HOST', 'TRANSIT_LIBRARY_DIR')}
     env.update(GEM_HOME=str(target / 'gems'), GEM_PATH=f'{target / "gems"}:{default}')
     files, artifacts = [], {}
-    for name in ('transit-client-0.0.1.gem', 'transit-native-client-0.0.1-x86_64-linux.gem',
-                 'transit-station-0.0.1.gem', 'transit-native-station-0.0.1-x86_64-linux.gem'):
+    names = ('transit-client-0.0.1.gem', 'transit-native-client-0.0.1-x86_64-linux.gem',
+             'transit-station-0.0.1.gem', 'transit-native-station-0.0.1-x86_64-linux.gem')
+    if examples:
+        names += ('transit-sdk-examples-0.0.1.gem',)
+    for name in names:
         path = target / name
         shutil.copy2(Path(packages) / name, path)
         artifacts[name] = hashlib.sha256(path.read_bytes()).hexdigest()
@@ -248,13 +255,16 @@ def exercise_java(packages, root, authority, service, profile, restart, policy):
     schedule(target, ('java',), connect, restart, policy, retained_sql=False)
 
 
-def install_dotnet(packages, target, sources_to_build):
+def install_dotnet(packages, target, sources_to_build=(), *, examples=False):
     import xml.etree.ElementTree as ET
     target.mkdir()
     source, feed = target / 'source', target / 'feed'
     source.mkdir(); feed.mkdir()
     artifacts = {}
-    for name in ('Transit.Client', 'Transit.Native.Client', 'Transit.Station.Sdk', 'Transit.Native.Station'):
+    names = ('Transit.Client', 'Transit.Native.Client', 'Transit.Station.Sdk', 'Transit.Native.Station')
+    if examples:
+        names += ('Transit.Sdk.Examples',)
+    for name in names:
         filename = f'{name}.0.0.1.nupkg'
         destination = feed / filename
         shutil.copy2(Path(packages) / filename, destination)
@@ -267,6 +277,11 @@ def install_dotnet(packages, target, sources_to_build):
 <PropertyGroup><TargetFramework>net8.0</TargetFramework><OutputType>Exe</OutputType><ImplicitUsings>enable</ImplicitUsings><Nullable>enable</Nullable><TreatWarningsAsErrors>true</TreatWarningsAsErrors></PropertyGroup>
 <ItemGroup><PackageReference Include="Transit.Client" Version="[0.0.1]" /><PackageReference Include="Transit.Station.Sdk" Version="[0.0.1]" /></ItemGroup>
 </Project>''')
+    if examples:
+        document = ET.parse(project)
+        ET.SubElement(document.getroot().find('ItemGroup'),'PackageReference',Include='Transit.Sdk.Examples',Version='[0.0.1]')
+        document.write(project,encoding='utf-8',xml_declaration=True)
+        (source / 'Program.cs').write_text('await Transit.Sdk.Examples.CounterMain.Main(args);\n')
     configuration = ET.Element('configuration')
     sources = ET.SubElement(configuration, 'packageSources')
     ET.SubElement(sources, 'clear')
@@ -297,10 +312,11 @@ def exercise_dotnet(packages, root, authority, service, profile, restart, policy
     schedule(target, ('dotnet',), connect, restart, policy, retained_sql=False)
 
 
-def install_rust(packages, target, source):
+def install_rust(packages, target, source=None, *, examples=False):
     target.mkdir()
     names = ('transit-client', 'transit-native-client', 'transit-station-sdk', 'transit-native-station')
     artifacts = {}
+    if examples: names += ('transit-sdk-examples-rust',)
     for name in names:
         filename = f'{name}-0.0.1.crate'
         destination = target / filename
@@ -311,8 +327,15 @@ def install_rust(packages, target, source):
     for filename in ('catalog.rs', 'catalog/behavior.rs', 'catalog/capture.rs', 'catalog/replay.rs', 'catalog/document.rs', 'bridge.rs', 'contract.json'):
         assert (target / 'vendor/transit-station-sdk-0.0.1/src' / filename).read_bytes() == (ROOT / 'sdks/rust/transit-station-sdk/src' / filename).read_bytes(), 'Rebuild matching Rust crates'
     (target / 'src').mkdir()
-    shutil.copy2(ROOT / 'tests/sdk/consumers/rust' / source, target / 'src/main.rs')
-    manifest = '[package]\nname = "transit-direct-catalog-proof"\nversion = "0.1.0"\nedition = "2024"\n[dependencies]\ntransit-client = "=0.0.1"\ntransit-station-sdk = "=0.0.1"\nserde_json = { version = "=1.0.145", features = ["arbitrary_precision"] }\n[patch.crates-io]\n'
+    if examples:
+        # Build the installed package's declared executable with the locked dependencies.
+        (target / 'src/main.rs').write_text('fn main() {}\n')
+    else:
+        shutil.copy2(ROOT / 'tests/sdk/consumers/rust' / source, target / 'src/main.rs')
+    manifest = '[package]\nname = "transit-direct-catalog-proof"\nversion = "0.1.0"\nedition = "2024"\n[dependencies]\ntransit-client = "=0.0.1"\ntransit-station-sdk = "=0.0.1"\nserde_json = { version = "=1.0.145", features = ["arbitrary_precision"] }\n'
+    if examples:
+        manifest += 'transit_sdk_examples = { package = "transit-sdk-examples-rust", version = "=0.0.1" }\n'
+    manifest += '[patch.crates-io]\n'
     manifest += ''.join(f'{name} = {{ path = "vendor/{name}-0.0.1" }}\n' for name in names)
     (target / 'Cargo.toml').write_text(manifest)
     lock = target / 'vendor/transit-station-sdk-0.0.1/Cargo.lock'
@@ -324,9 +347,12 @@ def install_rust(packages, target, source):
     selected = registry(target / 'Cargo.lock')
     assert selected and selected <= registry(lock)
     assert not any(name.startswith('arrow-') for name,_,_ in selected)
-    subprocess.run(['cargo', 'build', '--locked', '--offline'], cwd=target, env=env, check=True)
+    build = ['cargo', 'build', '--locked', '--offline']
+    if examples: build.extend(['-p','transit-sdk-examples-rust','--bin','transit-rust-counter'])
+    subprocess.run(build, cwd=target, env=env, check=True)
     executable = target / 'consumer'
-    shutil.copy2(target / 'target/debug/transit-direct-catalog-proof', executable)
+    name = 'transit-rust-counter' if examples else 'transit-direct-catalog-proof'
+    shutil.copy2(target / 'target/debug' / name, executable)
     return env, executable
 
 
@@ -352,11 +378,12 @@ def exercise_rust(packages, root, authority, service, profile, restart, policy):
     schedule(target,('rust',),connect,restart,policy,retained_sql=False)
 
 
-def install_beam(packages, target, erlang_sources=(), elixir_sources=()):
+def install_beam(packages, target, erlang_sources=(), elixir_sources=(), *, examples=False):
     target.mkdir()
     library, classes = target / 'lib', target / 'classes'
     library.mkdir(); classes.mkdir()
     names = ('transit_native_client','transit_client','transit_client_elixir','transit_native_station','transit_station_sdk','transit_station_elixir')
+    if examples: names += ('transit_sdk_examples_erlang','transit_sdk_examples_elixir')
     artifacts = {}
     for name in names:
         filename = f'{name}-0.0.1.tar.gz'

@@ -12,3 +12,7 @@ against the declared Table with BIGINT primary key `id` and nullable BIGINT
 `value`. The shared transaction commits the Queue input with the mutation.
 
 [Shared application codecs](../README.md) · [Ruby Station SDK](../../../sdks/ruby/transit-station/README.md)
+
+The `table` role applies an Insert, Update or Delete from its declared Queue to
+its bound Table. The installed example proof replaces each process and checks
+the accepted row and its nullable value after each decision.

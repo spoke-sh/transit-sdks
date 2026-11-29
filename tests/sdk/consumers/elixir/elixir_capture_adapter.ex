@@ -5,7 +5,10 @@ defmodule ElixirCaptureAdapter do
   defdelegate max_members(declaration), to: Capture
   defdelegate request(declaration, route, trust, prepared), to: Capture
   defdelegate create(client, declaration), to: Capture
-  def prepare_member(client, request, ordinal), do: result(Capture.prepare_member(client, request, ordinal))
+
+  def prepare_member(client, request, ordinal),
+    do: result(Capture.prepare_member(client, request, ordinal))
+
   defdelegate reference(declaration, chain), to: Capture
   defdelegate save_reference(reference), to: Capture
   defdelegate restore_reference(saved), to: Capture
@@ -14,12 +17,26 @@ defmodule ElixirCaptureAdapter do
   def read(reader), do: result(Capture.read(reader))
   defdelegate close(reader), to: Capture
 
-  def prepare(resource, namespace, {:transit_grpc_request, {:transit_grpc_method, path, shape, digest}, headers}, messages, options) do
-    request = %Grpc.Request{method: %Grpc.Method{path: path, shape: shape, descriptor_digest: digest}, metadata: headers}
+  def prepare(
+        resource,
+        namespace,
+        {:transit_grpc_request, {:transit_grpc_method, path, shape, digest}, headers},
+        messages,
+        options
+      ) do
+    request = %Grpc.Request{
+      method: %Grpc.Method{path: path, shape: shape, descriptor_digest: digest},
+      metadata: headers
+    }
+
     Grpc.prepare(Client.convert(resource), namespace, request, messages, Map.to_list(options))
   end
 
   defp result({:error, %Client.Error{} = e}),
-    do: {:error, {:transit_error, e.kind, e.phase, e.status || :undefined, e.code || :undefined, e.diagnostic || :undefined, e.diagnostic_invalid}}
+    do:
+      {:error,
+       {:transit_error, e.kind, e.phase, e.status || :undefined, e.code || :undefined,
+        e.diagnostic || :undefined, e.diagnostic_invalid}}
+
   defp result(value), do: value
 end

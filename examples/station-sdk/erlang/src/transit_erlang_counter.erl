@@ -1,27 +1,36 @@
 -module(transit_erlang_counter).
--include_lib("transit_station_sdk/include/transit_station_sdk.hrl").
--export([main/0, run/1]).
-main() -> run(init:get_plain_arguments()), halt(0).
-run([Path, Role, "--commits", Count]) -> run(Path, Role, list_to_integer(Count));
-run([Path, Role]) -> run(Path, Role, 1).
-run(Path, Role, Count) when Count > 0 ->
-    {ok, File} = file:open(Path, [read, binary, raw]),
-    Bytes = try {ok, Data} = file:read(File, 8193), true = byte_size(Data) =< 8192, Data after file:close(File) end,
-    Cfg = json:decode(Bytes), <<"native_v1">> = maps:get(<<"profile">>, Cfg), Realm = maps:get(<<"realm">>, Cfg),
-    {ok, Client} = transit_client:config(maps:get(<<"url">>, Cfg), native_v1),
-    {ok, Process} = transit_client:process(Realm, maps:get(<<"pid">>, Cfg)),
-    {ok, Peer} = transit_client:process(Realm, maps:get(<<"peer">>, Cfg)),
-    {ok, Credential} = transit_client:credential(Realm, maps:get(<<"principal">>, Cfg), maps:get(<<"seed_file">>, Cfg)),
-    Service = #transit_service{client = Client, activation = #transit_activation{process = Process, generation = maps:get(<<"generation">>, Cfg), credential = Credential}},
-    {Handler, Codec} = case Role of "service" -> {transit_example_counter, transit_example_counter_codec}; "requester" -> {transit_example_requester, transit_example_requester_codec} end,
-    {ok, Runner} = transit_station_sdk:open(Service, Handler, #{peer => Peer}, Codec, stop, fresh_ownership),
-    try advance(Runner, Count) after transit_station_sdk:close(Runner) end.
-advance(_, 0) -> ok;
-advance(Runner, Count) ->
-    case transit_station_sdk:next(Runner) of
-        {ok, #transit_committed{input = Input, receipt = #transit_receipt{position = Position}}} ->
-            io:format("~s~n", [json:encode(#{input => Input, committed => Position})]), advance(Runner, Count - 1);
-        {ok, idle} -> timer:sleep(20), advance(Runner, Count);
-        {ok, progress} -> advance(Runner, Count);
-        _ -> erlang:error(runner_stopped_recovery_required)
+-include_lib("transit_station_sdk/include/transit_catalog.hrl").
+-export([main/1]).
+
+main([Path,Role]) -> run(Path,Role,1);
+main([Path,Role,"--commits",N]) -> run(Path,Role,list_to_integer(N)).
+run(Path,Role,Count) when Count>0 ->
+    {ok,F} = file:open(Path,[read,binary,raw]),
+    {ok,Bytes} = try file:read(F,262145) after file:close(F) end, true = byte_size(Bytes)=<262144,
+    Config = json:decode(Bytes),
+    {ok,Actor} = transit_behavior:restore(iolist_to_binary(json:encode(maps:get(<<"binding">>,Config)))),
+    {ok,Peer} = transit_behavior:restore(iolist_to_binary(json:encode(maps:get(<<"peer_binding">>,Config)))),
+    Connection = transit_behavior:connection(Actor),
+    #transit_catalog_connection{scope=#transit_catalog_scope{resource=#transit_resource{realm=Realm}}} = Connection,
+    Credential = #transit_credential{realm=Realm,principal=transit_behavior:principal(Actor),seed_file=maps:get(<<"seed_file">>,Config)},
+    ClientConfig = #transit_config{url=maps:get(<<"url">>,Config),profile=native_v1},
+    {ok,Client} = transit_catalog:open(ClientConfig,Credential,Connection),
+    try
+        {ok,S} = transit_catalog:bind_behavior(Client,Actor), {ok,ok} = transit_behavior:bootstrap(S),
+        Handler = case Role of
+            "service" -> fun(T)->transit_example_counter:handle(T,Peer) end;
+            "requester" -> fun(T)->transit_example_requester:handle(T,Peer) end;
+            "table" -> fun(T)->transit_example_table_service:handle(T,Actor) end
+        end,
+        advance(S,Handler,Count)
+    after transit_catalog:close(Client) end.
+advance(_,_,0) -> ok;
+advance(S,H,Count) ->
+    case transit_behavior:step(S,block_input,H) of
+        {ok,committed} ->
+            {ok,#{completed:=Done}}=transit_behavior:progress(S),
+            io:put_chars([json:encode(#{completed=>Done}),"\n"]), advance(S,H,Count-1);
+        {ok,idle} -> timer:sleep(20), advance(S,H,Count);
+        {ok,recovering} -> advance(S,H,Count);
+        _ -> error(original_requires_resolution)
     end.
