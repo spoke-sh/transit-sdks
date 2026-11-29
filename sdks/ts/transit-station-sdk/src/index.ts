@@ -133,3 +133,5 @@ export * as catalog from "./catalog-api.ts";
 export * as logical from "./logical.ts";
 
 export * as relational from "./relational.ts";
+
+export * as behavior from "./behavior.ts";

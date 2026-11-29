@@ -29,7 +29,7 @@ def install_python(wheels, target):
         artifacts[path.name] = hashlib.sha256(path.read_bytes()).hexdigest()
         if path.name.split('-')[0] == 'transit_station':
             with zipfile.ZipFile(path) as archive:
-                for name in ('catalog.py', 'catalog_values.py', 'document_catalog.py', 'document_collection.py', 'document_source.py', 'relational.py', 'station-abi.json'):
+                for name in ('catalog.py', 'catalog_values.py', 'document_catalog.py', 'document_collection.py', 'document_source.py', 'behavior.py', 'relational.py', 'station-abi.json'):
                     assert archive.read('transit_station/' + name) == (ROOT / 'sdks/python/transit-station/transit_station' / name).read_bytes(), 'Rebuild matching Python wheels'
     assert len(artifacts) == 4
     (target / 'artifacts.json').write_text(json.dumps(artifacts))
@@ -130,7 +130,7 @@ def install_node(packages, target):
         dependencies['@transit/' + name] = 'file:' + str(copy)
         if name == 'station':
             with tarfile.open(path) as archive:
-                for filename in ('catalog.js', 'relational.js', 'contract.json'):
+                for filename in ('catalog.js', 'behavior.js', 'relational.js', 'contract.json'):
                     assert archive.extractfile('package/dist/' + filename).read() == (ROOT / 'sdks/ts/transit-station-sdk/dist' / filename).read_bytes(), 'Rebuild matching Node packages'
     (target / 'artifacts.json').write_text(json.dumps(artifacts))
     manager = json.loads((ROOT / 'package.json').read_text())['packageManager']

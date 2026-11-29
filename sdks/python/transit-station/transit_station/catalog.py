@@ -10,6 +10,7 @@ from transit_client._worker import Worker, owned_await
 from transit_client.errors import IncompatibleNative, UncertainOperation, UnsupportedCapability, native_error
 from transit_client.types import integer, owned_bytes
 from . import catalog_values as v
+from . import behavior
 from . import document_catalog as documents
 from . import document_collection as collection
 from . import document_source as source
@@ -399,6 +400,16 @@ class Client:
 
     @property
     def connection(self) -> Connection: return self._queries.connection
+
+    def bind_behavior(self, binding: behavior.Binding) -> behavior.Session:
+        """Bind one Queue-backed behavior, retaining the original activation for recovery."""
+        if not isinstance(binding, behavior.Binding): raise TypeError('Expected Station binding')
+        recovery = binding.save().encode()
+        def call(action: dict[str, object]) -> Any:
+            data = encode(action)
+            original = encode(dict(binding=binding._wire(), claim_turn=action['release_input'])) if 'release_input' in action else recovery
+            return self._worker.call(lambda: self._api.call('station_behavior_call', self._handle, data, len(data), recovery=original))
+        return behavior.Session(call, binding)
 
     def _invoke(self, request: _Request[T]) -> T:
         try:

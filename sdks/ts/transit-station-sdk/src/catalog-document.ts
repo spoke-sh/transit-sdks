@@ -94,7 +94,9 @@ function limits(value: DocumentLimits): Create["limits"] {
     unresolved_conflicts: integer(value.unresolvedConflicts, "unresolved conflicts", 1, 65535),
   };
 }
-function expected(value: Interpretation): NonNullable<Saved["binding"]["expected_definition"]> {
+export function expected(
+  value: Interpretation,
+): NonNullable<Saved["binding"]["expected_definition"]> {
   return {
     object: {
       scope: scope(value.object.scope),

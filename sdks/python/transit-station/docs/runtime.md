@@ -1,5 +1,30 @@
 # Runtime, recovery and scoped data
 
+## Declared Queue-backed behaviors
+
+Restore the installed declaration and execution generation using
+`behavior.Binding.restore(saved)`, then bind it to the signed catalog client.
+The native runner selects the PID's inbox rows and settles the input, state,
+Table writes, journal and outbox in one database decision.
+
+```python
+session = client.bind_behavior(binding)
+
+def handle(turn):
+    turn.put(b"last", turn.input.body)
+    turn.journal(b"handled")
+
+result = session.step(handle)
+```
+
+The callback is synchronous and returns `None`. A recovering step can finish
+a previous decision without calling the handler. Persist `binding.save()` and
+the input's `claim_turn` if the application needs to close its payload read
+after settlement. Calling `session.release_input(claim_turn)` twice recovers
+the same accepted position. The callback's turn expires when it closes.
+
+## Native process runner
+
 `Runner.open` is synchronous; `AsyncRunner.open` is awaited. Use `with` or
 `async with await AsyncRunner.open(...)`. Both execute synchronous handlers and
 persistence hooks on one owned worker with the generated 8 MiB minimum stack.

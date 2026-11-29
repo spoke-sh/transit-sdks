@@ -1,3 +1,4 @@
+import { BehaviorSession, type Binding } from "./behavior.ts";
 import * as documents from "./catalog-document.ts";
 import { Credential, ResourceRef, IncompatibleNative, UnknownOutcome } from "@transit/client";
 import { isDeepStrictEqual } from "node:util";
@@ -1942,6 +1943,9 @@ export class Client {
         config.nativeHost,
       ),
     );
+  }
+  bindBehavior(binding: Binding): Promise<BehaviorSession> {
+    return BehaviorSession.bind((action) => this.#bridge.behavior(action), binding);
   }
   async capabilities(): Promise<Capabilities> {
     const result = field(await this.#bridge.call({ catalog: { capabilities: {} } }), "catalog");

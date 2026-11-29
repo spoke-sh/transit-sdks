@@ -32,6 +32,8 @@ def run(schedule, arguments):
             driver = "upstream/tests/storage/tables/direct_table_service.py"
             if schedule == "captured":
                 driver = "upstream/tests/query/execution/direct_captured_query.py"
+            elif schedule == "behavior":
+                driver = "tests/sdk/station_behavior.py"
             elif schedule == "relational":
                 args.extend(["relational-" + arguments.pop(0), station, host])
         subprocess.run(["zig", "build", *targets, "-Dsdk-examples=false", f"-Doptimize={optimize}",
@@ -41,7 +43,7 @@ def run(schedule, arguments):
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("schedule", choices=("catalog", "relational", "captured", "unified", "native"))
+    parser.add_argument("schedule", choices=("catalog", "relational", "captured", "unified", "native", "behavior"))
     parser.add_argument("arguments", nargs=argparse.REMAINDER)
     args = parser.parse_args()
     run(args.schedule, args.arguments)

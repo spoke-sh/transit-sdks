@@ -1,5 +1,27 @@
 # Runtime, recovery and data
 
+## Declared Queue-backed behaviors
+
+Restore the installed declaration and execution generation using
+`behavior.Binding.restore(saved)`. Bind the result to the signed catalog client.
+The native runner selects the PID's inbox rows and settles the input, state,
+Table writes, journal and outbox in one database decision.
+
+```ts
+const session = await client.bindBehavior(binding);
+const result = await session.step(async (turn) => {
+  await turn.put(new TextEncoder().encode("last"), turn.input.body);
+  await turn.journal(new TextEncoder().encode("handled"));
+});
+```
+
+A recovering step can finish a previous decision without calling the handler.
+Persist `binding.save()` and the input's `claimTurn` for explicit payload
+closure after settlement. Repeating `session.releaseInput(claimTurn)` recovers
+the accepted position. The callback's turn expires when it closes.
+
+## Native process runner
+
 Each runner owns one native process and one admitted operation; requests have
 bounded frames and finite native/outer deadlines. No background request queue
 accumulates work. Native I/O runs outside Node. Handlers and recovery hooks run

@@ -1,0 +1,50 @@
+import assert from 'node:assert/strict';
+import { readFile } from 'node:fs/promises';
+import { Credential, TurnExpired } from '@transit/client';
+import { behavior, catalog } from '@transit/station';
+
+const [caseName, url, seed, file] = process.argv.slice(2);
+const binding = behavior.Binding.restore(await readFile(file, 'utf8'));
+const saved = binding.save();
+assert.equal(behavior.Binding.restore(saved).save(), saved);
+const connection = binding.connection;
+const client = await catalog.Client.open({url, profile:'native_v1',timeoutMs:10000},
+    new Credential(connection.scope.resource.realm, Number(binding.principal), seed), connection);
+try {
+  const session = await client.bindBehavior(binding);
+  assert.equal((await session.inspect()).completed, 0n);
+  const expected = caseName === 'large' ? new Uint8Array(1024).fill(255) : Uint8Array.from({length:128}, (_,i)=>(i*31+7)%256);
+  const encoder = new TextEncoder();
+  const handled = [];
+  async function handle(turn) {
+    handled.push(turn);
+    assert.equal(turn.input.kind, 'cast');
+    assert.deepEqual(turn.input.body, expected);
+    assert.equal(await turn.get(encoder.encode('value')), undefined);
+    for (const key of (caseName==='large' ? ['value','two','three','four','five','six'] : ['value']))
+      await turn.put(encoder.encode(key),expected);
+    assert.deepEqual(await turn.get(encoder.encode('value')), expected);
+    if (caseName==='dispatch') process.exit(86);
+    const field = {name:'id',type:{kind:'int64'},nullable:false,optional:false};
+    const atom = {kind:'signed',value:42n};
+    const cell = {state:'value',value:{kind:'atom',atom}};
+    assert.equal(await turn.readTable([{field,cell}]), undefined);
+    await turn.table('INSERT INTO '+binding.tableName+' (id) VALUES ($1)',[{type:field.type,atom}]);
+    const row=await turn.readTable([{field,cell}]);
+    assert.equal(row.length,1);
+    assert.deepEqual(row[0].cell,cell);
+    assert.deepEqual(row[0].field.type,field.type);
+    await turn.journal(encoder.encode('handled'));
+    await turn.emit(expected);
+  }
+  let result=await session.step(handle);
+  for (let i=0; result==='recovering' && i<16; ++i) result=await session.step(handle);
+  assert.equal(result,'committed');
+  assert.equal(handled.length,1);
+  assert.equal((await session.inspect()).completed,1n);
+  if (caseName === 'large') {
+    const first = await session.releaseInput(handled[0].input.claimTurn);
+    assert.deepEqual(await session.releaseInput(handled[0].input.claimTurn), first);
+  }
+  await assert.rejects(handled[0].put(encoder.encode('late'),expected),TurnExpired);
+} finally { await client.close(); }

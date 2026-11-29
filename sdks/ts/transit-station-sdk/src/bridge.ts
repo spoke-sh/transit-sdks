@@ -35,6 +35,8 @@ import type {
   UnifiedQueryAction,
   UnifiedQueryResult,
   UnifiedQueryConfig,
+  BehaviorAction,
+  BehaviorResult,
   CatalogAction,
   CatalogResult,
   CatalogConfig,
@@ -415,6 +417,22 @@ export class CatalogBridge {
         validator: validation.CatalogResult,
       },
     )) as CatalogResult;
+  }
+  async behavior(action: BehaviorAction): Promise<BehaviorResult> {
+    return (await this.#port.request(
+      { behavior: action },
+      {
+        phase: "behavior",
+        mutation:
+          "open" in action ||
+          "finish" in action ||
+          "fail" in action ||
+          "bootstrap" in action ||
+          "retry_blocked" in action ||
+          "release_input" in action,
+        validator: validation.BehaviorResult,
+      },
+    )) as BehaviorResult;
   }
   close(): Promise<void> {
     return this.#port.close();
