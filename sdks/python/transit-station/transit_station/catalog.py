@@ -10,6 +10,7 @@ from transit_client._worker import Worker, owned_await
 from transit_client.errors import IncompatibleNative, UncertainOperation, UnsupportedCapability, native_error
 from transit_client.types import integer, owned_bytes
 from . import catalog_values as v
+from . import document_changes as changes
 from . import behavior
 from . import document_catalog as documents
 from . import document_collection as collection
@@ -128,6 +129,12 @@ class _Queries:
                 result.basis.namespace != namespace or result.basis.name != name): raise ValueError('Changed requested Table')
             return result
         return _request({'lookup': dict(namespace=namespace, name=name)}, 'metadata', decode)
+
+    def prepare_document_change(self, document: bytes, merge_epoch: int, base_revision: int, change: changes.Change,
+                                byte_limit: int) -> _Request[changes.Prepared]:
+        original = changes.request(document, merge_epoch, base_revision, change, byte_limit)
+        return _request({'documents': {'prepare_change': original}}, 'documents prepared_change',
+                        lambda result: changes.prepared(original, result))
 
     def prepare_document_source(self, declaration: documents.Declaration, selection: source.Input) -> _Request[source.Original]:
         request = selection._wire(declaration)
@@ -503,6 +510,10 @@ class Client:
     def lookup(self, name: str, namespace: int = 1) -> Metadata | None:
         return self._call(self._queries.lookup(name, namespace))
 
+    def prepare_document_change(self, document: bytes, merge_epoch: int, base_revision: int, change: changes.Change,
+                                *, byte_limit: int = 65536) -> changes.Prepared:
+        return self._call(self._queries.prepare_document_change(document, merge_epoch, base_revision, change, byte_limit))
+
     def prepare_document_source(self, declaration: documents.Declaration, selection: source.Input) -> source.Original:
         return self._call(self._queries.prepare_document_source(declaration, selection))
 
@@ -678,6 +689,10 @@ class AsyncClient:
 
     async def lookup(self, name: str, namespace: int = 1) -> Metadata | None:
         return await self._call(self._owner._queries.lookup(name, namespace))
+
+    async def prepare_document_change(self, document: bytes, merge_epoch: int, base_revision: int, change: changes.Change,
+                                      *, byte_limit: int = 65536) -> changes.Prepared:
+        return await self._call(self._owner._queries.prepare_document_change(document, merge_epoch, base_revision, change, byte_limit))
 
     async def prepare_document_source(self, declaration: documents.Declaration, selection: source.Input) -> source.Original:
         return await self._call(self._owner._queries.prepare_document_source(declaration, selection))

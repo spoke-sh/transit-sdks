@@ -276,3 +276,9 @@ Upload one 64 KiB chunk at a time with a shorter final chunk. Verification
 can require several bounded steps. Once verified, `attach_document_source`
 applies the original and returns the accepted revision and state digest.
 Inspecting the same attachment resolves its outcome after source closure.
+
+Both clients expose `prepare_document_change(document, merge_epoch, base_revision,
+change)`. Pass a `document_changes.CausalChange` or `OrderedChange`. The shared
+native encoder returns an owned `Prepared` with the Document ID, lineage,
+operation count and payload. A Station callback can stage those fields with
+`write_document` to join its input ACK and outputs in one decision.

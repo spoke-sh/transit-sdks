@@ -98,6 +98,15 @@ async def run(mode, config_file):
                 document_schema = replace(current.schema, object_id=object_id-400, primary_key=())
                 policy = docs.Policy(1, document_schema.columns[0].id, 'versioned', 8, 4, 'utf8_binary')
                 limits = docs.Limits(65536, 32, 16, 4096, 262144, 16)
+                from transit_station import document_changes as changes
+                document, replica = bytes([7]) * 16, bytes([255]) * 16
+                causal = changes.CausalChange(replica, 1, (changes.MapEdit('count', changes.DocumentScalar('unsigned', 2**64-1)),))
+                tree = await resolve(client.prepare_document_change(document, 1, 0, causal))
+                assert tree.document == document and tree.payload.startswith(b'DCHANGE1') and tree.operations == 1
+                assert tree.lineage.replica == changes.DocumentReplica(replica, 1)
+                ordered = changes.OrderedChange((changes.OrderedNode(0, 'string', value=b'hello'),))
+                tree = await resolve(client.prepare_document_change(document, 1, 0, ordered))
+                assert tree.payload.startswith(b'DORDER01') and tree.lineage.profile == 'versioned'
                 create_doc = await resolve(client.prepare_document(document_name, m.Identity(object_id-1000),
                                                                    docs.Create(connection.role, document_schema, policy, limits)))
                 assert await resolve(client.document_operation(create_doc, 'inspect')) is None

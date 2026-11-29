@@ -1,3 +1,4 @@
+import * as documentChanges from "./document-changes.ts";
 import { BehaviorSession, type Binding } from "./behavior.ts";
 import * as documents from "./catalog-document.ts";
 import { Credential, ResourceRef, IncompatibleNative, UnknownOutcome } from "@transit/client";
@@ -2111,6 +2112,17 @@ export class Client {
     };
   }
 
+  async prepareDocumentChange(
+    document: Uint8Array,
+    mergeEpoch: bigint,
+    baseRevision: bigint,
+    change: documentChanges.DocumentChange,
+    byteLimit = 65536,
+  ): Promise<documentChanges.Prepared> {
+    const input = documentChanges.request(document, mergeEpoch, baseRevision, change, byteLimit);
+    const result = await this.#bridge.call({ documents: { prepare_change: input } });
+    return documentChanges.prepared(input, field(result, "documents"));
+  }
   async prepareDocument(
     selected: string,
     ids: Identity,

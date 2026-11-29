@@ -84,6 +84,19 @@ try {
       const schema = new m.Schema(objectId-400n, current.schema.revision, current.schema.nextColumn, current.schema.columns, [], current.schema.integrity);
       const policy = {partitions:1, keyColumn:schema.columns[0].id, profile:'versioned', frequentPathThreshold:8, maxShreddedColumns:4, defaultCollation:'utf8_binary'};
       const limits = {changeBytes:65536, operationsPerChange:32, pathDepth:16, readSteps:4096, readBytes:262144, unresolvedConflicts:16};
+      const document = new Uint8Array(16).fill(7), replica = new Uint8Array(16).fill(255);
+      const causal = await client.prepareDocumentChange(document, 1n, 0n, {
+        kind: 'causal', replica, sequence: 1n, edits: [{field:'count', value:{kind:'unsigned', value:(1n << 64n)-1n}}]
+      });
+      assert.deepEqual(causal.document, document);
+      assert.deepEqual(causal.lineage.replica, {identity:replica, sequence:1n});
+      assert.equal(causal.operations, 1);
+      assert.equal(Buffer.from(causal.payload.subarray(0, 8)).toString(), 'DCHANGE1');
+      const ordered = await client.prepareDocumentChange(document, 1n, 0n, {
+        kind:'ordered', nodes:[{depth:0, kind:'string', value:Buffer.from('hello')}]
+      });
+      assert.equal(ordered.lineage.profile, 'versioned');
+      assert.equal(Buffer.from(ordered.payload.subarray(0, 8)).toString(), 'DORDER01');
       const originalDoc = await client.prepareDocument('node_docs', new m.Identity(objectId-1000n), {kind:'create',owner:c.role,schema,policy,limits});
       assert.equal(await client.documentOperation(originalDoc, 'inspect'), undefined);
       assert.equal((await client.previewDocument(originalDoc)).reason, 'none');

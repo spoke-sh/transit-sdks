@@ -87,3 +87,9 @@ export type {
   DocumentPolicy,
   DocumentPreview,
 } from "./catalog-document.ts";
+
+export type {
+  DocumentChange as DocumentTreeChange,
+  DocumentLineage,
+  Prepared as PreparedDocumentChange,
+} from "./document-changes.ts";

@@ -227,3 +227,9 @@ with `"execute"` and a bounded step count until its phase is terminal. A
 completed creation includes the initialized partition count. `"inspect"`
 returns the recorded original result across rename and retirement. Current
 lookup returns the active name and schema.
+
+`prepareDocumentChange(document, mergeEpoch, baseRevision, change)` compiles a
+causal map edit or an ordered tree on the shared native boundary. Its owned
+result contains the Document ID, exact lineage, operation count and canonical
+payload. A Station callback can stage that result with `writeDocument`, joining
+it to the same input ACK and output decision.
