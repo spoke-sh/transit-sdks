@@ -1,6 +1,7 @@
 """Installed sync/async direct lifecycle, retained SQL and exact fault recovery."""
 import asyncio
 from dataclasses import replace
+import hashlib
 import inspect
 import json
 import os
@@ -8,7 +9,7 @@ from pathlib import Path
 import sys
 from transit_client import ResourceRef
 from transit_client.errors import TransitError
-from transit_station import catalog as m, document_catalog as docs, document_collection as col, logical as l, relational as r
+from transit_station import catalog as m, document_catalog as docs, document_collection as col, document_source as document_source, logical as l, relational as r
 
 
 async def resolve(value): return await value if inspect.isawaitable(value) else value
@@ -114,6 +115,21 @@ async def run(mode, config_file):
                 cursor = await resolve(client.document_collection_cursor(pin))
                 persist(root / 'collection-pin.json', pin.save())
                 persist(root / 'collection-cursor.json', cursor.save())
+                body = b' ' * document_source.CHUNK_BYTES + b'{"field":42}'
+                selection = document_source.Input(b'A'*32, bytes([1+offset])*16, object_id-1400, 0, b'D'*16, 'json',
+                    document_source.ParserLimits(len(body),len(body),1,1,64,8,128,1,1,2*len(body)),1,
+                    m.Content(len(body),hashlib.sha256(body).hexdigest()),document_source.Budget(4<<20,16<<20,4096))
+                original_source = await resolve(client.prepare_document_source(entry, selection))
+                persist(root / 'source.json', original_source.save())
+                assert await resolve(client.document_source(original_source, inspect_only=True)) is None
+                progress = await resolve(client.document_source(original_source))
+                assert progress.phase == 'uploading' and progress.ready_bytes == 0
+                first = progress.upload(body[:document_source.CHUNK_BYTES])
+                persist(root / 'source-step.json', first.save())
+                first = document_source.Step.restore((root/'source-step.json').read_text())
+                partial = await resolve(client.advance_document_source(first))
+                assert partial.ready_bytes == document_source.CHUNK_BYTES
+                assert await resolve(client.attach_document_source(original_source, inspect_only=True)) is None
                 rows = tuple((m.Assignment(1, l.Present(l.Atom('signed', i))),
                               m.Assignment(2, l.Present(l.Atom('binary', bytes([i])*32768)))) for i in range(9))
                 work = await resolve(client.prepare(name, m.Identity(offset+2), m.Mutate(current.basis, m.Insert(rows), ingestion='bulk')))
@@ -143,6 +159,36 @@ async def run(mode, config_file):
                 page = await resolve(client.document_collection_page(pin, cursor))
                 assert not page.heads and page.cursor.coverage.complete and page.cursor.coverage.heads == 0
                 assert await resolve(client.document_collection_page(pin, page.cursor)) == page
+                staged = document_source.Original.restore((root/'source.json').read_text())
+                partial = await resolve(client.document_source(staged, inspect_only=True))
+                assert partial.ready_bytes == document_source.CHUNK_BYTES
+                progress = await resolve(client.advance_document_source(partial.upload(b'{"field":42}')))
+                for _ in range(4):
+                    if progress.phase == 'verified': break
+                    progress = await resolve(client.advance_document_source(progress.verify(document_source.CHUNK_BYTES,128)))
+                assert progress.phase == 'verified'
+                try:
+                    accepted = await resolve(client.attach_document_source(staged))
+                except m.Uncertain as error:
+                    assert error.original.save() == staged.save()
+                    accepted = await resolve(client.attach_document_source(staged, inspect_only=True))
+                    if accepted is None:
+                        raise AssertionError(f'Unresolved Document attachment: {error.code}, {error.phase}, {error.diagnostic}') from error
+                assert accepted.revision == 1 and accepted.accepted.next_lsn > 0
+                latest = await resolve(client.document_source(staged, inspect_only=True))
+                assert latest is not None and latest.revision.partition == progress.revision.partition
+                assert latest.revision.next_lsn >= progress.revision.next_lsn
+                closed_source = await resolve(client.advance_document_source(latest.close()))
+                assert closed_source.phase == 'closed'
+                assert await resolve(client.attach_document_source(staged, inspect_only=True)) == accepted
+                assert await resolve(client.attach_document_source(staged)) == accepted
+                assert await resolve(client.document_collection_page(pin, cursor)) == page
+                new_pin = await resolve(client.acquire_document_collection(client.prepare_document_collection(
+                    meta.declaration, 0, object_id-1401, col.Budget(128,65536,4,8192))))
+                new_page = await resolve(client.document_collection_page(new_pin, await resolve(client.document_collection_cursor(new_pin))))
+                assert len(new_page.heads) == 1 and new_page.heads[0].state == accepted.state
+                assert new_page.heads[0].partition == 0 and new_page.heads[0].document == b'D'*16
+                assert await resolve(client.release_document_collection(client.prepare_document_collection_release(new_pin,object_id-1402)))
                 release = client.prepare_document_collection_release(pin, object_id-1301)
                 persist(root / 'collection-release.json', release.save())
                 assert await resolve(client.release_document_collection(release, inspect_only=True)) is None

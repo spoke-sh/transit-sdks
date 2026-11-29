@@ -194,6 +194,7 @@ def initial_cursor(receipt: dict[str, Any], value: object) -> Cursor:
 
 @dataclass(frozen=True, slots=True)
 class Head:
+    partition: int
     document: bytes
     interpretation: v.Interpretation
     merge_epoch: int
@@ -231,7 +232,7 @@ class Head:
             raise ValueError('Document head outside the retained cut')
         if deletion and (deletion.partition != pos.partition or deletion.next_lsn <= pos.next_lsn or deleted != revision + 1):
             raise ValueError('Invalid Document tombstone')
-        return cls(_nonzero(target['document'], 16), basis, v._decimal(cut['merge_epoch']), retained, revision,
+        return cls(partition, _nonzero(target['document'], 16), basis, v._decimal(cut['merge_epoch']), retained, revision,
                    v._content(cut['state']), pos, conflicts, deleted, deletion)
 
 

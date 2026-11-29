@@ -12,6 +12,7 @@ from transit_client.types import integer, owned_bytes
 from . import catalog_values as v
 from . import document_catalog as documents
 from . import document_collection as collection
+from . import document_source as source
 from .catalog_values import (
     HistoryOperation as HistoryOperation,
     HistoryDirectory as HistoryDirectory,
@@ -61,7 +62,7 @@ from .catalog_values import (
 )
 
 T = TypeVar('T')
-Recovery: TypeAlias = collection.Acquisition | collection.Release | documents.Original | SavedIntent | Reference | SnapshotAcquisition | Snapshot | HistorySelectionStep | HistoryAcquisition | HistoryControl
+Recovery: TypeAlias = source.Original | source.Step | collection.Acquisition | collection.Release | documents.Original | SavedIntent | Reference | SnapshotAcquisition | Snapshot | HistorySelectionStep | HistoryAcquisition | HistoryControl
 
 
 class Uncertain(UncertainOperation):
@@ -126,6 +127,29 @@ class _Queries:
                 result.basis.namespace != namespace or result.basis.name != name): raise ValueError('Changed requested Table')
             return result
         return _request({'lookup': dict(namespace=namespace, name=name)}, 'metadata', decode)
+
+    def prepare_document_source(self, declaration: documents.Declaration, selection: source.Input) -> _Request[source.Original]:
+        request = selection._wire(declaration)
+        return _request({'documents': {'prepare_source': request}}, 'documents prepared_source',
+                        lambda result: source.prepared(request, result, self.connection, self.principal))
+
+    def document_source(self, original: source.Original, inspect_only: bool) -> _Request[source.Progress | None]:
+        prepared = original._checked(self.connection, self.principal)
+        action = dict(inspect=dict(key=prepared['descriptor']['key'])) if inspect_only else dict(reserve=prepared['descriptor'])
+        return _request({'documents': {'source': action}}, 'documents source',
+                        lambda result: source.progress(original, result, inspect=inspect_only), None if inspect_only else original)
+
+    def advance_document_source(self, step: source.Step) -> _Request[source.Progress | None]:
+        original = step.original
+        original._checked(self.connection, self.principal)
+        return _request({'documents': {'source': step._wire()['action']}}, 'documents source',
+                        lambda result: source.progress(original, result), step)
+
+    def attach_document_source(self, original: source.Original, inspect_only: bool) -> _Request[source.Attachment | None]:
+        prepared = original._checked(self.connection, self.principal)
+        action = {'attached' if inspect_only else 'attach': prepared['attachment']}
+        return _request({'documents': {'source': action}}, 'documents source',
+                        lambda result: source.attached(original, result, inspect=inspect_only), None if inspect_only else original)
 
     def prepare_document_collection(self, declaration: documents.Declaration, partition: int, operation: int,
                                     budget: collection.Budget) -> collection.Acquisition:
@@ -468,6 +492,18 @@ class Client:
     def lookup(self, name: str, namespace: int = 1) -> Metadata | None:
         return self._call(self._queries.lookup(name, namespace))
 
+    def prepare_document_source(self, declaration: documents.Declaration, selection: source.Input) -> source.Original:
+        return self._call(self._queries.prepare_document_source(declaration, selection))
+
+    def document_source(self, original: source.Original, *, inspect_only: bool = False) -> source.Progress | None:
+        return self._call(self._queries.document_source(original, inspect_only))
+
+    def advance_document_source(self, step: source.Step) -> source.Progress | None:
+        return self._call(self._queries.advance_document_source(step))
+
+    def attach_document_source(self, original: source.Original, *, inspect_only: bool = False) -> source.Attachment | None:
+        return self._call(self._queries.attach_document_source(original, inspect_only))
+
     def prepare_document_collection(self, declaration: documents.Declaration, partition: int, operation: int,
                                     budget: collection.Budget) -> collection.Acquisition:
         return self._queries.prepare_document_collection(declaration, partition, operation, budget)
@@ -631,6 +667,18 @@ class AsyncClient:
 
     async def lookup(self, name: str, namespace: int = 1) -> Metadata | None:
         return await self._call(self._owner._queries.lookup(name, namespace))
+
+    async def prepare_document_source(self, declaration: documents.Declaration, selection: source.Input) -> source.Original:
+        return await self._call(self._owner._queries.prepare_document_source(declaration, selection))
+
+    async def document_source(self, original: source.Original, *, inspect_only: bool = False) -> source.Progress | None:
+        return await self._call(self._owner._queries.document_source(original, inspect_only))
+
+    async def advance_document_source(self, step: source.Step) -> source.Progress | None:
+        return await self._call(self._owner._queries.advance_document_source(step))
+
+    async def attach_document_source(self, original: source.Original, *, inspect_only: bool = False) -> source.Attachment | None:
+        return await self._call(self._owner._queries.attach_document_source(original, inspect_only))
 
     def prepare_document_collection(self, declaration: documents.Declaration, partition: int, operation: int,
                                     budget: collection.Budget) -> collection.Acquisition:

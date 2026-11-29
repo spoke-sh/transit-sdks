@@ -259,3 +259,20 @@ operation IDs for acquisition and release. To resolve uncertainty, restore the
 corresponding original and pass `inspect_only=True` to its operation. An absent
 receipt is returned as `None`. A recovering partition raises
 `collection.Recovering` with its observed position and bounded work count.
+
+### Staging original source bytes
+
+The sync and async catalog clients accept `document_source.Input` for JSON,
+XML and MIME inputs. Provide the exact length and SHA-256 digest, parser and
+work limits, account and token, target partition and Document identity. Save
+the result of `prepare_document_source` before calling `document_source` to
+reserve the upload. The shared native client seals the selected parser and
+identity.
+
+The progress object makes a revision-checked `upload`, `verify` or `close`
+step. Save that step before `advance_document_source`. On replacement,
+restore the original and inspect its progress with `inspect_only=True`.
+Upload one 64 KiB chunk at a time with a shorter final chunk. Verification
+can require several bounded steps. Once verified, `attach_document_source`
+applies the original and returns the accepted revision and state digest.
+Inspecting the same attachment resolves its outcome after source closure.
