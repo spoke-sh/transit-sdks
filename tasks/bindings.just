@@ -353,6 +353,7 @@ sdk-interop: python-build node-build rust-build ruby-build c-build java-build do
     native_prefix=$(python3 -B upstream/tests/runner/launch.py tests/harness/native_artifacts.py prepare clients --optimize ReleaseSafe)
     authority_prefix=$(python3 -B upstream/tests/runner/launch.py tests/harness/native_artifacts.py prepare authority --optimize ReleaseSafe)
     python3 -B tests/runner/launch.py tests/sdk/domain.py examples .cache/bindings/ReleaseSafe --ring
+    python3 -B tests/runner/launch.py tests/sdk/domain.py retained-results .cache/bindings/ReleaseSafe
     python3 -B tests/runner/launch.py tests/sdk/sdk_public_interop.py "${authority_prefix}/tests/native-authority-fixture" "${native_prefix}/tests/native-client-fixture" "${native_prefix}/lib/libtransit_client.so" .cache/bindings/ReleaseSafe .cache/verification/m11-public-interop.json
 
 # Every installed catalog caller explicitly selects a non-inherited data role.
@@ -378,12 +379,7 @@ connector-preparation: python-build node-build rust-build ruby-build c-build jav
 
 # Crash after public RPC output commit and preserve a retired caller destination.
 grpc-faults: python-build
-    #!/usr/bin/env bash
-    set -euo pipefail
-    native_prefix=$(python3 -B upstream/tests/runner/launch.py tests/harness/native_artifacts.py prepare clients --optimize ReleaseSafe)
-    authority_prefix=$(python3 -B upstream/tests/runner/launch.py tests/harness/native_artifacts.py prepare authority --optimize ReleaseSafe)
-    python3 -B tests/runner/launch.py tests/sdk/sdk_grpc_runner.py "${authority_prefix}/bin/transit" "${native_prefix}/tests/native-client-fixture" "${native_prefix}/lib/libtransit_client.so" "${native_prefix}/bin/transit-station-grpc-worker" .cache/bindings/ReleaseSafe --language python --fault published
-    python3 -B tests/runner/launch.py tests/sdk/sdk_grpc_runner.py "${authority_prefix}/bin/transit" "${native_prefix}/tests/native-client-fixture" "${native_prefix}/lib/libtransit_client.so" "${native_prefix}/bin/transit-station-grpc-worker" .cache/bindings/ReleaseSafe --language python --fault retirement
+    python3 -B tests/runner/launch.py tests/sdk/domain.py rpc-notification python .cache/bindings/ReleaseSafe/wheels
 
 # Qualify Document scoped jobs and read-only native/port consumers.
 document-native:

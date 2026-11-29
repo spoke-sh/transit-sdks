@@ -31,7 +31,7 @@ def install_python(wheels, target, *, examples=False):
         artifacts[path.name] = hashlib.sha256(path.read_bytes()).hexdigest()
         if path.name.split('-')[0] == 'transit_station':
             with zipfile.ZipFile(path) as archive:
-                for name in ('catalog.py', 'catalog_values.py', 'document_catalog.py', 'document_collection.py', 'document_source.py', 'behavior.py', 'capture.py', 'replay.py', 'relational.py', 'station-abi.json'):
+                for name in ('catalog.py', 'catalog_values.py', 'document_catalog.py', 'document_collection.py', 'document_source.py', 'behavior.py', 'capture.py', 'replay.py', 'relational.py', 'retained.py', '_query_handle.py', 'station-abi.json'):
                     assert archive.read('transit_station/' + name) == (ROOT / 'sdks/python/transit-station/transit_station' / name).read_bytes(), 'Rebuild matching Python wheels'
     assert len(artifacts) == len(names)
     (target / 'artifacts.json').write_text(json.dumps(artifacts))

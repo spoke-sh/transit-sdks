@@ -14,7 +14,7 @@ from sdk.paths import ROOT
 from storage.tables.direct_table_service import run
 
 
-def exercise(worker, language, packages, caller, profile, url, restart, *, http=None, server=None, retry=False):
+def exercise(worker, language, packages, caller, profile, url, restart, *, http=None, server=None, retry=False, fault=None):
     root = profile.parent / 'installed-capture'
     if language == 'python':
         executable, env, _ = install_python(packages, root)
@@ -70,7 +70,7 @@ fn overlap(client: &mut Client, reference: &Reference) {
         if retry:
             qualify(worker, *METHODS[0], caller, profile, url, restart, retry=True, policy_consumer=consumer)
         else:
-            qualify(worker, *METHODS[0], caller, profile, url, restart, consumer=consumer)
+            qualify(worker, *METHODS[0], caller, profile, url, restart, consumer=consumer, fault=fault)
     else:
         outcome = exercise_http(caller, http, server, profile, url, restart, "http_success", (), consumer=consumer)
         assert outcome['passed'] and outcome['peer_requests'] == 1
@@ -142,6 +142,13 @@ def preparation(language, packages, caller, profile, url, restart):
 
 
 if __name__ == '__main__':
+    if sys.argv[1] == '--notification':
+        node, caller, worker, language, packages = sys.argv[2:]
+        node, caller, worker, packages = [str(Path(p).resolve(strict=True)) for p in (node, caller, worker, packages)]
+        for fault in ('published', 'retirement'):
+            run(node, caller, 'station-transaction',
+                station_case=lambda *args: exercise(worker, language, packages, *args, fault=fault))
+        raise SystemExit(0)
     if sys.argv[1] == '--preparation':
         node, caller, language, packages = sys.argv[2:]
         node, caller, packages = [str(Path(p).resolve(strict=True)) for p in (node, caller, packages)]
