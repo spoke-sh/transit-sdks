@@ -27,9 +27,8 @@ public final class JavaUnifiedSdk {
     private static <T> T await(CompletableFuture<T> f) {
         try { return f.join(); }catch(CompletionException e) { if(e.getCause() instanceof RuntimeException r)throw r; throw e; }
     }
-    private static Document.Reference reference(ResourceRef r,BigInteger document,long epoch,long revision) {
-        byte[] bytes=ByteBuffer.allocate(40).order(ByteOrder.LITTLE_ENDIAN).put(new byte[]{'S','D','R','1'}).putLong(r.resource()).putLong(document.longValue()).putLong(epoch).putInt(1).putLong(revision).array();
-        return Document.Reference.decode(r.realm(),bytes);
+    private static DocumentReference reference(ResourceRef r, BigInteger document, long epoch, long revision) {
+        return new DocumentReference(r, document, BigInteger.valueOf(epoch), 1, BigInteger.valueOf(revision));
     }
     private static Projection projection(String name,DecoderType type,List<String> path,boolean relative,ProjectionMode mode) { return new Projection(new DecoderColumn(name,type),path,relative,mode,4096,4096); }
     private static TableSource tableSource(List<Catalog.Column> columns) {
@@ -56,14 +55,14 @@ public final class JavaUnifiedSdk {
     private static Bundle bundle(Source source,String kind,boolean golden,boolean named,boolean compound) {
         boolean doc=kind.equals("document");
         int column=golden?1:doc?0:1;
-        var comparison=new Compare(column,Query.Comparison.NE,golden&&kind.equals("kv")?new Logical.Unsigned(MAX):new Logical.Utf8("x".repeat(512)));
+        var comparison=new Compare(column,UnifiedQuery.Comparison.NE,golden&&kind.equals("kv")?new Logical.Unsigned(MAX):new Logical.Utf8("x".repeat(512)));
         Predicate predicate=comparison;
         if(compound){
             check(!golden);String ceiling="東京🙂/"+"x".repeat(doc?64:128)+(doc?"/10":"/39");
-            predicate=new PredicateProgram(List.of(atom(comparison),atom(new Compare(column,Query.Comparison.GE,new Logical.Utf8(ceiling))),
+            predicate=new PredicateProgram(List.of(atom(comparison),atom(new Compare(column,UnifiedQuery.Comparison.GE,new Logical.Utf8(ceiling))),
                 atom(new IsState(column,State.NULL)),PredicateOperator.DISJUNCTION,PredicateOperator.NEGATE,PredicateOperator.CONJUNCTION));
         }
-        return Bundle.prepare(source,new Plan(golden?List.of(1,0):doc?List.of(0,1,2,3):List.of(1),predicate,Query.Aggregate.ROWS,golden?Optional.of(MAX):Optional.empty(),named?Optional.of(java.util.stream.IntStream.range(0,golden?2:doc?4:1).mapToObj(i -> i==0?Optional.of("Result"):Optional.<String>empty()).toList()):Optional.empty()),new Budgets(n(1000),n(golden?500:100),n(1048576)));
+        return Bundle.prepare(source,new Plan(golden?List.of(1,0):doc?List.of(0,1,2,3):List.of(1),predicate,UnifiedQuery.Aggregate.ROWS,golden?Optional.of(MAX):Optional.empty(),named?Optional.of(java.util.stream.IntStream.range(0,golden?2:doc?4:1).mapToObj(i -> i==0?Optional.of("Result"):Optional.<String>empty()).toList()):Optional.empty()),new Budgets(n(1000),n(golden?500:100),n(1048576)));
     }
     private static Bytes read(JsonObject config,String key) throws Exception { return new Bytes(Files.readAllBytes(Path.of(string(config,key)))); }
     private static PredicateAtomInstruction atom(PredicateAtom value) { return new PredicateAtomInstruction(value); }
@@ -74,20 +73,20 @@ public final class JavaUnifiedSdk {
             var fixture=fixtures.get(i).getAsJsonObject();
             Source source=new KvSource(new ResourceRef(46,7),new Bytes(new byte[0]),new Decoder(DecoderType.values()[fixture.get("type").getAsInt()-1]),new Decoder(DecoderType.UINT64));
             List<PredicateInstruction> instructions=new ArrayList<>();
-            if(i<7)instructions.addAll(List.of(atom(new Compare(0,Query.Comparison.EQ,values.get(i))),PredicateOperator.NEGATE,atom(new IsState(0,State.NULL)),PredicateOperator.DISJUNCTION));
+            if(i<7)instructions.addAll(List.of(atom(new Compare(0,UnifiedQuery.Comparison.EQ,values.get(i))),PredicateOperator.NEGATE,atom(new IsState(0,State.NULL)),PredicateOperator.DISJUNCTION));
             else if(string(fixture,"name").equals("all-and-not-null"))instructions.addAll(List.of(atom(new All()),atom(new IsState(0,State.NULL)),PredicateOperator.NEGATE,PredicateOperator.CONJUNCTION));
             else { instructions.add(atom(new All())); instructions.addAll(Collections.nCopies(63,PredicateOperator.NEGATE)); }
             var program=new PredicateProgram(instructions); instructions.clear();
-            var bundle=Bundle.prepare(source,new Plan(List.of(0),program,Query.Aggregate.ROWS,Optional.empty(),Optional.empty()),new Budgets(n(1000),n(500),n(1048576)));
+            var bundle=Bundle.prepare(source,new Plan(List.of(0),program,UnifiedQuery.Aggregate.ROWS,Optional.empty(),Optional.empty()),new Budgets(n(1000),n(500),n(1048576)));
             check(hex(bundle.bytes()).equals(string(fixture,"wire_hex")));
         }
         Source source=new KvSource(new ResourceRef(46,7),new Bytes(new byte[0]),new Decoder(DecoderType.INT64),new Decoder(DecoderType.UINT64));
         List<PredicateInstruction> oversized=new ArrayList<>(); oversized.add(atom(new All())); oversized.addAll(Collections.nCopies(64,PredicateOperator.NEGATE));
         List<List<PredicateInstruction>> invalid=List.of(List.of(),List.of(PredicateOperator.NEGATE),List.of(atom(new All()),atom(new All())),oversized,
-            List.of(atom(new IsState(7,State.NULL))),List.of(atom(new Compare(0,Query.Comparison.EQ,new Logical.Utf8("wrong type")))));
+            List.of(atom(new IsState(7,State.NULL))),List.of(atom(new Compare(0,UnifiedQuery.Comparison.EQ,new Logical.Utf8("wrong type")))));
         for(var instructions:invalid) {
             boolean rejected=false;
-            try { Bundle.prepare(source,new Plan(List.of(0),new PredicateProgram(instructions),Query.Aggregate.ROWS,Optional.empty(),Optional.empty()),new Budgets(n(1),n(1),n(1024))); }
+            try { Bundle.prepare(source,new Plan(List.of(0),new PredicateProgram(instructions),UnifiedQuery.Aggregate.ROWS,Optional.empty(),Optional.empty()),new Budgets(n(1),n(1),n(1024))); }
             catch(IllegalArgumentException|TransitException e) { rejected=true; }
             check(rejected);
         }
@@ -98,12 +97,12 @@ public final class JavaUnifiedSdk {
             var fixture=item.getAsJsonObject();var collation=Catalog.Collation.valueOf(string(fixture,"collation").toUpperCase(Locale.ROOT));
             var collated=tableSource(List.of(new Catalog.Column(n(1),"id",Logical.Scalar.INT64,false,Optional.empty(),Optional.empty(),Catalog.Encoding.PLAIN,Catalog.Collation.NONE),
                 new Catalog.Column(n(2),"label",Logical.Scalar.UTF8,true,Optional.empty(),Optional.empty(),Catalog.Encoding.PLAIN,collation)));
-            var prepared=Bundle.prepare(collated,new Plan(List.of(1),new All(),Query.Aggregate.ROWS,Optional.empty(),Optional.empty()),new Budgets(n(1000),n(500),n(1048576)));
+            var prepared=Bundle.prepare(collated,new Plan(List.of(1),new All(),UnifiedQuery.Aggregate.ROWS,Optional.empty(),Optional.empty()),new Budgets(n(1000),n(500),n(1048576)));
             check(hex(prepared.bytes()).equals(string(fixture,"wire_hex")));
         }
         var fixtures=new Gson().fromJson(Files.readString(Path.of(string(config,"bundles"))),JsonArray.class);
         for(int i=0;i<3;i++) { String kind=List.of("kv","table","document").get(i); check(hex(bundle(source(new ResourceRef(46,7),kind,true),kind,true).bytes()).equals(fixtures.get(i).getAsJsonObject().get("wire_hex").getAsString())); check(hex(bundle(source(new ResourceRef(46,7),kind,true),kind,true,true).bytes()).equals(fixtures.get(i).getAsJsonObject().get("named_wire_hex").getAsString()));
-            var counted=Bundle.prepare(source(new ResourceRef(46,7),kind,true),new Plan(List.of(1),new All(),Query.Aggregate.COUNT_VALUES,Optional.empty(),Optional.of(List.of(Optional.of("present")))),new Budgets(n(1000),n(500),n(1048576)));
+            var counted=Bundle.prepare(source(new ResourceRef(46,7),kind,true),new Plan(List.of(1),new All(),UnifiedQuery.Aggregate.COUNT_VALUES,Optional.empty(),Optional.of(List.of(Optional.of("present")))),new Budgets(n(1000),n(500),n(1048576)));
             check(hex(counted.bytes()).equals(fixtures.get(i).getAsJsonObject().get("counted_wire_hex").getAsString())); }
         booleanCodecs(config);
         List<Column> columns=Arrays.stream(DecoderType.values()).map(type -> new Column(type.name().toLowerCase(Locale.ROOT),Logical.Scalar.valueOf(type.name()),true,true)).toList();
@@ -122,7 +121,7 @@ public final class JavaUnifiedSdk {
         boolean rejected=false; try { UnifiedQuery.decodeArrow(columns,read(config,"malformed"),5); }catch(TransitException e) { rejected=true; } check(rejected);
         Source wide=tableSource(java.util.stream.IntStream.range(0,128).mapToObj(i->new Catalog.Column(n(i+1),"列 "+i,Logical.Scalar.UINT128)).toList());
         BigInteger max128=BigInteger.ONE.shiftLeft(128).subtract(BigInteger.ONE);
-        Bundle wideBundle=Bundle.prepare(wide,new Plan(java.util.stream.IntStream.range(0,128).boxed().toList(),new Compare(127,Query.Comparison.EQ,new Logical.Unsigned(max128)),Query.Aggregate.ROWS,Optional.empty(),Optional.empty()),new Budgets(n(1),n(1),n(65536)));
+        Bundle wideBundle=Bundle.prepare(wide,new Plan(java.util.stream.IntStream.range(0,128).boxed().toList(),new Compare(127,UnifiedQuery.Comparison.EQ,new Logical.Unsigned(max128)),UnifiedQuery.Aggregate.ROWS,Optional.empty(),Optional.empty()),new Budgets(n(1),n(1),n(65536)));
         check(wideBundle.bytes().size()>1000);
         var datatype=new Logical.ListType(new Logical.Element(Logical.Scalar.UINT128,true));
         var nested=UnifiedQuery.decodeArrow(List.of(new Column("value",datatype)),read(config,"nested"),1);

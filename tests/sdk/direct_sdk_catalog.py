@@ -195,13 +195,15 @@ def exercise_ruby(packages, root, authority, service, profile, restart, policy):
     schedule(target, ('ruby',), connect, restart, policy, retained_sql=False)
 
 
-def exercise_java(packages, root, authority, service, profile, restart, policy):
-    target = root / 'installed-java'
+def install_java(packages, target, source_names=(), *, examples=False):
     target.mkdir()
     library = target / 'lib'
     library.mkdir()
     artifacts = {}
-    for name in ('transit-client', 'transit-native-client', 'transit-station-sdk', 'transit-native-station', 'gson'):
+    names = ['transit-client', 'transit-native-client', 'transit-station-sdk', 'transit-native-station', 'gson']
+    if examples:
+        names.append('transit-sdk-examples')
+    for name in names:
         filename = f'{name}-{"2.12.1" if name == "gson" else "0.0.1"}.jar'
         destination = library / filename
         shutil.copy2(Path(packages) / filename, destination)
@@ -210,14 +212,22 @@ def exercise_java(packages, root, authority, service, profile, restart, policy):
     env = {k: v for k, v in os.environ.items() if k not in ('CLASSPATH', 'JAVA_TOOL_OPTIONS', '_JAVA_OPTIONS', 'JDK_JAVA_OPTIONS', 'TRANSIT_HOST', 'TRANSIT_LIBRARY_DIR')}
     with zipfile.ZipFile(library / 'transit-station-sdk-0.0.1.jar') as archive:
         assert archive.read('io/transit/sdk/station/contract.json') == (ROOT / 'sdks/java/transit-station-sdk/resources/io/transit/sdk/station/contract.json').read_bytes()
-    sources = [target / name for name in ('JavaCatalogSdk.java', 'JavaCatalogValues.java', 'JavaLogicalValues.java', 'JavaSchemaValues.java')]
+    sources = [target / name for name in source_names]
     for source in sources: shutil.copy2(ROOT / 'tests/sdk/consumers/java' / source.name, source)
     classes = target / 'classes'
     classes.mkdir()
-    subprocess.run(['javac', '--release', '21', '-Xlint:all', '-Werror', '-cp', str(library / '*'), '-d', str(classes), *map(str, sources)], cwd=target, env=env, check=True)
+    if sources:
+        subprocess.run(['javac', '--release', '21', '-Xlint:all', '-Werror', '-cp', str(library / '*'), '-d', str(classes), *map(str, sources)], cwd=target, env=env, check=True)
     for source in sources: source.unlink()
     classpath = str(classes) + os.pathsep + str(library / '*')
-    subprocess.run(['java', f'-Djava.io.tmpdir={target}', '-cp', classpath, 'JavaSchemaValues'], cwd=target, env=env, check=True)
+    return env, ['java', '-ea', f'-Djava.io.tmpdir={target}', '-cp', classpath]
+
+
+def exercise_java(packages, root, authority, service, profile, restart, policy):
+    target = root / 'installed-java'
+    env, java = install_java(packages, target, ('JavaCatalogSdk.java', 'JavaCatalogValues.java', 'JavaLogicalValues.java', 'JavaSchemaValues.java'))
+    library = target / 'lib'
+    subprocess.run([*java, 'JavaSchemaValues'], cwd=target, env=env, check=True)
     faults = target / 'faults'
     faults.mkdir()
     with zipfile.ZipFile(library / 'transit-native-station-0.0.1.jar') as archive:
@@ -225,7 +235,7 @@ def exercise_java(packages, root, authority, service, profile, restart, policy):
     (faults / 'native-host').chmod(0o700)
     shutil.copy2(ROOT / 'upstream/tests/catalog/tables/direct_catalog_port_host.py', faults / 'host')
     (faults / 'host').chmod(0o700)
-    subprocess.run(['java', f'-Djava.io.tmpdir={target}', '-cp', classpath, 'io.transit.sdk.station.JavaCatalogValues', str(faults)], cwd=target, env=env, check=True, timeout=90)
+    subprocess.run([*java, 'io.transit.sdk.station.JavaCatalogValues', str(faults)], cwd=target, env=env, check=True, timeout=90)
     seed = target / 'caller.seed'
     seed.write_text('7b'*32); seed.chmod(0o600)
     c = profile['catalog']
@@ -234,7 +244,7 @@ def exercise_java(packages, root, authority, service, profile, restart, policy):
     config.write_text(json.dumps(dict(url=authority, service_url=service, connection=connection, seed_file=str(seed))))
     def connect(mode):
         assert mode == 'java'
-        return Consumer(['java', f'-Djava.io.tmpdir={target}', '-cp', classpath, 'JavaCatalogSdk', str(config)], env, target, read_timeout=180)
+        return Consumer([*java, 'JavaCatalogSdk', str(config)], env, target, read_timeout=180)
     schedule(target, ('java',), connect, restart, policy, retained_sql=False)
 
 

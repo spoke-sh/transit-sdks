@@ -1,45 +1,23 @@
 # Java public SDK examples
 
-`Messages`, `Codecs` and `Handlers` implement the shared
-[version-1 counter and query formats](../README.md), using Java records, sealed
-messages, typed handlers and full u64 `BigInteger` values. `Counter` and `Requester`
-save totals/correlations/results in associated state; replacing either object
-does not lose durable waiting state. `TableService` implements the
-[durable FIFO contract](../TABLES.md): four typed columns with text/list defaults,
-explicit creation quotas, queued insert/update/delete, and one native step per
-recorded self continuation. Global admission positions remain the original DML
-identities. Completion and queue bookkeeping keep the four-write budget;
-pending queries receive an authenticated NotReady reply and can be explicitly
-started later. `QueryRequester` validates provenance and streams
-owned IPC segments to its application callback.
+The service stores its total as an unsigned 64-bit application value. The
+requester records its call correlation in KV and checks the responder before
+recording the reply. The Table actor accepts insert, update and delete casts
+for its declared Table. Each handler commits its input, state and outgoing
+messages through one Station transaction. [Application message formats](../README.md)
 
-Build from the bindings shell with `just bindings::java-build`. Install
-`transit-sdk-examples-0.0.1.jar` plus the JAR dependencies in the
-[SDK guide](../../../sdks/java/transit-station-sdk/docs/USAGE.md) into `lib/`.
-Run the actual installed CLI roles:
+Build the example JAR with `just bindings::java-build`. Place the example,
+client, Station, native host and Gson JARs in `lib/`. Each invocation needs the
+authority URL, actor role, signing seed path, saved actor binding, peer binding
+and number of committed steps to process.
 
 ```sh
-java -cp 'lib/*' io.transit.examples.CounterMain config.json service --commits 1
-java -cp 'lib/*' io.transit.examples.CounterMain config.json requester --commits 1
+java -cp 'lib/*' io.transit.examples.CounterMain "$URL" service service.seed service.binding requester.binding 1
+java -cp 'lib/*' io.transit.examples.CounterMain "$URL" requester requester.seed requester.binding service.binding 1
+java -cp 'lib/*' io.transit.examples.CounterMain "$URL" table table.seed table.binding table.binding 1
 ```
 
-Each role needs its own configuration object with `url`, `profile: "native_v1"`,
-`realm`, `principal`, `pid`, `generation`, `seed_file` and `peer`. Its provisioned
-process must already own the recorded `data` association with current grants.
-Provisioning and outbox delivery belong to the deployment. Keep private seed
-paths/files and recovery bytes outside Git. Loading an example JAR starts no work.
-
-The CLI explicitly selects `Recovery.FreshOwnership`; a deployment must fence and
-reconcile a fresh activation after host loss. It stops on uncertainty and never
-re-signs a lost request. Applications needing exact host-loss retry should use
-`Recovery.PersistBeforeDispatch` as described in the SDK guide. Handler code contains
-no generic native JSON actions, manual polling, framework hex or sibling imports.
-Only the CLI configuration and output use JSON. Codec byte manipulation implements
-the application format, not Transit protocol semantics.
-
-`just bindings::java-sdk-test` builds these JARs, compiles an external consumer and
-runs both CLI roles. The shared schedule covers full-width codec fixtures,
-recovery hooks, scoped access, retained Tables and complete query IPC decoded
-independently with PyArrow. Callback consumption is ordinary application code;
-effects must have their own replay/idempotency policy. No Java Arrow adapter is
-selected, and arbitrary suspended Java stacks are not durable continuations.
+The deployment provisions each actor and its grants. A replacement opens the
+same saved binding. After an uncertain operation the caller needs that binding
+to inspect durable progress before making another decision. Keep private signing
+seeds outside source control.

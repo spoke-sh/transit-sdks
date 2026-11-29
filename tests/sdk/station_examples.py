@@ -1,18 +1,24 @@
 """Replace installed application processes and verify their ordinary database state."""
+import argparse
 import json
 import os
 from pathlib import Path
 import subprocess
-import sys
 
-from sdk.direct_sdk_catalog import install_c
+from sdk.direct_sdk_catalog import install_c, install_java
 from sdk.paths import ROOT
 from storage.tables.direct_table_service import run
 
 
-def exercise(packages, caller, profile, url, restart):
+def exercise(packages, caller, profile, url, restart, *, language):
     root = profile.parent / 'installed-examples'
-    env, prefix = install_c(packages, root, examples=True)
+    if language == 'java':
+        env, java = install_java(packages, root, examples=True)
+        first = replacement = [*java, 'io.transit.examples.CounterMain']
+    else:
+        env, prefix = install_c(packages, root, examples=True)
+        first = [prefix / 'bin/transit-c-counter']
+        replacement = [prefix / 'bin/transit-cpp-counter']
     vectors = json.loads((ROOT / 'tests/sdk/sdk-codecs-v1.json').read_bytes())['valid']
     maximum = 2**63 - 1
     minimum = -2**63
@@ -43,19 +49,19 @@ def exercise(packages, caller, profile, url, restart):
     phase('setup')
     original = {role: fixture(role).read_bytes() for role in ('service', 'requester', 'table')}
 
-    def consume(language, role):
+    def consume(command, role):
         peer = {'requester': 'service', 'service': 'requester', 'table': 'table'}[role]
         seed = root / ('service.seed' if role == 'service' else 'requester.seed')
-        subprocess.run([prefix / 'bin' / f'transit-{language}-counter', url, role, seed,
+        subprocess.run([*command, url, role, seed,
                         fixture(role), fixture(peer), '1'], env=env, cwd=root, check=True, timeout=180)
 
     # Replace both hosts between creating a wait and observing its authenticated reply.
-    consume('c', 'service')
-    consume('cpp', 'requester')
+    consume(first, 'service')
+    consume(replacement, 'requester')
     restart()
-    consume('cpp', 'service')
+    consume(replacement, 'service')
     restart()
-    consume('c', 'requester')
+    consume(first, 'requester')
     total = vector('U64', value=str(amount)).hex()
     request = None
 
@@ -72,19 +78,25 @@ def exercise(packages, caller, profile, url, restart):
         request = saved
 
     observe(0, [])
-    consume('c', 'table')
+    consume(first, 'table')
     restart()
     observe(1, [dict(id=maximum, value=minimum)])
-    consume('cpp', 'table')
+    consume(replacement, 'table')
     restart()
     observe(2, [dict(id=maximum, value=None)])
-    consume('c', 'table')
+    consume(first, 'table')
     restart()
     observe(3, [])
     assert all(fixture(role).read_bytes() == saved for role, saved in original.items())
-    print('Installed C and C++ examples completed 7 signed turns across replacements, including a foreign reply and nullable Table update.')
+    print(f'Installed {language} examples completed 7 signed turns across replacements, including a foreign reply and nullable Table update.')
 
 
 if __name__ == '__main__':
-    node, caller, packages = (str(Path(v).resolve(strict=True)) for v in sys.argv[1:])
-    run(node, caller, 'station-transaction', station_case=lambda *args: exercise(packages, *args))
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument('node', type=Path)
+    parser.add_argument('caller', type=Path)
+    parser.add_argument('packages', type=Path)
+    parser.add_argument('--language', choices=('c/c++', 'java'), default='c/c++')
+    args = parser.parse_args()
+    run(str(args.node.resolve(strict=True)), str(args.caller.resolve(strict=True)), 'station-transaction',
+        station_case=lambda *fixture: exercise(args.packages.resolve(strict=True), *fixture, language=args.language))

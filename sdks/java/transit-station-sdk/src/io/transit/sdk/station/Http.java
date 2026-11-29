@@ -7,8 +7,6 @@ import static io.transit.client.internal.Values.*;
 import java.math.BigInteger;
 import java.nio.file.Path;
 import java.util.*;
-import java.util.concurrent.CompletableFuture;
-import java.util.concurrent.atomic.AtomicBoolean;
 
 /** Owned HTTP values over shared Zig preparation, publication and capture validation. */
 public final class Http {
@@ -61,12 +59,9 @@ public final class Http {
         String metadataHex() { return hex(metadata); }
         String bodyHex() { return hex(body); }
     }
-    private static JsonObject local(JsonObject action, Path nativeHost, boolean release) {
+    private static JsonObject local(JsonObject action, Path nativeHost) {
         try (Worker<Bridge, Void> worker = new Worker<>(() -> Bridge.local(nativeHost))) {
-            return Worker.await(worker.submit(bridge -> {
-                if (release) bridge.httpCapability("http_release");
-                return bridge.httpCodec(action);
-            }));
+            return Worker.await(worker.submit(bridge -> bridge.httpCodec(action)));
         }
     }
     public static Prepared prepare(ResourceRef resource, BigInteger namespace, Request request, byte[] body, Options options) {
@@ -78,7 +73,7 @@ public final class Http {
         for (Header header : request.headers()) headers.add(obj("name", header.name(), "value", wire(header.value())));
         JsonObject prepared = object(local(obj("prepare", obj("resource", resource.resource(), "namespace", namespace.toString(),
             "request", obj("method", request.method().name(), "target", wire(request.target()), "headers", headers), "body", hex(owned),
-            "endpoint_revision", options.endpointRevision().toString(), "reconcile_before_ms", options.reconcileBeforeMillis(), "max_attempts", options.maxAttempts())), nativeHost, false).get("prepared"));
+            "endpoint_revision", options.endpointRevision().toString(), "reconcile_before_ms", options.reconcileBeforeMillis(), "max_attempts", options.maxAttempts())), nativeHost).get("prepared"));
         return new Prepared(resource, namespace, new Bytes(unhex(prepared.get("reference"), 112)), new Bytes(unhex(prepared.get("metadata"), 8192)), owned);
     }
     public enum Phase { OBSERVED, CLOSED_UNKNOWN, NOT_DISPATCHED }
@@ -122,8 +117,7 @@ public final class Http {
     public static Reply decodeReply(long realm, byte[] value, Path nativeHost) {
         counter(realm, 1);
         byte[] owned = bytes(value, 232);
-        boolean release = owned.length >= 4 && owned[0] == 'H' && owned[1] == 'T' && owned[2] == 'K' && owned[3] == '1';
-        JsonObject decoded = local(obj("outcome", HexFormat.of().formatHex(owned)), nativeHost, release);
+        JsonObject decoded = local(obj("outcome", HexFormat.of().formatHex(owned)), nativeHost);
         if (decoded.has("released")) {
             JsonObject released = object(decoded.get("released"));
             return new Released(new ResourceRef(realm, number(released.get("resource"), 1)), NativeValues.wide(released.get("exchange"), true));
@@ -155,41 +149,5 @@ public final class Http {
                 return new Received<>(decodeReply(realm, value, nativeHost));
             return new Application<>(application.decode(value));
         }
-    }
-    public enum ReplayPolicy { CAPTURED, REQUIRE_UNREDACTED }
-    public enum PartKind { REQUEST_TEMPLATE, REQUEST_HEAD, REQUEST_BODY, RESPONSE_HEAD, RESPONSE_BODY, RESPONSE_TRAILERS, TIMING, OMISSION, COMPLETION }
-    public record Part(PartKind kind, Bytes data, boolean complete) {
-        public Part { Objects.requireNonNull(kind); Objects.requireNonNull(data); if (data.size() > 256) throw new IllegalArgumentException("Oversized HTTP part"); }
-    }
-    /** One runner-owned cursor. Cancelling a read view invalidates this reader. */
-    public static final class Reader implements AutoCloseable {
-        private final Runner<?> owner;
-        private final long identity;
-        private final AtomicBoolean failed = new AtomicBoolean();
-        private volatile boolean complete, closed;
-        Reader(Runner<?> owner, long identity) { this.owner = owner; this.identity = identity; }
-        public boolean complete() { return complete; }
-        public CompletableFuture<Optional<Part>> read() {
-            CompletableFuture<Optional<Part>> future = owner.httpAccess(bridge -> {
-                if (closed) throw new TransitException(TransitException.Kind.CLOSED, "http-reader");
-                if (failed.get()) throw new TransitException(TransitException.Kind.READ_FAILED, -1, "HttpReplayFailed", "http-reader");
-                try {
-                    JsonElement part = bridge.httpRead(obj("next", identity)).get("part");
-                    if (part.isJsonNull()) { if (!complete) throw incompatible("http-incomplete"); return Optional.empty(); }
-                    JsonObject value = object(part);
-                    Part out = new Part(PartKind.valueOf(string(value.get("kind")).toUpperCase(Locale.ROOT)), new Bytes(unhex(value.get("bytes"), 256)), bool(value.get("complete")));
-                    Optional<Part> result = Optional.of(out); complete = out.complete(); return result;
-                } catch (RuntimeException | Error error) { failed.set(true); throw error; }
-            });
-            future.whenComplete((value, error) -> { if (future.isCancelled()) failed.set(true); });
-            return future;
-        }
-        public CompletableFuture<Void> closeAsync() {
-            return owner.httpAccess(bridge -> {
-                if (!closed) { if (!bool(bridge.httpRead(obj("close", identity)).get("closed"))) throw incompatible("http-close"); closed = true; }
-                return null;
-            });
-        }
-        @Override public void close() { owner.httpBlockingClose(); Worker.await(closeAsync()); }
     }
 }

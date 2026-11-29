@@ -105,8 +105,9 @@ final class CatalogValues {
         try { return object(io.transit.client.internal.Values.parse(data.getBytes(StandardCharsets.UTF_8), 96)); }
         catch (java.io.IOException error) { throw new IllegalArgumentException("Invalid saved catalog binding", error); }
     }
-    static void action(JsonObject value) { io.transit.client.internal.Schema.require(SCHEMAS.getAsJsonObject("CatalogAction"), value); }
-    static void response(JsonObject value) { io.transit.client.internal.Schema.require(SCHEMAS.getAsJsonObject("CatalogResult"), value); }
+    static void validate(String schema, JsonObject value) { io.transit.client.internal.Schema.require(SCHEMAS.getAsJsonObject(schema), value); }
+    static void action(JsonObject value) { validate("CatalogAction", value); }
+    static void response(JsonObject value) { validate("CatalogResult", value); }
     static JsonElement path(JsonElement value, String... fields) { for (String field : fields) value = result(value, field); return value; }
     static String tag(JsonObject value) { if (value.size() != 1) throw incompatible("catalog-variant"); return value.keySet().iterator().next(); }
     static Bytes digestHex(JsonElement value) { return digest(new Bytes(unhex(value, 32))); }

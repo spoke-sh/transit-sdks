@@ -766,6 +766,11 @@
           "anchor": "phase('recover')"
         },
         {
+          "task": "bindings::direct-catalog-java",
+          "source": "tests/sdk/station_behavior.py",
+          "anchor": "phase('recover')"
+        },
+        {
           "task": "bindings::direct-catalog-ruby",
           "source": "tests/sdk/station_behavior.py",
           "anchor": "phase('recover')"
@@ -813,7 +818,7 @@
     {
       "id": "installed-example-actor-replacement",
       "steps": [
-        "Run counter and requester binaries from separately packaged C and C++ examples.",
+        "Run the installed C, C++ and Java counter and requester examples.",
         "Replace both hosts across an authenticated call and reply, then change a declared Table with three fresh hosts.",
         "Read signed KV, Stream, Queue and Table observations after disk restart."
       ],
@@ -825,6 +830,11 @@
         "final_rows": 0
       },
       "proofs": [
+        {
+          "task": "bindings::java-sdk-test",
+          "source": "tests/sdk/station_examples.py",
+          "anchor": "observe(3, [])"
+        },
         {
           "task": "bindings::c-sdk-test",
           "source": "tests/sdk/station_examples.py",

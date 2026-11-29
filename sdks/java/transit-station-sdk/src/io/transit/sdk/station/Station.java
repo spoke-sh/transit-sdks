@@ -10,7 +10,7 @@ public final class Station {
     public static <T> byte[] encodeCast(T value, Codec<T> codec, Path nativeHost) {
         try (Worker<Bridge, Void> worker = new Worker<>(() -> Bridge.local(nativeHost))) {
             return Worker.await(worker.submit(bridge -> {
-                int bound = bridge.limit("message_bytes");
+                int bound = Catalog.limit("frame_payload_bytes");
                 byte[] payload = NativeValues.encode(codec, value, bound);
                 return unhex(bridge.port.request(obj("frame", obj("kind", 1, "correlation", "0", "payload", HexFormat.of().formatHex(payload))), "encode-cast"), bound + 13);
             }));

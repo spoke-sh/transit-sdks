@@ -93,7 +93,26 @@ public final class UnifiedQuery {
         if(!UnifiedQuery.source(source).equals(envelope))throw incompatible("direct-table-definition");
         return Optional.of(new TableDefinition(source,wide(expected.get("partition")),wide(expected.get("next_lsn"))));
     }
-    public record DocumentSource(Document.Reference reference,List<Projection> projections,Optional<List<String>> expand) implements Source {
+    public enum Comparison { EQ, NE, LT, LE, GT, GE }
+    public enum Aggregate { ROWS, COUNT, SUM, COUNT_VALUES }
+    public record ReadVersion(long pid, long input, int index) {
+        public ReadVersion {
+            counter(pid, 1);
+            counter(input, 1);
+            if (index < 0 || index > 255) throw new IllegalArgumentException("Invalid read-version index");
+        }
+    }
+    public record DocumentReference(ResourceRef resource, BigInteger document, BigInteger epoch,
+                                    long typeRevision, BigInteger revision) {
+        public DocumentReference {
+            Objects.requireNonNull(resource);
+            positive(document);
+            positive(epoch);
+            Catalog.u32(typeRevision);
+            u64(revision);
+        }
+    }
+    public record DocumentSource(DocumentReference reference,List<Projection> projections,Optional<List<String>> expand) implements Source {
         public DocumentSource { Objects.requireNonNull(reference); projections=List.copyOf(projections); expand=expand.map(List::copyOf); expand.ifPresent(UnifiedQuery::path); if(projections.isEmpty() || projections.size()>8)throw new IllegalArgumentException("Expected 1..8 projections"); }
         @Override public ResourceRef resource() { return reference.resource(); }
     }
@@ -117,7 +136,7 @@ public final class UnifiedQuery {
     public sealed interface PredicateAtom extends Predicate permits All, IsState, Compare {}
     public record All() implements PredicateAtom {}
     public record IsState(int column,State state) implements PredicateAtom { public IsState { columnIndex(column); Objects.requireNonNull(state); } }
-    public record Compare(int column,Query.Comparison comparison,Logical.Atom value) implements PredicateAtom { public Compare { columnIndex(column); Objects.requireNonNull(comparison); Objects.requireNonNull(value); } }
+    public record Compare(int column,Comparison comparison,Logical.Atom value) implements PredicateAtom { public Compare { columnIndex(column); Objects.requireNonNull(comparison); Objects.requireNonNull(value); } }
     public sealed interface PredicateInstruction permits PredicateAtomInstruction, PredicateOperator {}
     public record PredicateAtomInstruction(PredicateAtom atom) implements PredicateInstruction { public PredicateAtomInstruction { Objects.requireNonNull(atom); } }
     public enum PredicateOperator implements PredicateInstruction, InspectedInstruction { NEGATE, CONJUNCTION, DISJUNCTION }
@@ -137,7 +156,7 @@ public final class UnifiedQuery {
         return obj("program",instructions);
     }
     private static void columnIndex(int n) { if(n<0 || n>=128)throw new IllegalArgumentException("Query column outside 0..127"); }
-    public record Plan(List<Integer> projection,Predicate predicate,Query.Aggregate aggregate,Optional<BigInteger> limit,Optional<List<Optional<String>>> outputNames) {
+    public record Plan(List<Integer> projection,Predicate predicate,Aggregate aggregate,Optional<BigInteger> limit,Optional<List<Optional<String>>> outputNames) {
         public Plan { projection=List.copyOf(projection); if(projection.isEmpty() || projection.size()>128)throw new IllegalArgumentException("Expected 1..128 query columns"); projection.forEach(UnifiedQuery::columnIndex); Objects.requireNonNull(predicate); Objects.requireNonNull(aggregate); limit.ifPresent(v -> u64(v));
             outputNames=outputNames.map(List::copyOf); if(outputNames.isPresent()){var names=outputNames.get();if(names.size()!=projection.size())throw new IllegalArgumentException("Output names must match the projection width");names.forEach(n -> n.ifPresent(UnifiedQuery::columnName));} }
         JsonObject wire() {
@@ -182,7 +201,7 @@ public final class UnifiedQuery {
     public sealed interface InspectedAtom extends InspectedPredicate permits InspectedAll, InspectedState, InspectedComparison {}
     public record InspectedAll() implements InspectedAtom {}
     public record InspectedState(String column,State state) implements InspectedAtom {}
-    public record InspectedComparison(String column,Query.Comparison comparison,Logical.Descriptor type) implements InspectedAtom {}
+    public record InspectedComparison(String column,Comparison comparison,Logical.Descriptor type) implements InspectedAtom {}
     public sealed interface InspectedInstruction permits InspectedAtomInstruction, PredicateOperator {}
     public record InspectedAtomInstruction(InspectedAtom atom) implements InspectedInstruction { public InspectedAtomInstruction { Objects.requireNonNull(atom); } }
     public record InspectedProgram(List<InspectedInstruction> instructions) implements InspectedPredicate {
@@ -194,7 +213,7 @@ public final class UnifiedQuery {
         return switch(selected.getKey()) {
             case "all" -> { if(!data.isEmpty())throw incompatible("inspection-atom"); yield new InspectedAll(); }
             case "state" -> new InspectedState(columnName(string(data.get("column"))),State.valueOf(string(data.get("value")).toUpperCase(Locale.ROOT)));
-            case "compare" -> new InspectedComparison(columnName(string(data.get("column"))),Query.Comparison.valueOf(string(data.get("op")).toUpperCase(Locale.ROOT)),Logical.typeFromWire(data.get("type")));
+            case "compare" -> new InspectedComparison(columnName(string(data.get("column"))),Comparison.valueOf(string(data.get("op")).toUpperCase(Locale.ROOT)),Logical.typeFromWire(data.get("type")));
             default -> throw incompatible("inspection-atom");
         };
     }
@@ -224,7 +243,7 @@ public final class UnifiedQuery {
         public TableListing { names=List.copyOf(names); }
     }
     public record Explanation(List<InspectionOperator> operators,InspectedPredicate predicate,List<String> projection,
-        Optional<BigInteger> limit,Query.Aggregate aggregate,List<Column> columns,Budgets budgets) implements InspectionDetails {
+        Optional<BigInteger> limit,Aggregate aggregate,List<Column> columns,Budgets budgets) implements InspectionDetails {
         public Explanation { operators=List.copyOf(operators); projection=List.copyOf(projection); columns=List.copyOf(columns); limit.ifPresent(v->u64(v)); }
     }
     public record Inspection(String name,ResourceRef resource,SourceKind sourceKind,Bytes sourceDigest,Bytes schemaDigest,long resourceRevision,BigInteger policyRevision,InspectionDetails details) {}
@@ -243,7 +262,7 @@ public final class UnifiedQuery {
                 List<InspectionOperator> operators=array(plan.get("operators"),4).stream().map(o->InspectionOperator.valueOf(string(o).toUpperCase(Locale.ROOT))).toList();
                 if(operators.size()<2)throw incompatible("inspection-operators");
                 yield new Explanation(operators,p,inspectedNames(plan.get("projection"),128),plan.get("limit").isJsonNull()?Optional.empty():Optional.of(wide(plan.get("limit"))),
-                    Query.Aggregate.valueOf(string(plan.get("aggregate")).toUpperCase(Locale.ROOT)),inspectedColumns(plan.get("columns")),new Budgets(wide(limits.get("pages")),wide(limits.get("segments")),wide(limits.get("result_bytes"))));
+                    Aggregate.valueOf(string(plan.get("aggregate")).toUpperCase(Locale.ROOT)),inspectedColumns(plan.get("columns")),new Budgets(wide(limits.get("pages")),wide(limits.get("segments")),wide(limits.get("result_bytes"))));
             }
             default -> throw incompatible("inspection-details");
         };
@@ -262,7 +281,7 @@ public final class UnifiedQuery {
     public enum SourceKind { KV, TABLE, DOCUMENT }
     public enum Finished { SOURCE_END, LIMIT }
     public sealed interface Retention permits NativeRetention, TableRetention {}
-    public record NativeRetention(Types.ReadVersion version) implements Retention { public NativeRetention { Objects.requireNonNull(version); } }
+    public record NativeRetention(ReadVersion version) implements Retention { public NativeRetention { Objects.requireNonNull(version); } }
     public record TableRetention(ProcessRef worker) implements Retention { public TableRetention { Objects.requireNonNull(worker); } }
     public sealed interface Cut permits NativeCut, TableCut {}
     public record NativeCut(long revision) implements Cut { public NativeCut { counter(revision,0); } }

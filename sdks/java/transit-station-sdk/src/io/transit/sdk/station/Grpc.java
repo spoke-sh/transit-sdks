@@ -7,8 +7,6 @@ import static io.transit.client.internal.Values.*;
 import java.math.BigInteger;
 import java.nio.file.Path;
 import java.util.*;
-import java.util.concurrent.CompletableFuture;
-import java.util.concurrent.atomic.AtomicBoolean;
 
 /** Owned RPC values over shared Zig preparation, publication and capture validation. */
 public final class Grpc {
@@ -59,18 +57,15 @@ public final class Grpc {
         String metadataHex() { return hex(metadata); }
         String batchHex() { return hex(batch); }
     }
-    private static JsonObject local(JsonObject action, Path nativeHost, boolean release) {
+    private static JsonObject local(JsonObject action, Path nativeHost) {
         try (Worker<Bridge, Void> worker = new Worker<>(() -> Bridge.local(nativeHost))) {
-            return Worker.await(worker.submit(bridge -> {
-                if (release) bridge.grpcCapability("grpc_release");
-                return bridge.grpcCodec(action);
-            }));
+            return Worker.await(worker.submit(bridge -> bridge.grpcCodec(action)));
         }
     }
     public static Method method(byte[] descriptor,String path) { return method(descriptor,path,null); }
     public static Method method(byte[] descriptor,String path,Path nativeHost) {
         text(path,512);
-        JsonObject value=object(object(local(obj("descriptor",obj("bytes",HexFormat.of().formatHex(bytes(descriptor,65536)),"method",path)),nativeHost,false).get("descriptor")).get("method"));
+        JsonObject value=object(object(local(obj("descriptor",obj("bytes",HexFormat.of().formatHex(bytes(descriptor,65536)),"method",path)),nativeHost).get("descriptor")).get("method"));
         return new Method(string(value.get("path")),Shape.valueOf(string(value.get("shape")).toUpperCase(Locale.ROOT)),new Bytes(unhex(value.get("descriptor_digest"),32)));
     }
     public static Prepared prepare(ResourceRef resource,BigInteger namespace,Request request,List<Bytes> messages,Options options) { return prepare(resource,namespace,request,messages,options,null); }
@@ -81,7 +76,7 @@ public final class Grpc {
         Method method=request.method();
         JsonObject prepared=object(local(obj("prepare",obj("resource",resource.resource(),"namespace",namespace.toString(),
             "request",obj("method",obj("path",method.path(),"shape",method.shape().name().toLowerCase(Locale.ROOT),"descriptor_digest",hex(method.descriptorDigest())),"metadata",wire(request.metadata())),"messages",batch,
-            "endpoint_revision",options.endpointRevision().toString(),"reconcile_before_ms",options.reconcileBeforeMillis(),"max_attempts",options.maxAttempts())),nativeHost,false).get("prepared"));
+            "endpoint_revision",options.endpointRevision().toString(),"reconcile_before_ms",options.reconcileBeforeMillis(),"max_attempts",options.maxAttempts())),nativeHost).get("prepared"));
         return new Prepared(resource,namespace,new Bytes(unhex(prepared.get("reference"),145)),new Bytes(unhex(prepared.get("metadata"),8192)),new Bytes(unhex(prepared.get("batch"),65544)));
     }
     public enum Phase { OBSERVED, CLOSED_UNKNOWN, NOT_DISPATCHED }
@@ -124,8 +119,7 @@ public final class Grpc {
     public static Reply decodeReply(long realm, byte[] value, Path nativeHost) {
         counter(realm, 1);
         byte[] owned = bytes(value, 232);
-        boolean release = owned.length >= 4 && owned[0] == 'G' && owned[1] == 'R' && owned[2] == 'K' && owned[3] == '1';
-        JsonObject decoded = local(obj("outcome", HexFormat.of().formatHex(owned)), nativeHost, release);
+        JsonObject decoded = local(obj("outcome", HexFormat.of().formatHex(owned)), nativeHost);
         if (decoded.has("released")) {
             JsonObject released = object(decoded.get("released"));
             return new Released(new ResourceRef(realm, number(released.get("resource"), 1)), NativeValues.wide(released.get("exchange"), true));
@@ -157,41 +151,5 @@ public final class Grpc {
                 return new Received<>(decodeReply(realm, value, nativeHost));
             return new Application<>(application.decode(value));
         }
-    }
-    public enum ReplayPolicy { CAPTURED, REQUIRE_UNREDACTED }
-    public enum PartKind { REQUEST_METADATA, REQUEST_BATCH, ENDPOINT_POLICY, INITIAL_METADATA, RESPONSE_MESSAGE, RESPONSE_BODY, HALF_CLOSE, TRAILERS, TIMING, OMISSION, COMPLETION }
-    public record Part(PartKind kind, Bytes data, boolean complete) {
-        public Part { Objects.requireNonNull(kind); Objects.requireNonNull(data); if (data.size() > 256) throw new IllegalArgumentException("Oversized RPC part"); }
-    }
-    /** One runner-owned cursor. Cancelling a read view invalidates this reader. */
-    public static final class Reader implements AutoCloseable {
-        private final Runner<?> owner;
-        private final long identity;
-        private final AtomicBoolean failed = new AtomicBoolean();
-        private volatile boolean complete, closed;
-        Reader(Runner<?> owner, long identity) { this.owner = owner; this.identity = identity; }
-        public boolean complete() { return complete; }
-        public CompletableFuture<Optional<Part>> read() {
-            CompletableFuture<Optional<Part>> future = owner.grpcAccess(bridge -> {
-                if (closed) throw new TransitException(TransitException.Kind.CLOSED, "grpc-reader");
-                if (failed.get()) throw new TransitException(TransitException.Kind.READ_FAILED, -1, "GrpcReplayFailed", "grpc-reader");
-                try {
-                    JsonElement part = bridge.grpcRead(obj("next", identity)).get("part");
-                    if (part.isJsonNull()) { if (!complete) throw incompatible("grpc-incomplete"); return Optional.empty(); }
-                    JsonObject value = object(part);
-                    Part out = new Part(PartKind.valueOf(string(value.get("kind")).toUpperCase(Locale.ROOT)), new Bytes(unhex(value.get("bytes"), 256)), bool(value.get("complete")));
-                    Optional<Part> result = Optional.of(out); complete = out.complete(); return result;
-                } catch (RuntimeException | Error error) { failed.set(true); throw error; }
-            });
-            future.whenComplete((value, error) -> { if (future.isCancelled()) failed.set(true); });
-            return future;
-        }
-        public CompletableFuture<Void> closeAsync() {
-            return owner.grpcAccess(bridge -> {
-                if (!closed) { if (!bool(bridge.grpcRead(obj("close", identity)).get("closed"))) throw incompatible("grpc-close"); closed = true; }
-                return null;
-            });
-        }
-        @Override public void close() { owner.grpcBlockingClose(); Worker.await(closeAsync()); }
     }
 }

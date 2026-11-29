@@ -292,6 +292,7 @@ java-sdk-test: java-build
     python3 -B tests/runner/launch.py tests/sdk/sdk_grpc_runner.py "${authority_prefix}/bin/transit" "${native_prefix}/tests/native-client-fixture" "${native_prefix}/lib/libtransit_client.so" "${native_prefix}/bin/transit-station-grpc-worker" .cache/bindings/ReleaseSafe --language java
     export TRANSIT_SDK_BUILT=1
     just bindings::direct-catalog-java
+    python3 -B tests/runner/launch.py tests/sdk/domain.py examples .cache/bindings/ReleaseSafe/java --language java
 
 # Build isolated .NET NuGet packages with exact native dependencies.
 dotnet-build:
@@ -629,6 +630,7 @@ direct-catalog-java:
         python3 -B tests/runner/launch.py tests/sdk/package_phase.py java python3 -B bindings/build_java.py .cache/bindings/ReleaseSafe/java transit-native-client transit-client transit-native-station transit-station-sdk --native-prefix "$native_prefix"
     fi
     python3 -B tests/runner/launch.py tests/sdk/domain.py catalog sdk-java .cache/bindings/ReleaseSafe/java
+    python3 -B tests/runner/launch.py tests/sdk/domain.py behavior java .cache/bindings/ReleaseSafe/java
 
 # Installed Java catalog futures, generated port validation and owned recovery.
 catalog-java: direct-catalog-java

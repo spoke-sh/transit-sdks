@@ -403,6 +403,11 @@ public final class Catalog {
         public static Client open(ClientConfig config, Credential credential, Connection connection) { return new Client(config, credential, connection, null); }
         public static Client open(ClientConfig config, Credential credential, Connection connection, String serviceUrl) { return new Client(config, credential, connection, serviceUrl); }
         public Connection connection() { return connection; }
+        <T> CompletableFuture<T> behaviorWork(Function<Bridge,T> action) { return worker.submit(action); }
+        public CompletableFuture<Behavior.Session> bindBehavior(Behavior.Binding binding) {
+            owner(binding.connection(), binding.principal());
+            return behaviorWork(bridge -> new Behavior.Session(this, bridge, binding));
+        }
         private <T> CompletableFuture<T> read(JsonObject action, Recovery original, Function<JsonElement,T> decode, String... path) {
             CatalogValues.action(action); String data = text(action.toString(), limit("catalog_action_bytes"));
             return worker.submit(bridge -> {

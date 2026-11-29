@@ -5,7 +5,7 @@ import shutil
 import subprocess
 import sys
 
-from sdk.direct_sdk_catalog import c_application, install_c, install_dotnet, install_node, install_python, install_ruby, install_rust
+from sdk.direct_sdk_catalog import c_application, install_c, install_dotnet, install_java, install_node, install_python, install_ruby, install_rust
 from sdk.paths import ROOT
 from storage.tables.direct_table_service import run
 
@@ -28,6 +28,9 @@ def exercise(language, packages, caller, profile, url, restart):
         env, prefix = install_c(packages, root)
         source = 'behavior_host.' + ('c' if language == 'c' else 'cpp')
         command = [c_application(root, (env, prefix), language, source)]
+    elif language == 'java':
+        env, java = install_java(packages, root, ('BehaviorHost.java',))
+        command = [*java, 'BehaviorHost']
     elif language == 'dotnet':
         env, app = install_dotnet(packages, root, ('BehaviorHost.cs',))
         command = ['dotnet', app / 'Consumer.dll']

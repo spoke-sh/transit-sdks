@@ -3,7 +3,7 @@ package io.transit.sdk.station;
 import com.google.gson.*;
 import io.transit.client.*;
 import io.transit.client.internal.Values;
-import io.transit.sdk.station.Types.*;
+import io.transit.sdk.station.UnifiedQuery.ReadVersion;
 import static io.transit.client.internal.Values.*;
 import java.math.BigInteger;
 import java.util.Objects;
@@ -48,30 +48,8 @@ final class NativeValues {
         }
         return new Bytes(bytes);
     }
-    static Basis basis(JsonElement value, long realm) {
-        JsonObject object = object(value);
-        return new Basis(new ResourceRef(realm, number(object.get("resource"), 1)), number(object.get("revision"), 0), digest(object.get("schema")));
-    }
     static ReadVersion version(JsonElement value) {
         JsonObject object = object(value);
         return new ReadVersion(number(object.get("pid"), 1), number(object.get("input"), 1), Math.toIntExact(number(object.get("index"), 0)));
-    }
-    static JsonObject wire(ReadVersion version) { return obj("pid", version.pid(), "input", version.input(), "index", version.index()); }
-    static Cursor cursor(JsonElement value) { return value.isJsonNull() ? null : new Cursor(string(value)); }
-    static Origin origin(JsonElement value, long realm) {
-        JsonObject object = object(value);
-        if (object.has("external")) {
-            JsonObject source = object(object.get("external"));
-            return new ExternalOrigin(number(source.get("principal"), 0), number(source.get("policy_revision"), 0));
-        }
-        if (object.has("process")) {
-            JsonObject source = object(object.get("process"));
-            return new ProcessOrigin(new ProcessRef(realm, number(source.get("pid"), 1)), number(source.get("turn"), 1), number(source.get("output"), 0));
-        }
-        if (object.has("effect")) {
-            JsonObject source = object(object.get("effect"));
-            return new EffectOrigin(number(source.get("id"), 1), number(source.get("attempt"), 1), number(source.get("executor"), 0));
-        }
-        throw incompatible("native-origin");
     }
 }
