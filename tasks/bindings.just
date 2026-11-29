@@ -263,6 +263,7 @@ c-sdk-test: c-build
     authority_prefix=$(python3 -B upstream/tests/runner/launch.py tests/harness/native_artifacts.py prepare authority --optimize ReleaseSafe)
     zig fmt --check sdks/c sdks/cpp/transit-client sdks/cpp/transit-station-sdk examples/station-sdk/c examples/station-sdk/cpp
     python3 -B tests/runner/launch.py tests/sdk/consumers/c/c_client_sdk.py "${authority_prefix}/bin/transit" "${native_prefix}/tests/native-client-fixture" "${native_prefix}/lib/libtransit_client.so" .cache/bindings/ReleaseSafe/c
+    python3 -B tests/runner/launch.py tests/sdk/domain.py examples .cache/bindings/ReleaseSafe/c
     python3 -B tests/runner/launch.py tests/sdk/consumers/c/c_station_sdk.py "${authority_prefix}/bin/transit" "${native_prefix}/tests/native-client-fixture" "${native_prefix}/lib/libtransit_client.so" .cache/bindings/ReleaseSafe/c "${native_prefix}/bin/transit-station-http-worker"
     python3 -B tests/runner/launch.py tests/sdk/sdk_grpc_runner.py "${authority_prefix}/bin/transit" "${native_prefix}/tests/native-client-fixture" "${native_prefix}/lib/libtransit_client.so" "${native_prefix}/bin/transit-station-grpc-worker" .cache/bindings/ReleaseSafe --language c
     export TRANSIT_SDK_BUILT=1

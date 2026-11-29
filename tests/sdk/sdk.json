@@ -736,6 +736,101 @@
         }
       ],
       "limits": "Installed Nix Serving process port against a synthetic TLS peer. Real authority, durable journal and application lifecycle are independently qualified by the platform consumer; portable raw-client release archives are a separate profile."
+    },
+    {
+      "id": "installed-station-activation-replacement",
+      "steps": [
+        "Restore the declared actor and original activation in the installed language package.",
+        "Stage KV, Table and guarded Document work and interrupt a callback before its decision.",
+        "Replace the host and disk owner, inspect the original outcome twice, and resolve its input."
+      ],
+      "expected": {
+        "committed_large_state_keys": 6,
+        "committed_document_tombstone_revision": 2,
+        "interrupted_private_edits_visible": false
+      },
+      "proofs": [
+        {
+          "task": "bindings::direct-catalog-c",
+          "source": "tests/sdk/station_behavior.py",
+          "anchor": "phase('recover')"
+        },
+        {
+          "task": "bindings::direct-catalog-python",
+          "source": "tests/sdk/station_behavior.py",
+          "anchor": "phase('recover')"
+        },
+        {
+          "task": "bindings::direct-catalog-node",
+          "source": "tests/sdk/station_behavior.py",
+          "anchor": "phase('recover')"
+        },
+        {
+          "task": "bindings::direct-catalog-ruby",
+          "source": "tests/sdk/station_behavior.py",
+          "anchor": "phase('recover')"
+        },
+        {
+          "task": "bindings::direct-catalog-rust",
+          "source": "tests/sdk/station_behavior.py",
+          "anchor": "phase('recover')"
+        },
+        {
+          "task": "bindings::direct-catalog-dotnet",
+          "source": "tests/sdk/station_behavior.py",
+          "anchor": "phase('recover')"
+        }
+      ]
+    },
+    {
+      "id": "installed-station-capture-replay",
+      "steps": [
+        "Submit an authenticated gRPC request from the caller’s original activation.",
+        "Remove the peer and credentials, replace the owner and replay with a separate principal."
+      ],
+      "expected": {
+        "peer_calls": 1,
+        "replay_peer_calls": 0
+      },
+      "proofs": [
+        {
+          "task": "bindings::direct-catalog-c",
+          "source": "tests/sdk/station_capture.py",
+          "anchor": "consumer=consumer"
+        },
+        {
+          "task": "bindings::direct-catalog-python",
+          "source": "tests/sdk/station_capture.py",
+          "anchor": "consumer=consumer"
+        },
+        {
+          "task": "bindings::direct-catalog-node",
+          "source": "tests/sdk/station_capture.py",
+          "anchor": "consumer=consumer"
+        }
+      ]
+    },
+    {
+      "id": "installed-example-actor-replacement",
+      "steps": [
+        "Run counter and requester binaries from separately packaged C and C++ examples.",
+        "Replace both hosts across an authenticated call and reply, then change a declared Table with three fresh hosts.",
+        "Read signed KV, Stream, Queue and Table observations after disk restart."
+      ],
+      "expected": {
+        "counter_turns": 2,
+        "requester_turns": 2,
+        "table_turns": 3,
+        "observed": "9007199254740993",
+        "final_rows": 0
+      },
+      "proofs": [
+        {
+          "task": "bindings::c-sdk-test",
+          "source": "tests/sdk/station_examples.py",
+          "anchor": "observe(3, [])"
+        }
+      ]
     }
   ]
 }

@@ -35,6 +35,8 @@ def run(schedule, arguments):
             elif schedule == "capture":
                 driver = "tests/sdk/station_capture.py"
                 args.append(clients / "bin/transit-station-grpc-worker")
+            elif schedule == "examples":
+                driver = "tests/sdk/station_examples.py"
             elif schedule == "behavior":
                 driver = "tests/sdk/station_behavior.py"
             elif schedule == "relational":
@@ -46,7 +48,7 @@ def run(schedule, arguments):
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("schedule", choices=("catalog", "relational", "captured", "unified", "native", "behavior", "capture"))
+    parser.add_argument("schedule", choices=("catalog", "relational", "captured", "unified", "native", "behavior", "capture", "examples"))
     parser.add_argument("arguments", nargs=argparse.REMAINDER)
     args = parser.parse_args()
     run(args.schedule, args.arguments)

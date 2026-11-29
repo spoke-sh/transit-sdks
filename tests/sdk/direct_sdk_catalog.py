@@ -396,17 +396,17 @@ class DirectCConsumer(Consumer):
         self.child.stdin.write(name + '\n'); self.child.stdin.flush()
 
 
-def install_c(packages, target):
+def install_c(packages, target, *, examples=False):
     target.mkdir()
     prefix = target / 'installed'
     artifacts = {}
     for source in sorted(Path(packages).glob('*.tar.gz')):
-        if source.name.startswith('transit-sdk-examples-'): continue
+        if not examples and source.name.startswith('transit-sdk-examples-'): continue
         artifact = target / source.name
         shutil.copy2(source, artifact)
         artifacts[source.name] = hashlib.sha256(artifact.read_bytes()).hexdigest()
         with tarfile.open(artifact) as archive: archive.extractall(prefix, filter='data')
-    assert len(artifacts) == 6
+    assert len(artifacts) == (8 if examples else 6)
     (target / 'artifacts.json').write_text(json.dumps(artifacts))
     for path in ('sdks/c/transit-station/include/transit/catalog.h', 'sdks/c/transit-station/include/transit/behavior.h',
                  'sdks/c/transit-station/include/transit/capture.h', 'sdks/c/transit-station/include/transit/document_change.h', 'sdks/c/transit-station/include/transit/definition_station.h',
@@ -417,10 +417,14 @@ def install_c(packages, target):
     return env, prefix
 
 
+def c_flags(env, language):
+    return shlex.split(subprocess.check_output(['pkg-config', '--cflags', '--libs', 'transit-station-' + language], text=True, env=env))
+
+
 def c_application(target, prefix_env, language, source):
     env, _ = prefix_env
     compiler, standard = ('cc', 'c11') if language == 'c' else ('c++', 'c++17')
-    flags = shlex.split(subprocess.check_output(['pkg-config', '--cflags', '--libs', 'transit-station-' + language], text=True, env=env))
+    flags = c_flags(env, language)
     shutil.copy2(ROOT / 'tests/sdk/consumers' / language / source, target / source)
     output = target / Path(source).stem
     subprocess.run(['zig', compiler, '-std=' + standard, '-Wall', '-Wextra', '-Werror', source, *flags, '-lpthread', '-o', output],
@@ -444,7 +448,7 @@ def exercise_c(packages, root, authority, service, profile, restart, policy):
                 probe.unlink()
     (target / 'catalog_sdk_io.h').unlink()
     from sdk.consumers.c.c_catalog_values import run as boundary_checks
-    boundary_checks(target / 'faults', prefix, flags, env)
+    boundary_checks(target / 'faults', prefix, c_flags(env, 'cpp'), env)
     seed = target / 'caller.seed'
     seed.write_text('7b'*32); seed.chmod(0o600)
     c = profile['catalog']; s = c['scope']
