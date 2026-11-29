@@ -5,7 +5,7 @@ use crate::logical::Field;
 pub use crate::logical::{
     Alternative, AlternativeValue, Atom as Scalar, Cell, CellValue, Descriptor as Type,
 };
-use crate::turn::read_version;
+
 use crate::{Aggregate, Comparison, DocumentReference, ReadVersion, abi};
 use serde_json::{Value, json};
 use std::path::Path;
@@ -1346,4 +1346,13 @@ impl Client {
     pub fn close(&mut self) -> Result<()> {
         self.worker.close()
     }
+}
+
+pub(crate) fn read_version(value: &Value) -> Result<ReadVersion> {
+    Ok(ReadVersion {
+        pid: counter(&value["pid"], false)?,
+        input: counter(&value["input"], false)?,
+        index: u8::try_from(number(&value["index"], "read-version", true)?)
+            .map_err(|_| Error::new(ErrorKind::IncompatibleNative, "read-version"))?,
+    })
 }

@@ -1,83 +1,54 @@
 use serde_json::{Value, json};
-use std::{fs, path::Path, thread, time::Duration};
-use transit_client::{ClientConfig, Error, ErrorKind, ProcessRef, Result};
-use transit_sdk_examples::{
-    Counter, Requester,
-    codecs::{CounterCodec, RequesterCodec},
-};
+use std::{env, fs, thread, time::Duration};
+use transit_client::{ClientConfig, Credential};
+use transit_sdk_examples::{counter, requester};
 use transit_station_sdk::{
-    Activation, FailurePolicy, Recovery, Runner, RunnerEvent, RunnerOptions, ServiceConfig,
+    behavior::{Binding, FailurePolicy, Step},
+    catalog::Client,
 };
 
-fn invalid() -> Error {
-    Error::new(ErrorKind::InvalidArgument, "example-configuration")
-}
-fn configuration(path: &Path) -> Result<(ServiceConfig, ProcessRef)> {
-    let bytes = fs::read(path).map_err(|_| invalid())?;
-    let value: Value = serde_json::from_slice(&bytes).map_err(|_| invalid())?;
-    let n = |name| value[name].as_u64().ok_or_else(invalid);
-    let s = |name| value[name].as_str().ok_or_else(invalid);
-    if s("profile")? != "native_v1" {
-        return Err(invalid());
+fn main() -> Result<(), Box<dyn std::error::Error>> {
+    let args: Vec<_> = env::args().skip(1).collect();
+    let (path, role, mut remaining) = match args.as_slice() {
+        [path, role] => (path, role, 1u64),
+        [path, role, flag, n] if flag == "--commits" => (path, role, n.parse()?),
+        _ => return Err("expected CONFIG service|requester [--commits N]".into()),
+    };
+    if remaining == 0 {
+        return Err("commit count must be positive".into());
     }
-    let process = ProcessRef::new(n("realm")?, n("pid")?)?;
-    let activation = Activation::new(process, n("principal")?, n("generation")?, s("seed_file")?)?;
-    Ok((
-        ServiceConfig::new(ClientConfig::growing(s("url")?)?, activation),
-        ProcessRef::new(n("realm")?, n("peer")?)?,
-    ))
-}
-fn consume<M: 'static>(
-    mut runner: Runner<M>,
-    mut remaining: u64,
-) -> std::result::Result<(), Box<dyn std::error::Error>> {
-    loop {
-        match runner.next()? {
-            Some(RunnerEvent::Committed { input, receipt }) => {
-                println!(
-                    "{}",
-                    json!({"input":input.get(),"committed":receipt.position.get()})
-                );
+    let handler = match role.as_str() {
+        "service" => counter,
+        "requester" => requester,
+        _ => return Err("unknown counter role".into()),
+    };
+    let config: Value = serde_json::from_slice(&fs::read(path)?)?;
+    let binding = Binding::restore(&config["binding"].to_string())?;
+    let peer = Binding::restore(&config["peer_binding"].to_string())?;
+    let client_config = ClientConfig::growing(config["url"].as_str().ok_or("missing url")?)?;
+    let credential = Credential::new(
+        binding.connection().scope().resource().realm(),
+        binding.principal,
+        config["seed_file"].as_str().ok_or("missing seed_file")?,
+    )?;
+    let mut client = Client::open(
+        client_config,
+        credential,
+        binding.connection().clone(),
+        None,
+    )?;
+    let mut session = client.bind_behavior(binding)?;
+    session.bootstrap()?;
+    while remaining > 0 {
+        match session.step(FailurePolicy::BlockInput, |turn| handler(turn, &peer))? {
+            Step::Committed => {
+                println!("{}", json!({"completed":session.progress()?.completed}));
                 remaining -= 1;
-                if remaining == 0 {
-                    break;
-                }
             }
-            Some(RunnerEvent::Progress) => {}
-            Some(RunnerEvent::Idle) => thread::sleep(Duration::from_millis(20)),
-            _ => return Err(Error::new(ErrorKind::Handler, "runner-stopped").into()),
+            Step::Idle => thread::sleep(Duration::from_millis(20)),
+            Step::Recovering => continue,
+            Step::Blocked => return Err("counter input blocked".into()),
         }
     }
-    runner.close()?;
     Ok(())
-}
-fn main() -> std::result::Result<(), Box<dyn std::error::Error>> {
-    let args: Vec<_> = std::env::args().collect();
-    if args.len() != 3 && args.len() != 5 {
-        return Err(invalid().into());
-    }
-    let count = if args.len() == 5 {
-        if args[3] != "--commits" {
-            return Err(invalid().into());
-        }
-        args[4].parse::<u64>()?
-    } else {
-        1
-    };
-    if count == 0 {
-        return Err(invalid().into());
-    }
-    let (config, peer) = configuration(Path::new(&args[1]))?;
-    let options = RunnerOptions {
-        failure: FailurePolicy::Stop,
-        recovery: Recovery::FenceOnRestart,
-    };
-    match args[2].as_str() {
-        "service" => consume(Runner::open(config, Counter, CounterCodec, options)?, count),
-        "requester" => consume(
-            Runner::open(config, Requester { counter: peer }, RequesterCodec, options)?,
-            count,
-        ),
-        _ => Err(invalid().into()),
-    }
 }

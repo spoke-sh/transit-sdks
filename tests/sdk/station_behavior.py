@@ -5,7 +5,7 @@ import shutil
 import subprocess
 import sys
 
-from sdk.direct_sdk_catalog import install_node, install_python, install_ruby
+from sdk.direct_sdk_catalog import install_node, install_python, install_ruby, install_rust
 from sdk.paths import ROOT
 from storage.tables.direct_table_service import run
 
@@ -24,9 +24,16 @@ def exercise(language, packages, caller, profile, url, restart):
         env, _ = install_ruby(packages, root)
         host = root / 'behavior_host.rb'
         command = ['ruby', host]
+    elif language == 'rust':
+        env, executable = install_rust(packages, root, 'behavior_host.rs')
+        command = [executable]
+        (root / 'src/main.rs').write_text("use transit_station_sdk::catalog::behavior::{Session, FailurePolicy};\nfn escape(session: &mut Session<'_>) {\n    let mut escaped = None;\n    let _ = session.step(FailurePolicy::Stop, |turn| { escaped = Some(turn); Ok(()) });\n    drop(escaped);\n}\nfn main() {}")
+        rejected = subprocess.run(['cargo', 'check', '--locked', '--offline'], cwd=root, env=env, capture_output=True, text=True)
+        assert rejected.returncode and 'borrowed data escapes' in rejected.stderr, rejected.stderr
     else:
         raise ValueError('Unknown installed Station behavior host: ' + language)
-    shutil.copy2(ROOT / 'tests/sdk/consumers' / language / host.name, host)
+    if language != 'rust':
+        shutil.copy2(ROOT / 'tests/sdk/consumers' / language / host.name, host)
     seed = root / 'caller.seed'
     with seed.open('x') as out:
         os.fchmod(out.fileno(), 0o600)

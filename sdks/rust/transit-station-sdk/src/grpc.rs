@@ -1,6 +1,6 @@
 //! Typed RPC values; the shared Zig connector owns commitments and lifecycle.
 use crate::{
-    Codec, Runner,
+    Codec,
     bridge::{counter, field, grpc_codec, wide},
 };
 use serde_json::{Value, json};
@@ -8,7 +8,7 @@ use std::{
     fmt,
     path::{Path, PathBuf},
 };
-use transit_client::internal::{boolean, hex, number, string, unhex};
+use transit_client::internal::{hex, number, string, unhex};
 use transit_client::{Counter, Error, ErrorKind, ResourceRef, Result};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -130,11 +130,6 @@ impl PreparedGrpcRequest {
     }
     pub fn batch(&self) -> &[u8] {
         &self.batch
-    }
-    pub(crate) fn wire(&self) -> Result<Value> {
-        Ok(
-            json!({"reference":hex(&self.reference,145)?,"metadata":hex(&self.metadata,8192)?,"batch":hex(&self.batch,65544)?}),
-        )
     }
 }
 impl fmt::Debug for PreparedGrpcRequest {
@@ -374,73 +369,5 @@ impl fmt::Debug for GrpcPart {
             .field("kind", &self.kind)
             .field("complete", &self.complete)
             .finish_non_exhaustive()
-    }
-}
-pub struct GrpcReader<'a, M: 'static> {
-    runner: &'a mut Runner<M>,
-    identity: u64,
-    complete: bool,
-    closed: bool,
-}
-impl<M: 'static> GrpcReader<'_, M> {
-    pub(crate) fn new(runner: &mut Runner<M>, identity: u64) -> GrpcReader<'_, M> {
-        GrpcReader {
-            runner,
-            identity,
-            complete: false,
-            closed: false,
-        }
-    }
-    pub fn complete(&self) -> bool {
-        self.complete
-    }
-    pub fn read(&mut self) -> Result<Option<GrpcPart>> {
-        if self.closed {
-            return Err(Error::new(ErrorKind::Closed, "grpc-reader"));
-        }
-        let value = self.runner.grpc_read(json!({"next":self.identity}))?;
-        let part = field(&value, "part")?;
-        if part.is_null() {
-            if !self.complete {
-                return Err(Error::new(ErrorKind::IncompatibleNative, "grpc-incomplete"));
-            }
-            return Ok(None);
-        }
-        let kind = match string(&part["kind"], "grpc-kind")? {
-            "request_metadata" => GrpcPartKind::RequestMetadata,
-            "request_batch" => GrpcPartKind::RequestBatch,
-            "endpoint_policy" => GrpcPartKind::EndpointPolicy,
-            "initial_metadata" => GrpcPartKind::InitialMetadata,
-            "response_message" => GrpcPartKind::ResponseMessage,
-            "response_body" => GrpcPartKind::ResponseBody,
-            "half_close" => GrpcPartKind::HalfClose,
-            "trailers" => GrpcPartKind::Trailers,
-            "timing" => GrpcPartKind::Timing,
-            "omission" => GrpcPartKind::Omission,
-            "completion" => GrpcPartKind::Completion,
-            _ => return Err(Error::new(ErrorKind::IncompatibleNative, "grpc-kind")),
-        };
-        let data = unhex(string(&part["bytes"], "grpc-bytes")?, 256)?.into_boxed_slice();
-        self.complete = boolean(&part["complete"], "grpc-complete")?;
-        Ok(Some(GrpcPart {
-            kind,
-            data,
-            complete: self.complete,
-        }))
-    }
-    pub fn close(&mut self) -> Result<()> {
-        if !self.closed {
-            let value = self.runner.grpc_read(json!({"close":self.identity}))?;
-            if !boolean(&value["closed"], "grpc-close")? {
-                return Err(Error::new(ErrorKind::IncompatibleNative, "grpc-close"));
-            }
-            self.closed = true;
-        }
-        Ok(())
-    }
-}
-impl<M: 'static> Drop for GrpcReader<'_, M> {
-    fn drop(&mut self) {
-        let _ = self.close();
     }
 }

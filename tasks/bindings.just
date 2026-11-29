@@ -575,6 +575,7 @@ direct-catalog-rust:
         python3 -B tests/runner/launch.py tests/sdk/package_phase.py rust python3 -B bindings/build_rust.py .cache/bindings/ReleaseSafe/rust transit-native-client transit-client transit-native-station transit-station-sdk --native-prefix "$native_prefix"
     fi
     python3 -B tests/runner/launch.py tests/sdk/domain.py catalog sdk-rust .cache/bindings/ReleaseSafe/rust
+    python3 -B tests/runner/launch.py tests/sdk/domain.py behavior rust .cache/bindings/ReleaseSafe/rust
 
 # Installed Rust catalog caller with exclusive borrows and saved recovery.
 catalog-rust: direct-catalog-rust

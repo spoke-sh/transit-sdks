@@ -361,3 +361,160 @@ impl Client {
         )
     }
 }
+
+/// A proposal identifies the Document and the exact merge/base revision. The
+/// native Document codec validates and encodes the profile operations.
+#[derive(Clone)]
+pub struct MutationProposal {
+    original: Value,
+}
+impl MutationProposal {
+    pub fn restore(saved: &str) -> Result<Self> {
+        text(saved, 512 * 1024)?;
+        let original: Value = serde_json::from_str(saved).map_err(|_| invalid())?;
+        definition(original["definition"].as_str().ok_or_else(invalid)?)?;
+        require_schema("DocumentCodecAction", &json!({"prepare":original}))?;
+        Ok(Self { original })
+    }
+    pub fn new(
+        document: [u8; 16],
+        merge_epoch: u64,
+        base_revision: u64,
+        change: Value,
+        byte_limit: u32,
+    ) -> Result<Self> {
+        if document == [0; 16] || byte_limit == 0 || byte_limit > 65536 {
+            return Err(invalid());
+        }
+        let original = json!({"definition":abi::ABI_DEFINITION,"document":transit_client::internal::hex(&document,16)?,
+            "merge_epoch":positive(merge_epoch)?.to_string(),"base_revision":base_revision.to_string(),"change":change,"byte_limit":byte_limit});
+        Self::restore(&original.to_string())
+    }
+    pub fn save(&self) -> String {
+        self.original.to_string()
+    }
+    pub(super) fn value(&self) -> &Value {
+        &self.original
+    }
+    pub fn prepare(&self, native_directory: Option<&std::path::Path>) -> Result<PreparedChange> {
+        let output =
+            crate::bridge::document_codec(json!({"prepare": self.original}), native_directory)?;
+        require_schema("DocumentCodecResult", &output)?;
+        let raw = result(&output, "prepared")?;
+        let input = &self.original;
+        let (kind, change) = variant(&input["change"])?;
+        let (replica, operations) = if kind == "causal" {
+            let seq = w(&change["sequence"], false)?;
+            (
+                json!({"id":change["replica"],"epoch":input["merge_epoch"],"sequence":seq.to_string(),"preceding_sequence":(seq-1).to_string()}),
+                change["edits"].as_array().ok_or_else(invalid)?.len(),
+            )
+        } else {
+            (Value::Null, 1)
+        };
+        let parent = if kind == "merge" {
+            json!(
+                w(&change["left"]["through_revision"], false)?
+                    .min(w(&change["right"]["through_revision"], false)?)
+                    .to_string()
+            )
+        } else {
+            Value::Null
+        };
+        let lineage = json!({"profile":if kind=="causal" {"causal_crdt"} else {"versioned"},"merge_epoch":input["merge_epoch"],
+            "base_revision":input["base_revision"],"parent_revision":parent,"replica":replica,"raw_span":null});
+        let payload =
+            super::behavior::bytes(&raw["payload"], n(&input["byte_limit"], false)? as usize)?;
+        if raw["document"] != input["document"]
+            || raw["lineage"] != lineage
+            || raw["operations"].as_u64() != Some(operations as u64)
+            || raw["definition"] != abi::ABI_DEFINITION
+            || payload.is_empty()
+        {
+            return Err(malformed());
+        }
+        Ok(PreparedChange {
+            wire: raw.clone(),
+            payload,
+        })
+    }
+}
+pub struct PreparedChange {
+    pub(super) wire: Value,
+    pub payload: Vec<u8>,
+}
+
+#[derive(Clone, Debug)]
+pub struct Head {
+    pub document: [u8; 16],
+    pub revision: u64,
+    pub merge_epoch: u64,
+    pub accepted: Position,
+    pub unresolved_conflicts: Option<u16>,
+    pub deleted_revision: Option<u64>,
+    cut: Value,
+    partition: Value,
+}
+impl Head {
+    pub(super) fn decode(value: &Value, id: [u8; 16], partition: &Value) -> Result<Self> {
+        let (kind, observed) = variant(value)?;
+        let (cut, conflicts, deleted) = match kind {
+            "live" => (
+                &observed["cut"],
+                Some(
+                    u16::try_from(n(&observed["unresolved_conflicts"], true)?)
+                        .map_err(|_| malformed())?,
+                ),
+                None,
+            ),
+            "deleted" => (
+                &observed["previous"],
+                None,
+                Some(w(&observed["deleted_revision"], false)?),
+            ),
+            _ => return Err(malformed()),
+        };
+        let target = &cut["target"]["partition"];
+        definition(target["definition"].as_str().ok_or_else(malformed)?)?;
+        let current = Interpretation::parse(&partition["interpretation"])?;
+        let basis = Interpretation::parse(&target["interpretation"])?;
+        let accepted = Position::parse(&cut["accepted"])?;
+        let revision = w(&cut["accepted_revision"], false)?;
+        if target["partition"] != partition["partition"]
+            || cut["target"]["document"] != transit_client::internal::hex(&id, 16)?
+            || basis.object != current.object
+            || basis.revision > current.revision
+            || (basis.revision == current.revision && basis != current)
+            || accepted.next_lsn == 0
+            || w(&cut["retained_from"], false)? > revision
+        {
+            return Err(malformed());
+        }
+        if let Some(deleted) = deleted {
+            let at = Position::parse(&observed["accepted"])?;
+            if revision.checked_add(1) != Some(deleted)
+                || at.partition != accepted.partition
+                || at.next_lsn <= accepted.next_lsn
+            {
+                return Err(malformed());
+            }
+        }
+        Content::parse(&cut["state"])?;
+        Ok(Self {
+            document: id,
+            revision,
+            merge_epoch: w(&cut["merge_epoch"], false)?,
+            accepted,
+            unresolved_conflicts: conflicts,
+            deleted_revision: deleted,
+            cut: cut.clone(),
+            partition: partition.clone(),
+        })
+    }
+    pub(super) fn live(&self, partition: &Value) -> Result<&Value> {
+        if self.deleted_revision.is_some() || &self.partition != partition {
+            return Err(invalid());
+        }
+        Ok(&self.cut)
+    }
+}

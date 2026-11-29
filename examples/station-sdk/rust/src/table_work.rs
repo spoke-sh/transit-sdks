@@ -1,8 +1,7 @@
 //! Bounded application FIFO records, independent of native Table storage.
 use crate::codecs::{QueryCodec, QueryMessage};
-use std::sync::LazyLock;
 use transit_client::{Error, ErrorKind, Result};
-use transit_station_sdk::{Codec, Key};
+use transit_station_sdk::Codec;
 
 pub const MAX_INPUT: u64 = (1 << 53) - 1;
 pub const INITIAL: u64 = u64::MAX;
@@ -167,21 +166,4 @@ impl Codec<Outcome> for OutcomeCodec {
         self.encode(&value)?;
         Ok(value)
     }
-}
-pub static METADATA: LazyLock<Key<Queue>> =
-    LazyLock::new(|| Key::new(b"table.queue", QueueCodec).unwrap());
-pub fn work_key(identity: u64) -> Result<Key<Work>> {
-    if identity == 0 {
-        return Err(invalid());
-    }
-    Key::new(format!("table.work.{identity:016x}").as_bytes(), WorkCodec)
-}
-pub fn outcome_key(identity: u64) -> Result<Key<Outcome>> {
-    if identity == 0 {
-        return Err(invalid());
-    }
-    Key::new(
-        format!("table.done.{identity:016x}").as_bytes(),
-        OutcomeCodec,
-    )
 }

@@ -282,8 +282,7 @@ def exercise_dotnet(packages, root, authority, service, profile, restart, policy
     schedule(target, ('dotnet',), connect, restart, policy, retained_sql=False)
 
 
-def exercise_rust(packages, root, authority, service, profile, restart, policy):
-    target = root / 'installed-rust'
+def install_rust(packages, target, source):
     target.mkdir()
     names = ('transit-client', 'transit-native-client', 'transit-station-sdk', 'transit-native-station')
     artifacts = {}
@@ -294,10 +293,10 @@ def exercise_rust(packages, root, authority, service, profile, restart, policy):
         artifacts[filename] = hashlib.sha256(destination.read_bytes()).hexdigest()
         with tarfile.open(destination) as archive: archive.extractall(target / 'vendor', filter='data')
     (target / 'artifacts.json').write_text(json.dumps(artifacts))
-    for filename in ('catalog.rs', 'bridge.rs', 'contract.json'):
+    for filename in ('catalog.rs', 'catalog/behavior.rs', 'catalog/replay.rs', 'catalog/document.rs', 'bridge.rs', 'contract.json'):
         assert (target / 'vendor/transit-station-sdk-0.0.1/src' / filename).read_bytes() == (ROOT / 'sdks/rust/transit-station-sdk/src' / filename).read_bytes(), 'Rebuild matching Rust crates'
     (target / 'src').mkdir()
-    shutil.copy2(ROOT / 'tests/sdk/consumers/rust/rust_catalog_sdk.rs', target / 'src/main.rs')
+    shutil.copy2(ROOT / 'tests/sdk/consumers/rust' / source, target / 'src/main.rs')
     manifest = '[package]\nname = "transit-direct-catalog-proof"\nversion = "0.1.0"\nedition = "2024"\n[dependencies]\ntransit-client = "=0.0.1"\ntransit-station-sdk = "=0.0.1"\nserde_json = { version = "=1.0.145", features = ["arbitrary_precision"] }\n[patch.crates-io]\n'
     manifest += ''.join(f'{name} = {{ path = "vendor/{name}-0.0.1" }}\n' for name in names)
     (target / 'Cargo.toml').write_text(manifest)
@@ -313,6 +312,12 @@ def exercise_rust(packages, root, authority, service, profile, restart, policy):
     subprocess.run(['cargo', 'build', '--locked', '--offline'], cwd=target, env=env, check=True)
     executable = target / 'consumer'
     shutil.copy2(target / 'target/debug/transit-direct-catalog-proof', executable)
+    return env, executable
+
+
+def exercise_rust(packages, root, authority, service, profile, restart, policy):
+    target = root / 'installed-rust'
+    env, executable = install_rust(packages, target, 'rust_catalog_sdk.rs')
     (target / 'src/main.rs').write_text('fn overlap(client: &mut transit_station_sdk::catalog::Client) { let a = &mut *client; let b = &mut *client; a.describe().unwrap(); b.describe().unwrap(); } fn main() {}')
     rejected = subprocess.run(['cargo', 'check', '--locked', '--offline'], cwd=target, env=env, capture_output=True, text=True)
     assert rejected.returncode and 'cannot borrow `*client` as mutable more than once' in rejected.stderr, rejected.stderr[-4096:]

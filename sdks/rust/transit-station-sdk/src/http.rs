@@ -1,6 +1,6 @@
 //! Typed HTTP values; the shared Zig connector owns commitments and lifecycle.
 use crate::{
-    Codec, Runner,
+    Codec,
     bridge::{counter, field, http_codec, wide},
 };
 use serde_json::{Value, json};
@@ -8,7 +8,7 @@ use std::{
     fmt,
     path::{Path, PathBuf},
 };
-use transit_client::internal::{boolean, hex, number, string, unhex};
+use transit_client::internal::{hex, number, string, unhex};
 use transit_client::{Counter, Error, ErrorKind, ResourceRef, Result};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -116,11 +116,6 @@ impl PreparedHttpRequest {
     pub fn body(&self) -> &[u8] {
         &self.body
     }
-    pub(crate) fn wire(&self) -> Result<Value> {
-        Ok(
-            json!({"reference":hex(&self.reference,112)?,"metadata":hex(&self.metadata,8192)?,"body":hex(&self.body,65536)?}),
-        )
-    }
 }
 impl fmt::Debug for PreparedHttpRequest {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
@@ -170,16 +165,6 @@ pub enum HttpFollowupReason {
     Redirect,
     Reconcile,
     Cancel,
-}
-impl HttpFollowupReason {
-    pub(crate) fn wire(self) -> &'static str {
-        match self {
-            Self::Retry => "retry",
-            Self::Redirect => "redirect",
-            Self::Reconcile => "reconcile",
-            Self::Cancel => "cancel",
-        }
-    }
 }
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum HttpRejection {
@@ -367,71 +352,5 @@ impl fmt::Debug for HttpPart {
             .field("kind", &self.kind)
             .field("complete", &self.complete)
             .finish_non_exhaustive()
-    }
-}
-pub struct HttpReader<'a, M: 'static> {
-    runner: &'a mut Runner<M>,
-    identity: u64,
-    complete: bool,
-    closed: bool,
-}
-impl<M: 'static> HttpReader<'_, M> {
-    pub(crate) fn new(runner: &mut Runner<M>, identity: u64) -> HttpReader<'_, M> {
-        HttpReader {
-            runner,
-            identity,
-            complete: false,
-            closed: false,
-        }
-    }
-    pub fn complete(&self) -> bool {
-        self.complete
-    }
-    pub fn read(&mut self) -> Result<Option<HttpPart>> {
-        if self.closed {
-            return Err(Error::new(ErrorKind::Closed, "http-reader"));
-        }
-        let value = self.runner.http_read(json!({"next":self.identity}))?;
-        let part = field(&value, "part")?;
-        if part.is_null() {
-            if !self.complete {
-                return Err(Error::new(ErrorKind::IncompatibleNative, "http-incomplete"));
-            }
-            return Ok(None);
-        }
-        let kind = match string(&part["kind"], "http-kind")? {
-            "request_template" => HttpPartKind::RequestTemplate,
-            "request_head" => HttpPartKind::RequestHead,
-            "request_body" => HttpPartKind::RequestBody,
-            "response_head" => HttpPartKind::ResponseHead,
-            "response_body" => HttpPartKind::ResponseBody,
-            "response_trailers" => HttpPartKind::ResponseTrailers,
-            "timing" => HttpPartKind::Timing,
-            "omission" => HttpPartKind::Omission,
-            "completion" => HttpPartKind::Completion,
-            _ => return Err(Error::new(ErrorKind::IncompatibleNative, "http-kind")),
-        };
-        let data = unhex(string(&part["bytes"], "http-bytes")?, 256)?.into_boxed_slice();
-        self.complete = boolean(&part["complete"], "http-complete")?;
-        Ok(Some(HttpPart {
-            kind,
-            data,
-            complete: self.complete,
-        }))
-    }
-    pub fn close(&mut self) -> Result<()> {
-        if !self.closed {
-            let value = self.runner.http_read(json!({"close":self.identity}))?;
-            if !boolean(&value["closed"], "http-close")? {
-                return Err(Error::new(ErrorKind::IncompatibleNative, "http-close"));
-            }
-            self.closed = true;
-        }
-        Ok(())
-    }
-}
-impl<M: 'static> Drop for HttpReader<'_, M> {
-    fn drop(&mut self) {
-        let _ = self.close();
     }
 }
