@@ -124,3 +124,8 @@ the terminal cursor again rechecks access and returns the same count with an
 empty byte buffer. Save a prepared cancellation before sending it. If the
 reply is lost, send the same signed bytes again to resolve the original outcome.
 A completed query reports `complete` when cancellation arrives after completion.
+
+For a retained Table/KV join, use `prepareReadPair` with both source
+references in their original order and the current cursor. Both references name
+the same job slot. Each page, including the terminal count, requires current
+read access to both sources.

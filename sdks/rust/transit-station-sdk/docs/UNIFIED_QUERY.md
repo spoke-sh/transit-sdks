@@ -130,3 +130,8 @@ A repeat at the terminal cursor checks current access again.
 
 Save `Prepared::save()` before submitting a cancellation. On a lost reply,
 `Prepared::restore` and `Client::send` resolve those original signed bytes.
+
+For a retained Table/KV join, use `prepare_read_pair` with both source
+references in their original order and the current cursor. Both references name
+the same job slot. Each page, including the terminal count, requires current
+read access to both sources.

@@ -1,4 +1,5 @@
 /** Signed requester for retained direct query results. */
+import { isDeepStrictEqual } from "node:util";
 import { Credential, IncompatibleNative, UnknownOutcome } from "@transit/client";
 import type { ClientConfig } from "@transit/client";
 import { configuration, text } from "@transit/client/internal";
@@ -208,6 +209,22 @@ export class Client {
   }
   prepareRead(reference: Reference, cursor = new Cursor()): Promise<Prepared> {
     return this.prepare({ read: reference.read(cursor) });
+  }
+  prepareReadPair(first: Reference, second: Reference, cursor = new Cursor()): Promise<Prepared> {
+    const a = first.read(cursor);
+    const b = second.read(cursor);
+    if (!isDeepStrictEqual(a.slot, b.slot))
+      throw new TypeError("Retained sources refer to different query jobs");
+    return this.prepare({
+      read_pair: {
+        slot: a.slot,
+        cursor: a.cursor,
+        sources: [
+          { authority: a.authority, kind: a.kind },
+          { authority: b.authority, kind: b.kind },
+        ],
+      },
+    });
   }
   prepareCancel(reference: Reference): Promise<Prepared> {
     const { slot, authority } = reference.read(new Cursor());

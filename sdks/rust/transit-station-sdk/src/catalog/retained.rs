@@ -31,6 +31,10 @@ pub struct Reference {
     kind: SourceKind,
 }
 impl Reference {
+    fn source(&self) -> Value {
+        let [database, schema, table] = self.authority.map(|v| v.to_string());
+        json!({"authority":{"database":database,"schema":schema,"table":table},"kind":self.kind.tag()})
+    }
     pub fn new(
         saved_slot: &str,
         database: u64,
@@ -192,9 +196,21 @@ impl Client {
         Prepared::restore(result(&reply, "prepared")?.as_str().ok_or_else(malformed)?)
     }
     pub fn prepare_read(&mut self, reference: &Reference, cursor: &Cursor) -> Result<Prepared> {
-        let [database, schema, table] = reference.authority.map(|v| v.to_string());
-        self.prepare(json!({"read":{"slot":reference.slot, "cursor":cursor.wire()?,
-            "authority":{"database":database, "schema":schema, "table":table}, "kind":reference.kind.tag()}}))
+        let mut read = reference.source();
+        read["slot"] = reference.slot.clone();
+        read["cursor"] = cursor.wire()?;
+        self.prepare(json!({"read":read}))
+    }
+    pub fn prepare_read_pair(
+        &mut self,
+        first: &Reference,
+        second: &Reference,
+        cursor: &Cursor,
+    ) -> Result<Prepared> {
+        if first.slot != second.slot {
+            return Err(invalid());
+        }
+        self.prepare(json!({"read_pair":{"slot":first.slot,"cursor":cursor.wire()?,"sources":[first.source(),second.source()]}}))
     }
     pub fn prepare_cancel(&mut self, reference: &Reference) -> Result<Prepared> {
         self.prepare(json!({"cancel":{"slot":reference.slot, "database":reference.authority[0].to_string()}}))

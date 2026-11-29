@@ -45,6 +45,12 @@ class Client {
         check(transit_retained_prepare_read(client_.get(), &native, &cursor, &signed_work));
         return Buffer(signed_work).copy();
     }
+    Bytes prepare_read_pair(const Reference &first, const Reference &second, const Cursor &cursor = {}) const {
+        const auto a = first.native(), b = second.native();
+        transit_sdk_buffer work{};
+        check(transit_retained_prepare_read_pair(client_.get(), &a, &b, &cursor, &work));
+        return Buffer(work).copy();
+    }
     Bytes prepare_cancel(const Reference &ref) const {
         const auto native = ref.native();
         transit_sdk_buffer signed_work{};

@@ -123,10 +123,21 @@ class Client(QueryHandle):
     def _prepare(self, action: object) -> Prepared:
         return Prepared(v._text(v._object(self._call(action), 'prepared')['prepared'], 16384))
 
+    @staticmethod
+    def _source(reference: Reference) -> dict[str, object]:
+        return dict(kind=reference.kind, authority=dict(database=str(reference.database),
+                    schema=str(reference.schema), table=str(reference.object_id)))
+
     def prepare_read(self, reference: Reference, cursor: Cursor = Cursor()) -> Prepared:
-        authority = dict(database=str(reference.database), schema=str(reference.schema), table=str(reference.object_id))
         return self._prepare({'read': dict(slot=v._saved(reference.slot), cursor=cursor._wire(),
-                             authority=authority, kind=reference.kind)})
+                                          **self._source(reference))})
+
+    def prepare_read_pair(self, first: Reference, second: Reference, cursor: Cursor = Cursor()) -> Prepared:
+        slot = v._saved(first.slot)
+        if slot != v._saved(second.slot):
+            raise ValueError('Retained sources refer to different query jobs')
+        return self._prepare({'read_pair': dict(slot=slot, cursor=cursor._wire(),
+                             sources=[self._source(first), self._source(second)])})
 
     def prepare_cancel(self, reference: Reference) -> Prepared:
         return self._prepare({'cancel': dict(slot=v._saved(reference.slot), database=str(reference.database))})

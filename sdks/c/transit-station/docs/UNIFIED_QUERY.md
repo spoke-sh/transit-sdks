@@ -158,3 +158,8 @@ Include `<transit/retained.h>`. Release buffers from
 `transit_retained_prepare_read`, `transit_retained_prepare_cancel` and
 `transit_retained_send` with `transit_sdk_buffer_release`. Destroying the client
 joins the owned native worker. The returned buffers survive client destruction.
+
+For a retained Table/KV join, use `transit_retained_prepare_read_pair` with both source
+references in their original order and the current cursor. Both references name
+the same job slot. Each page, including the terminal count, requires current
+read access to both sources.

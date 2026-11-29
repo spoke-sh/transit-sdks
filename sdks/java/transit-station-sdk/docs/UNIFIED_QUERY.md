@@ -138,3 +138,8 @@ Check the terminal count even when the last batch contains zero rows.
 
 Save the signed request returned by `prepareCancel` before sending it. After a
 lost reply, send those same bytes again to resolve the original decision.
+
+For a retained Table/KV join, use `prepareReadPair` with both source
+references in their original order and the current cursor. Both references name
+the same job slot. Each page, including the terminal count, requires current
+read access to both sources.

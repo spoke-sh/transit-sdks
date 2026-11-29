@@ -136,3 +136,8 @@ next cursor. A terminal cursor records the total count. Repeating that cursor
 returns empty bytes with the same evidence. To cancel, prepare and save the
 original signed cancellation before sending it. An uncertain response can be
 resolved by resending those bytes.
+
+For a retained Table/KV join, use `transit_retained:prepare_read_pair/4` with both source
+references in their original order and the current cursor. Both references name
+the same job slot. Each page, including the terminal count, requires current
+read access to both sources.

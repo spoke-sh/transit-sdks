@@ -1,7 +1,7 @@
 %% Independent signed requester for retained finite query results.
 -module(transit_retained).
 -include("transit_catalog.hrl").
--export([open/4, close/1, reference/5, initial/0, prepare_read/3, prepare_cancel/2, send/2]).
+-export([open/4, close/1, reference/5, initial/0, prepare_read/3, prepare_read_pair/4, prepare_cancel/2, send/2]).
 -export([open/2, execute/2, evidence/1]).
 -record(client, {worker}).
 -record(state, {bridge}).
@@ -58,6 +58,9 @@ cursor(#{index:=Index,rows:=Rows,previous:=Previous,done:=Done,source:=Source}=C
       <<"previous">>=>transit_sdk_value:hex(digest(Previous)),<<"done">>=>transit_sdk_value:boolean(Done),<<"source">>=>Bound}.
 
 prepare_read(#client{worker=W},#reference{}=R,C) -> transit_sdk_worker:invoke(W,{read,R,C}).
+prepare_read_pair(#client{worker=W},#reference{slot=S}=A,#reference{slot=S}=B,C) ->
+    transit_sdk_worker:invoke(W,{read_pair,A,B,C});
+prepare_read_pair(_,_,_,_) -> {error,invalid_reference}.
 prepare_cancel(#client{worker=W},#reference{}=R) -> transit_sdk_worker:invoke(W,{cancel,R}).
 send(#client{worker=W},Saved) -> transit_sdk_worker:invoke(W,{send,Saved}).
 
@@ -65,6 +68,9 @@ execute(Request,#state{bridge=Bridge}=State) ->
     {Action,Cancel}=case Request of
         {read,#reference{slot=Slot,authority=Authority,kind=Kind},Cursor} ->
             {#{<<"read">>=>#{<<"slot">>=>Slot,<<"authority">>=>Authority,<<"kind">>=>Kind,<<"cursor">>=>cursor(Cursor)}},false};
+        {read_pair,#reference{slot=Slot,authority=A,kind=AK},#reference{slot=Slot,authority=B,kind=BK},Cursor} ->
+            Sources=[#{<<"authority">>=>A,<<"kind">>=>AK},#{<<"authority">>=>B,<<"kind">>=>BK}],
+            {#{<<"read_pair">>=>#{<<"slot">>=>Slot,<<"sources">>=>Sources,<<"cursor">>=>cursor(Cursor)}},false};
         {cancel,#reference{slot=Slot,authority=Authority}} ->
             {#{<<"cancel">>=>#{<<"slot">>=>Slot,<<"database">>=>maps:get(<<"database">>,Authority)}},false};
         {send,Saved} ->

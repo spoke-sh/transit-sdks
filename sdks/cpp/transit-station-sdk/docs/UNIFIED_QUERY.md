@@ -138,3 +138,8 @@ empty bytes. Resend the original signed cancellation after an uncertain outcome.
 Include `<transit/retained.hpp>` and use `station::retained::Client`. The client
 owns its native worker. Prepared bytes, pages and cursors may outlive it. Sending
 returns a variant containing a page or the authoritative cancellation phase.
+
+For a retained Table/KV join, use `prepare_read_pair` with both source
+references in their original order and the current cursor. Both references name
+the same job slot. Each page, including the terminal count, requires current
+read access to both sources.

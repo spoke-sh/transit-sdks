@@ -50,6 +50,9 @@ void transit_retained_destroy(transit_retained_client *);
  * and successful result.arrow with transit_sdk_buffer_release. */
 transit_sdk_error transit_retained_prepare_read(transit_retained_client *, const transit_retained_reference *,
                                                 const transit_retained_cursor *, transit_sdk_buffer *signed_bytes);
+transit_sdk_error transit_retained_prepare_read_pair(transit_retained_client *, const transit_retained_reference *,
+                                                    const transit_retained_reference *, const transit_retained_cursor *,
+                                                    transit_sdk_buffer *);
 transit_sdk_error transit_retained_prepare_cancel(transit_retained_client *, const transit_retained_reference *,
                                                   transit_sdk_buffer *signed_bytes);
 transit_sdk_error transit_retained_send(transit_retained_client *, transit_sdk_bytes signed_bytes,

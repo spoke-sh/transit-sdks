@@ -103,25 +103,40 @@ transit_retained_result page(const Json &value) {
     result.arrow = owned(sd::read_binary_value(value.at("arrow")));
     return result;
 }
+Json read_source(const transit_retained_reference &ref) {
+    return Json::object({{"kind", Json::string(kind_name(ref.kind))},
+                         {"authority", Json::object({{"database", wide(ref.database)}, {"schema", wide(ref.schema)},
+                                                     {"table", wide(ref.object)}})}});
+}
+enum class Action { Read, ReadPair, Cancel };
 transit_sdk_error prepare(transit_retained_client *client, const transit_retained_reference *ref,
-                          const transit_retained_cursor *cursor, transit_sdk_buffer *out, bool cancel) {
+                          const transit_retained_cursor *cursor, transit_sdk_buffer *out, Action action,
+                         const transit_retained_reference *second = nullptr) {
     Uninterruptible guard;
     if (out)
         *out = {};
     return boundary([&] {
-        require(client && ref && out && (cancel || cursor), "retained-prepare");
+        require(client && ref && out && (action == Action::Cancel || cursor), "retained-prepare");
+        require(action != Action::ReadPair || second, "retained-second-source");
         client->worker.run([&] {
             Json payload = Json::object({{"slot", slot(*ref)}});
-            if (cancel) {
+            if (action == Action::Cancel) {
                 payload.members.emplace_back("database", wide(ref->database));
             } else {
-                payload.members.emplace_back("authority", Json::object({{"database", wide(ref->database)},
-                                                                        {"schema", wide(ref->schema)},
-                                                                        {"table", wide(ref->object)}}));
-                payload.members.emplace_back("kind", Json::string(kind_name(ref->kind)));
+                if (second) {
+                    require(equal(payload.at("slot"), slot(*second)), "retained-job-scope");
+                    auto sources = Json::array();
+                    sources.items = {read_source(*ref), read_source(*second)};
+                    payload.members.emplace_back("sources", std::move(sources));
+                } else {
+                    auto source = read_source(*ref);
+                    for (auto &field : source.members)
+                        payload.members.push_back(std::move(field));
+                }
                 payload.members.emplace_back("cursor", encode_cursor(*cursor));
             }
-            const auto reply = client->request(cancel ? "cancel" : "read", std::move(payload));
+            const char *operation = action == Action::Cancel ? "cancel" : (second ? "read_pair" : "read");
+            const auto reply = client->request(operation, std::move(payload));
             reply.fields({"prepared"});
             const auto &signed_work = reply.at("prepared").string();
             require(!signed_work.empty() && signed_work.size() <= signed_limit, "retained-signed-size");
@@ -160,11 +175,16 @@ void transit_retained_destroy(transit_retained_client *client) {
 }
 transit_sdk_error transit_retained_prepare_read(transit_retained_client *client, const transit_retained_reference *ref,
                                                 const transit_retained_cursor *cursor, transit_sdk_buffer *out) {
-    return prepare(client, ref, cursor, out, false);
+    return prepare(client, ref, cursor, out, Action::Read);
+}
+transit_sdk_error transit_retained_prepare_read_pair(transit_retained_client *client, const transit_retained_reference *first,
+                                                     const transit_retained_reference *second,
+                                                     const transit_retained_cursor *cursor, transit_sdk_buffer *out) {
+    return prepare(client, first, cursor, out, Action::ReadPair, second);
 }
 transit_sdk_error transit_retained_prepare_cancel(transit_retained_client *client,
                                                   const transit_retained_reference *ref, transit_sdk_buffer *out) {
-    return prepare(client, ref, nullptr, out, true);
+    return prepare(client, ref, nullptr, out, Action::Cancel);
 }
 transit_sdk_error transit_retained_send(transit_retained_client *client, transit_sdk_bytes saved,
                                         transit_retained_result *out) {

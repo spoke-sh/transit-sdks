@@ -79,9 +79,23 @@ public final class Retained {
                 return Prepared.restore(string(result(result(reply,"retained"),"prepared")));
             });
         }
+        private static JsonObject source(Reference ref) {
+            return obj("kind", ref.kind().name().toLowerCase(Locale.ROOT),
+                "authority", obj("database",ref.database().toString(),"schema",ref.schema().toString(),"table",ref.objectId().toString()));
+        }
         public CompletableFuture<Prepared> prepareRead(Reference ref, Cursor cursor) {
-            return prepare(obj("read",obj("slot",parseSaved(ref.slot()),"cursor",cursor.wire(),"kind",ref.kind().name().toLowerCase(Locale.ROOT),
-                "authority",obj("database",ref.database().toString(),"schema",ref.schema().toString(),"table",ref.objectId().toString()))));
+            var read = source(ref);
+            read.add("slot", parseSaved(ref.slot()));
+            read.add("cursor", cursor.wire());
+            return prepare(obj("read",read));
+        }
+        public CompletableFuture<Prepared> prepareReadPair(Reference first, Reference second, Cursor cursor) {
+            var slot = parseSaved(first.slot());
+            if (!slot.equals(parseSaved(second.slot()))) throw new IllegalArgumentException("Retained sources refer to different query jobs");
+            var sources = new JsonArray();
+            sources.add(source(first));
+            sources.add(source(second));
+            return prepare(obj("read_pair",obj("slot",slot,"cursor",cursor.wire(),"sources",sources)));
         }
         public CompletableFuture<Prepared> prepareCancel(Reference ref) {
             return prepare(obj("cancel",obj("slot",parseSaved(ref.slot()),"database",ref.database().toString())));

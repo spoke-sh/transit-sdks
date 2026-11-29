@@ -70,9 +70,20 @@ public static partial class Catalog
             var reply=Result(b.UnifiedQuery(V.Obj(("retained",action))),"retained");
             return RetainedWork.Restore(V.String(Result(reply,"prepared")));
         },cancellation);
-        public Task<RetainedWork> PrepareReadAsync(RetainedReference reference,RetainedCursor cursor,CancellationToken cancellation=default) =>
-            Prepare(V.Obj(("read",V.Obj(("slot",ParseSaved(reference.Slot)),("cursor",cursor.Wire()),("kind",reference.Kind.ToString().ToLowerInvariant()),
-                ("authority",V.Obj(("database",Decimal(reference.Database)),("schema",Decimal(reference.Schema)),("table",Decimal(reference.ObjectId))))))),cancellation);
+        private static JsonObject Source(RetainedReference reference) =>
+            V.Obj(("kind",reference.Kind.ToString().ToLowerInvariant()),
+                  ("authority",V.Obj(("database",Decimal(reference.Database)),("schema",Decimal(reference.Schema)),("table",Decimal(reference.ObjectId)))));
+        public Task<RetainedWork> PrepareReadAsync(RetainedReference reference,RetainedCursor cursor,CancellationToken cancellation=default) {
+            var read = Source(reference);
+            read["slot"] = ParseSaved(reference.Slot);
+            read["cursor"] = cursor.Wire();
+            return Prepare(V.Obj(("read",read)),cancellation);
+        }
+        public Task<RetainedWork> PrepareReadPairAsync(RetainedReference first, RetainedReference second, RetainedCursor cursor, CancellationToken cancellation=default) {
+            var slot = ParseSaved(first.Slot);
+            if (!JsonNode.DeepEquals(slot, ParseSaved(second.Slot))) throw new ArgumentException("Retained sources refer to different query jobs");
+            return Prepare(V.Obj(("read_pair",V.Obj(("slot",slot),("cursor",cursor.Wire()),("sources",new JsonArray(Source(first),Source(second)))))),cancellation);
+        }
         public Task<RetainedWork> PrepareCancelAsync(RetainedReference reference,CancellationToken cancellation=default) =>
             Prepare(V.Obj(("cancel",V.Obj(("slot",ParseSaved(reference.Slot)),("database",Decimal(reference.Database))))),cancellation);
         public Task<RetainedReply> SendAsync(RetainedWork work,CancellationToken cancellation=default) => worker.Invoke<RetainedReply>(b => {

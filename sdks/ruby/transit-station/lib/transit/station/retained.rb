@@ -65,9 +65,17 @@ module Transit
             end
           end
           def prepare_read(ref, cursor = Cursor.new)
-            prepare('read'=>{'slot'=>JSON.parse(ref.slot),'cursor'=>cursor.wire,'kind'=>ref.kind.to_s,
-              'authority'=>{'database'=>ref.database.to_s,'schema'=>ref.schema.to_s,'table'=>ref.data_object.to_s}})
+            prepare('read'=>source(ref).merge('slot'=>JSON.parse(ref.slot),'cursor'=>cursor.wire))
           end
+          def prepare_read_pair(first, second, cursor = Cursor.new)
+            slot = JSON.parse(first.slot)
+            raise ArgumentError, 'Retained sources refer to different query jobs' unless slot == JSON.parse(second.slot)
+            prepare('read_pair'=>{'slot'=>slot,'cursor'=>cursor.wire,'sources'=>[source(first),source(second)]})
+          end
+          def source(ref)
+            {'kind'=>ref.kind.to_s, 'authority'=>{'database'=>ref.database.to_s,'schema'=>ref.schema.to_s,'table'=>ref.data_object.to_s}}
+          end
+          private :source
           def prepare_cancel(ref) = prepare('cancel'=>{'slot'=>JSON.parse(ref.slot),'database'=>ref.database.to_s})
           def send(work)
             raise ArgumentError, 'Expected signed retained work' unless work.is_a?(Prepared)
