@@ -5,6 +5,26 @@ import sys
 
 from harness.native_artifacts import prepare
 from sdk.paths import ROOT, TRANSIT
+from sdk.consumer_registry import STATION_LANGUAGES
+
+
+def station_family(family, artifacts, clients, server, *, examples=False):
+    """Run the signed installers with the selected client and service publication."""
+    authority, _ = prepare("authority", "ReleaseSafe")
+    node = authority / "tests/native-authority-fixture"
+    prefix = ROOT / ".cache/fixtures/ReleaseSafe"
+    subprocess.run(["zig", "build", "direct-table-proof", "-Dsdk-examples=false", "-Doptimize=ReleaseSafe",
+                    "--prefix", prefix], check=True, cwd=TRANSIT)
+    caller = prefix / "bin/transit-direct-table-proof"
+    for language in STATION_LANGUAGES[family]:
+        def driver(script, *args):
+            subprocess.run([sys.executable, "-B", "tests/runner/launch.py", "tests/sdk/" + script,
+                            node, caller, *args], check=True, cwd=ROOT)
+        driver("station_behavior.py", language, artifacts)
+        driver("station_capture.py", clients / "bin/transit-station-grpc-worker", language, artifacts,
+               clients / "bin/transit-station-http-worker", server)
+        if examples and language != "cpp":
+            driver("station_examples.py", artifacts, "--language", "c/c++" if language == "c" else language)
 
 
 def run(schedule, arguments):

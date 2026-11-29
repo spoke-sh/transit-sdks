@@ -6,8 +6,8 @@ from harness.native_artifacts import prepare
 from harness.phases import phase, recorder
 from runner.capture import run
 from sdk.paths import ROOT
-from sdk.consumer_registry import RAW_RUNNERS, RUNNERS
-from sdk.sdk_station_runner import run as station_schedule
+from sdk.consumer_registry import RAW_RUNNERS
+from sdk.domain import station_family
 
 
 def execute(language, scope):
@@ -31,7 +31,7 @@ def execute(language, scope):
             if scope == 'raw':
                 RAW_RUNNERS[language](*inputs)
             else:
-                RUNNERS[language](*inputs, execute=station_schedule)
+                station_family(language, artifacts, clients, authority / 'bin/transit')
     print(f'SDK feedback passed: {language}/{scope}; phase evidence: {recorder().directory}')
 
 

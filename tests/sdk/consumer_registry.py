@@ -27,6 +27,12 @@ PERFORMANCE_CONSUMERS = {
     "node": ("tests/sdk/consumers/node/node_performance_sdk.mjs", install_node),
 }
 
+STATION_LANGUAGES = {
+    'c': ('c', 'cpp'),
+    'beam': ('erlang', 'elixir'),
+    **{name: (name,) for name in ('python', 'node', 'rust', 'ruby', 'java', 'dotnet')},
+}
+
 RAW_RUNNERS = {
     "python": python_client_sdk.run,
     "node": node_client_sdk.run,

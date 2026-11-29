@@ -7,7 +7,8 @@ import os
 from pathlib import Path
 
 from sdk.paths import ROOT, TRANSIT
-from sdk.consumer_registry import RAW_RUNNERS, RUNNERS
+from sdk.consumer_registry import RAW_RUNNERS, STATION_LANGUAGES
+from sdk.domain import station_family
 
 
 def run(packages, runtime, languages):
@@ -32,9 +33,8 @@ def run(packages, runtime, languages):
     for language in languages:
         artifacts = packages / ('wheels' if language == 'python' else language)
         RAW_RUNNERS[language](str(node), str(admin), str(native / 'lib/libtransit_client.so'), str(artifacts))
-        if language in RUNNERS:
-            RUNNERS[language](str(node), str(admin), str(native / 'lib/libtransit_client.so'),
-                              str(artifacts), str(native / 'bin/transit-station-http-worker'))
+        if language in STATION_LANGUAGES:
+            station_family(language, artifacts, native, node, examples=True)
         print(f'Release SDK installed raw/available Station consumers passed: {language}', flush=True)
 
 
