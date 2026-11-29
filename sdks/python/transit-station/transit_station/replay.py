@@ -1,9 +1,11 @@
 """Bounded, authorized reads of a retained HTTP or gRPC Exchange transcript."""
 from __future__ import annotations
+from contextlib import contextmanager
 from dataclasses import dataclass
+from threading import Lock
 import json
-from typing import Any, Callable, Literal
-from transit_client.errors import Closed, IncompatibleNative
+from typing import Any, Callable, Iterator, Literal
+from transit_client.errors import Busy, Closed, IncompatibleNative
 from transit_client.types import integer
 from . import catalog_values as v
 from .document_changes import _bytes
@@ -72,14 +74,17 @@ class Reader:
     def __init__(self, call: Call, reference: Reference, policy: Policy):
         if not isinstance(reference, Reference) or policy not in ('captured', 'require_unredacted'):
             raise ValueError('Expected a replay reference and redaction policy')
-        opened = v._object(call({'open': {**reference._wire(), 'policy': policy}}), 'opened')['opened']
+        source = reference._wire()
+        self._protocol = {1: 'http', 2: 'grpc'}[source['capture']['protocol']]
+        self._guard = Lock()
+        self._failed = False
+        opened = v._object(call({'open': {**source, 'policy': policy}}), 'opened')['opened']
         fields = v._object(opened, 'scope coverage')
         self._scope = str(v._decimal(fields['scope']))
         self._call = call
         self._closed = False
         self._next = 0
         self._size = 0
-        self._protocol: str | None = None
         self._complete: Completion | None = None
         try:
             self._coverage = Coverage._read(fields['coverage'])
@@ -94,9 +99,26 @@ class Reader:
     @property
     def completion(self) -> Completion | None: return self._complete
 
+    @contextmanager
+    def _exclusive(self) -> Iterator[None]:
+        if not self._guard.acquire(blocking=False):
+            raise Busy('Exchange reader is in use')
+        try:
+            yield
+        finally:
+            self._guard.release()
+
     def read(self) -> Member | Completion:
-        if self._closed: raise Closed('Exchange reader closed')
-        if self._complete is not None: return self._complete
+        with self._exclusive():
+            if self._closed or self._failed or self._complete is not None:
+                raise Closed('Exchange reader closed')
+            try:
+                return self._read_next()
+            except BaseException:
+                self._failed = True
+                raise
+
+    def _read_next(self) -> Member | Completion:
         kind, value = v._variant(self._call({'next': self._scope}))
         if kind == 'member':
             fields = v._object(value, 'ordinal kind bytes')
@@ -104,18 +126,15 @@ class Reader:
             ordinal = integer(fields['ordinal'], 'ordinal', minimum=0, maximum=0xffffffff)
             data = _bytes(fields['bytes'])
             if (ordinal != self._next or ordinal >= self.coverage.members or len(data) > 16384 or
-                    self._size + len(data) > self.coverage.bytes or protocol not in ('http', 'grpc') or
-                    self._protocol not in (None, protocol) or not isinstance(label, str)):
+                    self._size + len(data) > self.coverage.bytes or protocol != self._protocol or not isinstance(label, str)):
                 raise IncompatibleNative('Exchange member differs from the opened transcript')
-            self._protocol = protocol
             self._next += 1
             self._size += len(data)
             return Member(ordinal, protocol, label, data)
         if kind != 'complete': raise IncompatibleNative('Missing Exchange terminal')
         fields = v._object(value, 'coverage terminal')
         protocol, terminal = v._variant(fields['terminal'])
-        if (not isinstance(terminal, dict) or protocol not in ('http', 'grpc') or
-                self._protocol not in (None, protocol) or self._next != self.coverage.members or
+        if (not isinstance(terminal, dict) or protocol != self._protocol or self._next != self.coverage.members or
                 self._size != self.coverage.bytes or Coverage._read(fields['coverage']) != self.coverage):
             raise IncompatibleNative('Incomplete Exchange terminal coverage')
         status = integer(terminal['status'], 'terminal status', minimum=200 if protocol == 'http' else 0,
@@ -124,10 +143,11 @@ class Reader:
         return self._complete
 
     def close(self) -> None:
-        if not self._closed:
-            if self._call({'close': self._scope}) != {'closed': {}}:
-                raise IncompatibleNative('Missing Exchange cursor closure')
-            self._closed = True
+        with self._exclusive():
+            if not self._closed:
+                if self._call({'close': self._scope}) != {'closed': {}}:
+                    raise IncompatibleNative('Missing Exchange cursor closure')
+                self._closed = True
 
     def __enter__(self) -> Reader: return self
 

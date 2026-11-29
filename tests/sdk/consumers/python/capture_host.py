@@ -7,7 +7,7 @@ from pathlib import Path
 import struct
 import sys
 
-from transit_client.errors import TransitError, UncertainOperation
+from transit_client.errors import Busy, Closed, IncompatibleNative, TransitError, UncertainOperation
 from transit_station import behavior, capture, catalog, grpc, replay
 
 
@@ -50,7 +50,8 @@ if phase == 'replay':
         stream.write('2f' * 32)
     with catalog.Client(endpoint, principal, seed, connection) as client:
         rejected(lambda: client.open_replay(original.replay('00' * 32)))
-        with client.open_replay(original.replay(observed['chain'])) as reader:
+        reference = original.replay(observed['chain'])
+        with client.open_replay(reference) as reader:
             expected = framed(file('expected').read_bytes())
             fragments = bytearray()
             count = 0
@@ -61,8 +62,36 @@ if phase == 'replay':
                 if part.kind == 'response_message': count += 1
             terminal = reader.read()
             assert isinstance(terminal, replay.Completion) and terminal.coverage == reader.coverage
+            assert reader.completion == terminal
+            try: reader.read()
+            except Closed: pass
+            else: raise AssertionError('Repeated Exchange terminal')
             assert terminal.status == int(file('status').read_text())
             assert count == len(expected) and fragments == b''.join(expected)
+        # A malformed cursor response is terminal for this reader. Reentrant or
+        # subsequent operations cannot advance it or disclose a different member.
+        attempts = []
+        def faulty(action):
+            if 'open' in action:
+                return {'opened': {'scope': '1', 'coverage': {'members': 1, 'bytes': '1', 'chain': observed['chain']}}}
+            if 'next' in action:
+                attempts.append(1)
+                for nested in (cursor.read, cursor.close):
+                    try: nested()
+                    except Busy: pass
+                    else: raise AssertionError('Concurrent cursor operation admitted')
+                return {'member': {'ordinal': 1, 'kind': {'grpc': 'response_body'}, 'bytes': {'base64': 'AA=='}}}
+            assert action == {'close': '1'}
+            return {'closed': {}}
+        with replay.Reader(faulty, reference, 'captured') as cursor:
+            try: cursor.read()
+            except IncompatibleNative: pass
+            else: raise AssertionError('Foreign ordinal accepted')
+            try: cursor.read()
+            except Closed: pass
+            else: raise AssertionError('Cursor advanced after failure')
+            assert attempts == [1] and cursor.completion is None
+
 else:
     assert phase in ('prepare', 'complete')
     with catalog.Client(endpoint, binding.principal, file('seed'), connection) as client:
