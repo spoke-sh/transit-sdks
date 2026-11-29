@@ -10,6 +10,10 @@ contracts = {name: (root / f"upstream/packages/zig/transit-{name}{'-bindings' if
              for name in ("client", "station")}
 outputs = {root / "sdks/python/transit-station/transit_station/station-abi.json": contracts["station"]}
 outputs[root / "sdks/python/transit-client/transit_client/client-abi.json"] = contracts["client"]
+# Installed signing checks use the exact independent native vectors selected by
+# this SDK's runtime pin, including canonical bytes and detached signatures.
+operations = "sdk-operations-v1.json"
+outputs[root / "tests/sdk" / operations] = (root / "upstream/tests/fixtures/native" / operations).read_bytes()
 # Go consumes the generated C ABI directly. Keep function-pointer signatures,
 # constants and definition checks derived from the same exported Zig types.
 go_contract = json.loads(contracts['client'])
