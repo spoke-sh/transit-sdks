@@ -152,4 +152,53 @@ std::string request_wire(const Request &v) {
     }
     w.text("}}"); return w.finish();
 }
+Json document_expected(const DocumentRequest &request) {
+    if (request.kind == TRANSIT_CATALOG_CREATE) return {};
+    const auto &expected = request.kind == TRANSIT_CATALOG_RENAME ? request.as.rename.expected : request.as.expected;
+    return Json::object({{"object", object_wire(expected.object)}, {"revision", wide(expected.revision)},
+                         {"digest", Json::string(hex(Bytes(std::begin(expected.digest), std::end(expected.digest))))}});
+}
+Json document_prepare(const DocumentRequest &request) {
+    Json fields = Json::object();
+    if (request.kind == TRANSIT_CATALOG_CREATE || request.kind == TRANSIT_CATALOG_ALTER) {
+        const auto &p = request.policy;
+        const auto &l = request.limits;
+        require(p.partitions && p.frequent_path_threshold && p.frequent_path_threshold <= 4096 &&
+                p.max_shredded_columns && p.max_shredded_columns <= 256 &&
+                p.default_collation >= TRANSIT_CATALOG_UTF8_BINARY && p.default_collation <= TRANSIT_CATALOG_EBCDIC_CP037,
+                "document-policy");
+        require(l.change_bytes && l.operations_per_change && l.path_depth && l.read_steps &&
+                l.read_bytes && l.unresolved_conflicts, "document-limits");
+        const auto optional = [](uint64_t n) { return n ? wide(n) : Json{}; };
+        fields = Json::object({
+            {"configuration", Json::object({
+                {"partitioning", Json::object({{"count", Json::integer(p.partitions)}, {"key_column", optional(p.key_column)},
+                                               {"hash", Json::string("sha256_64")}})},
+                {"profile", Json::string(choice(p.profile, {"versioned", "causal_crdt"}))},
+                {"shredding", Json::object({{"frequent_path_threshold", Json::integer(p.frequent_path_threshold)},
+                                            {"max_shredded_columns", Json::integer(p.max_shredded_columns)},
+                                            {"default_collation", collation_wire(p.default_collation)}})},
+                {"retention", Json::object({{"max_age_ms", optional(p.max_age_ms)},
+                                            {"merge_window_revisions", optional(p.merge_window_revisions)}})}})},
+            {"limits", Json::object({{"change_bytes", Json::integer(l.change_bytes)},
+                                     {"operations_per_change", Json::integer(l.operations_per_change)}, {"path_depth", Json::integer(l.path_depth)},
+                                     {"read_steps", Json::integer(l.read_steps)}, {"read_bytes", Json::integer(l.read_bytes)},
+                                     {"unresolved_conflicts", Json::integer(l.unresolved_conflicts)}})}});
+        if (request.kind == TRANSIT_CATALOG_CREATE) {
+            require(request.as.create.schema, "document-schema");
+            fields.members.emplace_back("schema", logical_detail::JsonParser(schema_wire(*request.as.create.schema), max_action).parse());
+            fields.members.emplace_back("owner", small(request.as.create.owner, true));
+        } else fields.members.emplace_back("expected", document_expected(request));
+    } else if (request.kind == TRANSIT_CATALOG_RENAME) {
+        fields = Json::object({{"expected", document_expected(request)}, {"name", Json::string(name(request.as.rename.name))}});
+    } else {
+        require(request.kind == TRANSIT_CATALOG_DROP, "document-action");
+        fields = document_expected(request);
+    }
+    return tag("documents", tag("prepare", Json::object({
+        {"definition", Json::string(STATION_ABI_DEFINITION)}, {"namespace", small(request.identity.namespace_id)},
+        {"name", Json::string(name(request.name))}, {"operation", wide(request.identity.operation)},
+        {"action", tag(kind_name(request.kind).c_str(), std::move(fields))}})));
+}
+
 }

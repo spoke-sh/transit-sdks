@@ -406,7 +406,7 @@ def exercise_c(packages, root, authority, service, profile, restart, policy):
         subprocess.run(['zig', 'cc' if language == 'c' else 'c++', '-std=c11' if language == 'c' else '-std=c++17', '-Wall', '-Wextra', '-Werror', str(target / source), *flags, '-lpthread', '-o', str(target / language)], cwd=target, env=env, check=True)
         (target / source).unlink()
         if language == 'cpp':
-            for name in ('Client', 'Compiled', 'SavedIntent', 'Reference', 'SnapshotAcquisition', 'Snapshot'):
+            for name in ('Client', 'Compiled', 'SavedIntent', 'Reference', 'SnapshotAcquisition', 'Snapshot', 'DocumentOriginal'):
                 probe = target / 'copy.cpp'
                 probe.write_text(f'#include <transit/catalog.hpp>\nvoid copy(transit::sdk::station::catalog::{name} &value) {{ auto other = value; }}')
                 rejected = subprocess.run(['zig', 'c++', '-std=c++17', '-fsyntax-only', str(probe), f'-I{prefix / "include"}'], cwd=target, env=env, capture_output=True, text=True)

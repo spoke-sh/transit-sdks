@@ -2,7 +2,7 @@
 #include <transit/catalog_values.hpp>
 
 namespace transit::sdk::station::catalog {
-using Recovery = std::variant<SavedIntent, Reference, SnapshotAcquisition, Snapshot>;
+using Recovery = std::variant<SavedIntent, Reference, SnapshotAcquisition, Snapshot, DocumentOriginal>;
 // Construct recovery before dispatch. Throwing this exception needs no copying
 // or allocation of the original, even if receipt publication failed.
 class Uncertain : public std::exception {
@@ -69,6 +69,63 @@ public:
     SnapshotStatus snapshot_status(const SnapshotOwner &owner) { transit_station_catalog_snapshot_status *out = nullptr; check(transit_station_catalog_snapshot_status_read(value_.get(), owner.native(), &out)); return SnapshotStatus(out); }
     SnapshotMetadata snapshot_metadata(const Snapshot &snapshot) { transit_station_catalog_snapshot_metadata *out = nullptr; check(transit_station_catalog_snapshot_metadata_read(value_.get(), snapshot.native(), &out)); return SnapshotMetadata(out); }
     void release_snapshot(const Snapshot &snapshot) { Recovery original(Snapshot::copy(snapshot.native())); dispatched(transit_station_catalog_release_snapshot(value_.get(), snapshot.native()), std::move(original)); }
+    DocumentOriginal prepare_document(const std::string &name, Identity identity, const DocumentChange &change) {
+        transit_station_catalog_document_request request{};
+        request.name = detail::text(name);
+        request.identity = detail::native(identity);
+        std::vector<transit_station_catalog_column> columns;
+        transit_station_catalog_schema schema{};
+        std::visit([&](const auto &value) {
+            using T = std::decay_t<decltype(value)>;
+            if constexpr (std::is_same_v<T, CreateDocument>) {
+                schema = detail::native(value.schema, columns);
+                request.kind = TRANSIT_CATALOG_CREATE;
+                request.as.create = {value.owner, &schema};
+            } else if constexpr (std::is_same_v<T, AlterDocument>) {
+                request.kind = TRANSIT_CATALOG_ALTER;
+                request.as.expected = value.expected;
+            } else if constexpr (std::is_same_v<T, RenameDocument>) {
+                request.kind = TRANSIT_CATALOG_RENAME;
+                request.as.rename = {value.expected, detail::text(value.name)};
+            } else {
+                request.kind = TRANSIT_CATALOG_DROP;
+                request.as.expected = value.expected;
+            }
+            if constexpr (std::is_same_v<T, CreateDocument> || std::is_same_v<T, AlterDocument>) {
+                request.policy = value.policy;
+                request.limits = value.limits;
+            }
+        }, change);
+        transit_station_catalog_document_original *out = nullptr;
+        check(transit_station_catalog_document_prepare(value_.get(), &request, &out));
+        return DocumentOriginal(out);
+    }
+    std::optional<DocumentMetadata> lookup_document(const std::string &name, uint64_t ns = 1) {
+        transit_station_catalog_document_metadata *out = nullptr;
+        check(transit_station_catalog_document_lookup(value_.get(), detail::text(name), ns, &out));
+        if (!out) return {};
+        const std::unique_ptr<transit_station_catalog_document_metadata, decltype(&transit_station_catalog_document_metadata_destroy)>
+            owner(out, transit_station_catalog_document_metadata_destroy);
+        const transit_station_catalog_document_metadata_view *view = nullptr;
+        check(transit_station_catalog_document_metadata_get(owner.get(), &view));
+        return DocumentMetadata{view->declaration, detail::from(view->schema)};
+    }
+    DocumentPreview preview_document(const DocumentOriginal &original) {
+        DocumentPreview result{};
+        check(transit_station_catalog_document_preview_read(value_.get(), original.native(), &result));
+        return result;
+    }
+    DocumentProgress operate_document(const DocumentOriginal &original, DocumentCommand command, uint16_t steps = 1) {
+        DocumentProgress result{};
+        const auto action = static_cast<uint32_t>(command);
+        if (command == DocumentCommand::Inspect) {
+            check(transit_station_catalog_document_operate(value_.get(), original.native(), action, steps, &result));
+        } else {
+            Recovery saved(DocumentOriginal::restore(original.save()));
+            dispatched(transit_station_catalog_document_operate(value_.get(), original.native(), action, steps, &result), std::move(saved));
+        }
+        return result;
+    }
     void close() { check(transit_station_catalog_close(value_.get())); }
 };
 }

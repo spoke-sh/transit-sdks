@@ -19,6 +19,42 @@ static cat::Commit finish(cat::Client &client, const cat::Compiled &work) {
     for (unsigned i = 0; i < 16 && observation.state() == cat::OperationState::Admitted; ++i) observation = client.execute(reference, 32);
     assert(observation.state() == cat::OperationState::Committed && observation.commit()); return *observation.commit();
 }
+static cat::DocumentDeclaration settle_document(cat::Client &client, const cat::DocumentOriginal &original) {
+    auto progress = client.operate_document(original, cat::DocumentCommand::Admit);
+    for (unsigned i = 0; i < 8 && progress.phase != TRANSIT_CATALOG_DOCUMENT_COMPLETE; ++i) {
+        assert(progress.found && (progress.phase == TRANSIT_CATALOG_DOCUMENT_ADMITTED || progress.phase == TRANSIT_CATALOG_DOCUMENT_INITIALIZING));
+        progress = client.operate_document(original, cat::DocumentCommand::Execute);
+    }
+    assert(progress.phase == TRANSIT_CATALOG_DOCUMENT_COMPLETE && progress.has_resulting);
+    return progress.resulting;
+}
+static void create_documents(cat::Client &client, uint64_t owner) {
+    auto schema = client.lookup(name)->schema();
+    schema.object = object - 400;
+    schema.primary_key.clear();
+    cat::DocumentPolicy policy{2, TRANSIT_CATALOG_DOCUMENT_CAUSAL_CRDT, 1, 0, 0, 8, 4, TRANSIT_CATALOG_ASCII_CI};
+    cat::DocumentLimits limits{65536, 4096, 262144, 32, 16, 16};
+    auto original = client.prepare_document("cpp_notes", {object-1000, 1}, cat::CreateDocument{owner, schema, policy, limits});
+    save(original, "document.json");
+    assert(!client.operate_document(original, cat::DocumentCommand::Inspect).found);
+    assert(!client.preview_document(original).has_current);
+    auto entry = settle_document(client, original);
+    assert(entry.interpretation.object.object == schema.object && client.lookup_document(entry.name)->schema.columns.size() == 2);
+}
+static void recover_documents(cat::Client &client) {
+    auto original = load<cat::DocumentOriginal>("document.json");
+    const auto initial = client.operate_document(original, cat::DocumentCommand::Inspect);
+    assert(initial.found && initial.phase == TRANSIT_CATALOG_DOCUMENT_COMPLETE && initial.initialized == 2);
+    auto d = client.lookup_document("cpp_notes")->declaration;
+    ++d.limits.read_steps;
+    auto changed = settle_document(client, client.prepare_document(d.name, {object-1001, 1}, cat::AlterDocument{d.interpretation, d.policy, d.limits}));
+    assert(changed.limits.read_steps == d.limits.read_steps && changed.interpretation.revision == 2);
+    auto renamed = settle_document(client, client.prepare_document(d.name, {object-1002, 1}, cat::RenameDocument{changed.interpretation, "cpp_notes_old"}));
+    assert(!client.lookup_document(d.name) && std::string(renamed.name) == "cpp_notes_old");
+    auto retired = settle_document(client, client.prepare_document(renamed.name, {object-1003, 1}, cat::DropDocument{renamed.interpretation}));
+    assert(retired.retired && retired.interpretation.revision == 4 && !client.lookup_document(renamed.name));
+    assert(client.operate_document(original, cat::DocumentCommand::Execute).resulting.interpretation.revision == 1);
+}
 int main(int argc, char **argv) {
     assert(argc == 12 && !strcmp(argv[1], "cpp")); directory = argv[9]; setvbuf(stdout, nullptr, _IOLBF, 0);
     auto config = ClientConfig::growing(argv[2]).timeout(10000); const Credential credential(number(argv[4]), number(argv[5]), argv[3]);
@@ -32,13 +68,14 @@ int main(int argc, char **argv) {
             if (command == "prepare") {
                 assert(client.describe().subject.principal == number(argv[5])); assert(std::string(client.namespace_read(1)->name) == "public" && client.namespaces().entries()[0].id == 1);
                 finish(client, compile("CREATE TABLE " + name + " (id BIGINT PRIMARY KEY, payload BINARY)", 1, object));
-                auto current = client.lookup(name); assert(current && current->row_count() == 0 && current->basis().interpretation().interpretation.object.object == object);
+                create_documents(client, *connection.role); auto current = client.lookup(name); assert(current && current->row_count() == 0 && current->basis().interpretation().interpretation.object.object == object);
                 std::vector<std::vector<cat::Assignment>> rows;
                 for (int i = 0; i < 9; ++i) rows.push_back({{1, logical::Cell::atom(logical::Atom::signed_integer(i))}, {2, logical::Cell::atom(logical::Atom::binary(Bytes(32768, static_cast<uint8_t>(i))))}});
                 auto work = client.prepare(name, {base + 2, 1}, cat::Insert{current->basis(), std::move(rows), cat::Ingestion::Bulk});
                 assert(client.preview(work.intent()).view().current.row_count == 0); save(work.saved(), "intent.json"); auto loaded = client.load(load<cat::SavedIntent>("intent.json")); auto original = client.stage(loaded); save(original, "original.json");
                 assert(client.admit(original).state() == cat::OperationState::Admitted); expect_uncertain(original, [&] { client.execute(original, 32); }); puts("{\"status\":0,\"value\":{\"uncertain\":true}}");
             } else if (command == "recover") {
+                recover_documents(client);
                 auto original = load<cat::Reference>("original.json"); auto observed = client.inspect(original); assert(observed.state() == cat::OperationState::Committed); const auto commit = *observed.commit(); assert(commit.matched == 9 && commit.affected == 9 && commit.live_rows == 9);
                 auto replay = client.execute(original, 32); assert(replay.commit()->position.next_lsn == commit.position.next_lsn && replay.commit()->affected == 9);
                 auto current = client.lookup(name); auto acquisition = client.prepare_snapshot(*current, 90000 + base); save(current->basis(), "basis.json"); save(acquisition, "acquisition.json"); expect_uncertain(acquisition, [&] { client.acquire_snapshot(acquisition); }); puts("{\"status\":0,\"value\":{\"retention_uncertain\":true}}");

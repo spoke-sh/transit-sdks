@@ -48,9 +48,18 @@ reading or releasing it. `snapshot_metadata` preserves the original schema and
 accepted position after ALTER, DROP or name reuse, subject to current access
 checks. `release_snapshot` closes that explicit ownership; status resolves an
 uncertain release. Client close and destruction join local work without cancelling
-operations or releasing durable pins. There is no interactive relational SQL,
-namespace administration, dependency-control or named KV/Document publication
-wrapper in this catalog interface.
+operations or releasing durable pins.
+
+Pass `CreateDocument`, `AlterDocument`, `RenameDocument` or `DropDocument` to
+`prepare_document` for a partitioned collection. Persist the returned
+`DocumentOriginal::save()` bytes before admission and restore them with
+`DocumentOriginal::restore` when replacing the process. `preview_document`
+checks the frozen declaration. `operate_document` admits, inspects, executes a
+bounded step or cancels the original. Its progress includes the initialized
+partition count and resulting definition. An uncertain mutation carries the
+saved original in `Uncertain::original()`. `lookup_document` returns an optional
+declaration and owned schema. Use the exact interpretation when altering,
+renaming or dropping a collection.
 
 Schemas and changes use immutable [logical types and cells](LOGICAL.md), stable
 column IDs, defaults, nullability, character limits and primary keys. Encoding and

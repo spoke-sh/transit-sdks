@@ -352,4 +352,153 @@ std::unique_ptr<SnapshotMetadata> snapshot_metadata(const Json &v, const Snapsho
     view.schema = schema(v.at("schema"), out->arena); view.authority = read_authority(v.at("authority"));
     require(same_object(view.interpretation.interpretation.object, s.owner->value.object) && view.schema.object == s.owner->value.object.object, "catalog-retained-schema"); return out;
 }
+namespace {
+void check_document_bytes(const std::string &encoded) {
+    static constexpr std::string_view alphabet = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+    require(!encoded.empty() && encoded.size() <= 4 * ((max_intent + 2) / 3) && encoded.size() % 4 == 0, "document-original-size");
+    size_t length = encoded.size();
+    while (length && encoded[length - 1] == '=') --length;
+    const auto padding = encoded.size() - length;
+    require(padding <= 2 && encoded.size() / 4 * 3 - padding <= max_intent, "document-original-size");
+    for (size_t i = 0; i < length; ++i) require(alphabet.find(encoded[i]) != alphabet.npos, "document-original-base64");
+    const auto last = alphabet.find(encoded[length - 1]);
+    require((padding != 1 || (last & 3) == 0) && (padding != 2 || (last & 15) == 0), "document-original-base64");
+}
+DocumentLimits document_limits(const Json &v) {
+    DocumentLimits l{};
+    l.change_bytes = v.at("change_bytes").number(UINT32_MAX, false);
+    l.read_steps = v.at("read_steps").number(UINT32_MAX, false);
+    l.read_bytes = v.at("read_bytes").number(UINT32_MAX, false);
+    l.operations_per_change = v.at("operations_per_change").number(UINT16_MAX, false);
+    l.path_depth = v.at("path_depth").number(UINT16_MAX, false);
+    l.unresolved_conflicts = v.at("unresolved_conflicts").number(UINT16_MAX, false);
+    return l;
+}
+DocumentPolicy document_policy(const Json &v) {
+    const auto &routing = v.at("partitioning"), &shredding = v.at("shredding"), &retention = v.at("retention");
+    const auto optional = [](const Json &value) { return value.is_null() ? uint64_t{0} : full(value); };
+    DocumentPolicy p{};
+    p.partitions = routing.at("count").number(UINT32_MAX, false);
+    p.profile = choice(v.at("profile"), {"versioned", "causal_crdt"});
+    p.key_column = optional(routing.at("key_column"));
+    require(routing.at("hash").string() == "sha256_64", "document-partitioning");
+    p.frequent_path_threshold = shredding.at("frequent_path_threshold").number(4096, false);
+    p.max_shredded_columns = shredding.at("max_shredded_columns").number(256, false);
+    p.default_collation = TRANSIT_CATALOG_UTF8_BINARY + choice(shredding.at("default_collation"), {"utf8_binary", "ascii_ci", "ebcdic_cp037"});
+    p.max_age_ms = optional(retention.at("max_age_ms"));
+    p.merge_window_revisions = optional(retention.at("merge_window_revisions"));
+    return p;
+}
+DocumentDeclaration document_declaration(const Json &v) {
+    const auto &stored_value = v.at("stored"), &seed = v.at("seed");
+    const auto &d = stored_value.at("declaration"), &first = seed.at("declaration");
+    current(d.at("definition"));
+    current(first.at("definition"));
+    const auto start = interpretation(first.at("interpretation"));
+    DocumentDeclaration out{};
+    out.interpretation = interpretation(d.at("interpretation"));
+    const auto &id = v.at("initialization");
+    (void)counter_value(id.at("principal"), true);
+    (void)full(id.at("operation"));
+    const auto source = content(stored_value.at("content")), initial = content(seed.at("content"));
+    (void)content(d.at("schema"));
+    require(start.revision == 1 && !seed.at("retired").boolean() && same_object(start.object, out.interpretation.object) &&
+            same_scope(scope(id.at("scope")), start.object.scope) &&
+            std::equal(std::begin(start.digest), std::end(start.digest), initial.sha256) &&
+            std::equal(std::begin(out.interpretation.digest), std::end(out.interpretation.digest), source.sha256) &&
+            equal(d.at("schema"), first.at("schema")), "document-genesis");
+    out.limits = document_limits(d.at("limits"));
+    (void)document_limits(first.at("limits"));
+    out.policy = document_policy(d.at("configuration"));
+    const auto original = document_policy(first.at("configuration"));
+    require(out.policy.profile == original.profile && out.policy.default_collation == original.default_collation &&
+            out.policy.key_column == original.key_column && out.policy.partitions == original.partitions &&
+            (out.interpretation.revision != 1 || equal(stored_value, seed)), "document-evolution");
+    out.retired = stored_value.at("retired").boolean();
+    out.namespace_id = counter_value(v.at("namespace"));
+    out.authorization = counter_value(v.at("authorization"));
+    out.first_partition = full(v.at("first_partition"));
+    require(out.policy.partitions - 1 <= UINT64_MAX - out.first_partition, "document-partition-range");
+    string(v.at("name"), out.name);
+    return out;
+}
+uint32_t document_reason(const Json &v) {
+    return choice(v, {"none", "name_conflict", "object_conflict", "stale_definition", "dependency"});
+}
+}
+std::unique_ptr<DocumentOriginal> document_original(const Json &v) {
+    validate("CatalogAction", tag("documents", tag("preview", v)));
+    current(v.at("definition"));
+    const auto &route = v.at("connection"), &binding = v.at("binding");
+    binding_check(binding, connection(route), counter_value(route.at("principal"), true));
+    require(binding.at("expected_data").is_null(), "document-data-basis");
+    (void)choice(binding.at("action"), {"create", "alter", "rename", "drop"});
+    check_document_bytes(v.at("original").at("base64").string());
+    return std::make_unique<DocumentOriginal>(v);
+}
+std::unique_ptr<DocumentMetadata> document_metadata(const Json &v, Connection c, const std::string &name, uint64_t ns) {
+    if (v.is_null()) return nullptr;
+    auto metadata = std::make_unique<DocumentMetadata>();
+    auto &result = metadata->value;
+    result.declaration = document_declaration(v.at("declaration"));
+    const auto &d = result.declaration;
+    owns_object(c, d.interpretation.object);
+    require(!d.retired && name == d.name && d.namespace_id == ns, "document-lookup-target");
+    result.schema = schema(v.at("schema"), metadata->arena);
+    require(result.schema.object == d.interpretation.object.object && result.schema.primary_key_count == 0, "document-schema");
+    return metadata;
+}
+DocumentPreview document_preview(const Json &v, const DocumentOriginal &original) {
+    require(equal(v.at("binding"), original.wire.at("binding")), "document-preview-original");
+    DocumentPreview result{};
+    result.position = position(v.at("position"));
+    result.reason = document_reason(v.at("reason"));
+    result.has_current = !v.at("current").is_null();
+    if (result.has_current) {
+        result.current = document_declaration(v.at("current"));
+        owns_object(connection(original.wire.at("connection")), result.current.interpretation.object);
+    }
+    return result;
+}
+DocumentProgress document_progress(const Json &v, const DocumentOriginal &original) {
+    DocumentProgress result{};
+    if (v.is_null()) return result;
+    const auto &binding = original.wire.at("binding");
+    require(equal(v.at("binding"), binding), "document-operation-original");
+    result.found = true;
+    result.position = position(v.at("position"));
+    result.phase = choice(v.at("phase"), {"admitted", "initializing", "complete", "rejected", "cancelled"});
+    result.reason = document_reason(v.at("reason"));
+    result.partitions = v.at("partition_count").number(UINT32_MAX);
+    result.initialized = v.at("initialized").number(result.partitions);
+    result.has_resulting = !v.at("resulting").is_null();
+    const auto first_partition = full(v.at("first_partition"), true);
+    const auto ns = counter_value(v.at("namespace"));
+    const bool create = binding.at("action").string() == "create";
+    (void)content(v.at("intent"));
+    require(create == !v.at("owner").is_null(), "document-operation-owner");
+    if (create) (void)counter_value(v.at("owner"), true);
+    require((result.reason != 0) == (result.phase == TRANSIT_CATALOG_DOCUMENT_REJECTED) &&
+            (first_partition == 0) == (result.partitions == 0) &&
+            (result.partitions || result.phase == TRANSIT_CATALOG_DOCUMENT_REJECTED) &&
+            (create || result.initialized == 0), "document-operation-progress");
+    if (result.phase == TRANSIT_CATALOG_DOCUMENT_ADMITTED)
+        require(!result.has_resulting && !result.initialized, "document-operation-admitted");
+    if (result.phase == TRANSIT_CATALOG_DOCUMENT_INITIALIZING)
+        require(create && result.has_resulting && result.initialized && result.initialized < result.partitions, "document-operation-initializing");
+    if (result.phase == TRANSIT_CATALOG_DOCUMENT_COMPLETE)
+        require(result.has_resulting && (!create || result.initialized == result.partitions), "document-operation-complete");
+    if (result.has_resulting) {
+        result.resulting = document_declaration(v.at("resulting"));
+        const auto &d = result.resulting;
+        const auto expected = create ? 0 : interpretation(binding.at("expected_definition")).revision;
+        require(same_object(d.interpretation.object, object(binding.at("target"))) && expected < UINT64_MAX &&
+                d.interpretation.revision == expected + 1 && d.name == v.at("name").string() &&
+                d.namespace_id == ns && d.first_partition == first_partition && d.policy.partitions == result.partitions &&
+                (result.phase != TRANSIT_CATALOG_DOCUMENT_COMPLETE || d.retired == (binding.at("action").string() == "drop")),
+                "document-operation-result");
+    }
+    return result;
+}
+
 }

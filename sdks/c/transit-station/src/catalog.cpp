@@ -236,4 +236,76 @@ transit_sdk_error transit_station_catalog_release_snapshot(transit_station_catal
     return action(client, [&] { require(s, "catalog-release-snapshot"); return action_bytes(tag("retention", tag("release", s->wire))); },
         [&](NativeCatalog &n, const std::string &bytes) { n.check(s->owner->wire.at("connection")); n.read(bytes, {"retention", "released"}, [&](const Json &v) { require(equal(v, s->wire), "catalog-released-binding"); }, true); });
 }
+transit_sdk_error transit_station_catalog_document_original_restore(transit_sdk_bytes input, DocumentOriginal **out) {
+    return restore(input, out, document_original);
+}
+transit_sdk_error transit_station_catalog_document_original_export(const DocumentOriginal *original, transit_sdk_bytes *out) {
+    return export_value(original, out);
+}
+void transit_station_catalog_document_original_destroy(DocumentOriginal *original) { delete original; }
+transit_sdk_error transit_station_catalog_document_metadata_get(const DocumentMetadata *metadata, const transit_station_catalog_document_metadata_view **out) {
+    return get(metadata, out);
+}
+void transit_station_catalog_document_metadata_destroy(DocumentMetadata *metadata) { delete metadata; }
+transit_sdk_error transit_station_catalog_document_prepare(transit_station_catalog_client *client, const DocumentRequest *request, DocumentOriginal **out) {
+    if (out) *out = nullptr;
+    return action(client, [&] {
+        require(request && out, "document-prepare");
+        return action_bytes(document_prepare(*request));
+    }, [&](NativeCatalog &native, const std::string &bytes) {
+        auto original = native.read(bytes, {"documents", "prepared"}, [&](const Json &v) {
+            auto saved = document_original(v);
+            native.check(v.at("connection"));
+            const auto &binding = v.at("binding");
+            const uint64_t object = request->kind == TRANSIT_CATALOG_CREATE ? request->as.create.schema->object :
+                (request->kind == TRANSIT_CATALOG_RENAME ? request->as.rename.expected.object.object : request->as.expected.object.object);
+            require(equal(binding.at("identity").at("operation"), wide(request->identity.operation)) &&
+                    equal(binding.at("target").at("object"), wide(object)) && binding.at("action").string() == kind_name(request->kind) &&
+                    equal(binding.at("expected_definition"), document_expected(*request)), "document-prepared-identity");
+            return saved;
+        });
+        *out = original.release();
+    });
+}
+transit_sdk_error transit_station_catalog_document_lookup(transit_station_catalog_client *client, const char *input, uint64_t ns, DocumentMetadata **out) {
+    if (out) *out = nullptr;
+    std::string expected;
+    return action(client, [&] {
+        require(out, "document-lookup");
+        expected = name(input);
+        return action_bytes(tag("documents", tag("lookup", Json::object({{"name", Json::string(expected)}, {"namespace", small(ns)}}))));
+    }, [&](NativeCatalog &native, const std::string &bytes) {
+        auto result = native.read(bytes, {"documents", "lookup"}, [&](const Json &v) { return document_metadata(v, native.connection, expected, ns); });
+        *out = result.release();
+    });
+}
+transit_sdk_error transit_station_catalog_document_preview_read(transit_station_catalog_client *client, const DocumentOriginal *saved, DocumentPreview *out) {
+    if (out) *out = {};
+    return action(client, [&] {
+        require(saved && out, "document-preview");
+        return action_bytes(tag("documents", tag("preview", saved->wire)));
+    }, [&](NativeCatalog &native, const std::string &bytes) {
+        native.check(saved->wire.at("connection"));
+        *out = native.read(bytes, {"documents", "preview"}, [&](const Json &v) { return document_preview(v, *saved); });
+    });
+}
+transit_sdk_error transit_station_catalog_document_operate(transit_station_catalog_client *client, const DocumentOriginal *saved,
+                                                          uint32_t command, uint16_t steps, DocumentProgress *out) {
+    if (out) *out = {};
+    return action(client, [&] {
+        require(saved && out && steps && command <= TRANSIT_CATALOG_DOCUMENT_CANCEL, "document-command");
+        if (command == TRANSIT_CATALOG_DOCUMENT_ADMIT) return action_bytes(tag("documents", tag("admit", saved->wire)));
+        const char *commands[] = {"admit", "inspect", "execute", "cancel"};
+        return action_bytes(tag("documents", tag("operation", Json::object({{"original", saved->wire},
+            {"command", Json::string(commands[command])}, {"steps", Json::integer(steps)}}))));
+    }, [&](NativeCatalog &native, const std::string &bytes) {
+        native.check(saved->wire.at("connection"));
+        *out = native.read(bytes, {"documents", "operation"}, [&](const Json &v) {
+            auto progress = document_progress(v, *saved);
+            require(command == TRANSIT_CATALOG_DOCUMENT_INSPECT || progress.found, "document-missing-receipt");
+            return progress;
+        }, command != TRANSIT_CATALOG_DOCUMENT_INSPECT);
+    });
+}
+
 }

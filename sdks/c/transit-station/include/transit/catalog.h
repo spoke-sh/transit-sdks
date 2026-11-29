@@ -188,6 +188,75 @@ transit_sdk_error transit_station_catalog_preview_get(const transit_station_cata
 transit_sdk_error transit_station_catalog_snapshot_status_get(const transit_station_catalog_snapshot_status *, const transit_station_catalog_snapshot_status_view **out);
 transit_sdk_error transit_station_catalog_snapshot_metadata_get(const transit_station_catalog_snapshot_metadata *, const transit_station_catalog_snapshot_metadata_view **out);
 transit_sdk_error transit_station_catalog_compiled_get(const transit_station_catalog_compiled *, const transit_station_catalog_intent **intent, const transit_station_catalog_saved_intent **saved);
+/* Partitioned Document declarations. Zero leaves an optional key or retention
+ * setting absent. All other numeric limits are positive. */
+typedef struct transit_station_catalog_document_policy {
+    uint32_t partitions, profile;
+    uint64_t key_column, max_age_ms, merge_window_revisions;
+    uint16_t frequent_path_threshold, max_shredded_columns;
+    transit_station_catalog_collation default_collation;
+} transit_station_catalog_document_policy;
+enum { TRANSIT_CATALOG_DOCUMENT_VERSIONED, TRANSIT_CATALOG_DOCUMENT_CAUSAL_CRDT };
+typedef struct transit_station_catalog_document_limits {
+    uint32_t change_bytes, read_steps, read_bytes;
+    uint16_t operations_per_change, path_depth, unresolved_conflicts;
+} transit_station_catalog_document_limits;
+typedef struct transit_station_catalog_document_request {
+    transit_station_catalog_kind kind;
+    transit_station_catalog_identity identity;
+    const char *name;
+    union {
+        struct { uint64_t owner; const transit_station_catalog_schema *schema; } create;
+        transit_station_catalog_interpretation expected;
+        struct { transit_station_catalog_interpretation expected; const char *name; } rename;
+    } as;
+    transit_station_catalog_document_policy policy;
+    transit_station_catalog_document_limits limits;
+} transit_station_catalog_document_request;
+typedef struct transit_station_catalog_document_declaration {
+    char name[256];
+    uint64_t namespace_id, authorization, first_partition;
+    transit_station_catalog_interpretation interpretation;
+    transit_station_catalog_document_policy policy;
+    transit_station_catalog_document_limits limits;
+    bool retired;
+} transit_station_catalog_document_declaration;
+typedef struct transit_station_catalog_document_metadata transit_station_catalog_document_metadata;
+typedef struct transit_station_catalog_document_metadata_view {
+    transit_station_catalog_document_declaration declaration;
+    transit_station_catalog_schema schema;
+} transit_station_catalog_document_metadata_view;
+typedef struct transit_station_catalog_document_original transit_station_catalog_document_original;
+enum { TRANSIT_CATALOG_DOCUMENT_ADMITTED, TRANSIT_CATALOG_DOCUMENT_INITIALIZING,
+       TRANSIT_CATALOG_DOCUMENT_COMPLETE, TRANSIT_CATALOG_DOCUMENT_REJECTED, TRANSIT_CATALOG_DOCUMENT_CANCELLED };
+enum { TRANSIT_CATALOG_DOCUMENT_ADMIT, TRANSIT_CATALOG_DOCUMENT_INSPECT,
+       TRANSIT_CATALOG_DOCUMENT_EXECUTE, TRANSIT_CATALOG_DOCUMENT_CANCEL };
+typedef struct transit_station_catalog_document_progress {
+    bool found, has_resulting;
+    uint32_t phase, reason, partitions, initialized;
+    transit_station_catalog_position position;
+    transit_station_catalog_document_declaration resulting;
+} transit_station_catalog_document_progress;
+typedef struct transit_station_catalog_document_preview {
+    uint32_t reason;
+    bool has_current;
+    transit_station_catalog_position position;
+    transit_station_catalog_document_declaration current;
+} transit_station_catalog_document_preview;
+enum { TRANSIT_CATALOG_DOCUMENT_NO_CONFLICT, TRANSIT_CATALOG_DOCUMENT_NAME_CONFLICT,
+       TRANSIT_CATALOG_DOCUMENT_OBJECT_CONFLICT, TRANSIT_CATALOG_DOCUMENT_STALE_DEFINITION,
+       TRANSIT_CATALOG_DOCUMENT_DEPENDENCY };
+
+transit_sdk_error transit_station_catalog_document_prepare(transit_station_catalog_client *, const transit_station_catalog_document_request *, transit_station_catalog_document_original **out);
+transit_sdk_error transit_station_catalog_document_original_restore(transit_sdk_bytes, transit_station_catalog_document_original **out);
+transit_sdk_error transit_station_catalog_document_original_export(const transit_station_catalog_document_original *, transit_sdk_bytes *out);
+void transit_station_catalog_document_original_destroy(transit_station_catalog_document_original *);
+transit_sdk_error transit_station_catalog_document_lookup(transit_station_catalog_client *, const char *name, uint64_t namespace_id, transit_station_catalog_document_metadata **out);
+transit_sdk_error transit_station_catalog_document_metadata_get(const transit_station_catalog_document_metadata *, const transit_station_catalog_document_metadata_view **out);
+void transit_station_catalog_document_metadata_destroy(transit_station_catalog_document_metadata *);
+transit_sdk_error transit_station_catalog_document_preview_read(transit_station_catalog_client *, const transit_station_catalog_document_original *, transit_station_catalog_document_preview *out);
+transit_sdk_error transit_station_catalog_document_operate(transit_station_catalog_client *, const transit_station_catalog_document_original *, uint32_t command, uint16_t steps, transit_station_catalog_document_progress *out);
+
 /* One active call. Close joins; deferred POSIX cancellation remains masked
  * through output publication. Join users before destroying handles. Failures
  * clear output pointers. Input saved values remain intact on unknown outcomes. */

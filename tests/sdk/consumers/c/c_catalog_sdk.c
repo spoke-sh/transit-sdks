@@ -26,6 +26,72 @@ static transit_station_catalog_metadata *lookup(void) {
 }
 static transit_station_catalog_snapshot *load_snapshot(void) { transit_station_catalog_snapshot *s = NULL; LOAD(snapshot, s, "snapshot.json"); return s; }
 static transit_logical_cell_view atom(transit_logical_atom value) { transit_logical_cell_view out = {.state = TRANSIT_LOGICAL_VALUE, .as.value = {.kind = TRANSIT_VALUE_ATOM, .as.atom = value}}; return out; }
+static transit_station_catalog_document_declaration settle_document(const transit_station_catalog_document_original *original) {
+    transit_station_catalog_document_progress progress;
+    checked(transit_station_catalog_document_operate(client, original, TRANSIT_CATALOG_DOCUMENT_ADMIT, 1, &progress));
+    for (unsigned i = 0; i < 8 && progress.phase != TRANSIT_CATALOG_DOCUMENT_COMPLETE; ++i) {
+        assert(progress.found && (progress.phase == TRANSIT_CATALOG_DOCUMENT_ADMITTED || progress.phase == TRANSIT_CATALOG_DOCUMENT_INITIALIZING));
+        checked(transit_station_catalog_document_operate(client, original, TRANSIT_CATALOG_DOCUMENT_EXECUTE, 1, &progress));
+    }
+    assert(progress.phase == TRANSIT_CATALOG_DOCUMENT_COMPLETE && progress.has_resulting);
+    return progress.resulting;
+}
+static void create_documents(transit_station_catalog_schema schema, uint64_t owner) {
+    schema.object = object - 400; schema.primary_key = NULL; schema.primary_key_count = 0;
+    transit_station_catalog_document_request request = {.kind = TRANSIT_CATALOG_CREATE, .identity = {object - 1000, 1}, .name = "c_notes",
+        .as.create = {owner, &schema}, .policy = {2, TRANSIT_CATALOG_DOCUMENT_VERSIONED, 1, 0, 0, 8, 4, TRANSIT_CATALOG_UTF8_BINARY},
+        .limits = {65536, 4096, 262144, 32, 16, 16}};
+    transit_station_catalog_document_original *original = NULL;
+    checked(transit_station_catalog_document_prepare(client, &request, &original));
+    SAVE(document_original, original, "document.json");
+    transit_station_catalog_document_preview preview;
+    checked(transit_station_catalog_document_preview_read(client, original, &preview));
+    assert(!preview.has_current && preview.reason == TRANSIT_CATALOG_DOCUMENT_NO_CONFLICT);
+    transit_station_catalog_document_progress progress;
+    checked(transit_station_catalog_document_operate(client, original, TRANSIT_CATALOG_DOCUMENT_INSPECT, 1, &progress));
+    assert(!progress.found);
+    transit_station_catalog_document_declaration entry = settle_document(original);
+    assert(entry.interpretation.object.object == schema.object && entry.policy.partitions == 2);
+    transit_station_catalog_document_original_destroy(original);
+}
+static void recover_documents(void) {
+    transit_station_catalog_document_original *saved = NULL;
+    LOAD(document_original, saved, "document.json");
+    transit_station_catalog_document_progress initial;
+    checked(transit_station_catalog_document_operate(client, saved, TRANSIT_CATALOG_DOCUMENT_INSPECT, 1, &initial));
+    assert(initial.found && initial.phase == TRANSIT_CATALOG_DOCUMENT_COMPLETE && initial.initialized == 2);
+    transit_station_catalog_document_metadata *metadata = NULL;
+    checked(transit_station_catalog_document_lookup(client, "c_notes", 1, &metadata));
+    const transit_station_catalog_document_metadata_view *view;
+    checked(transit_station_catalog_document_metadata_get(metadata, &view));
+    assert(view->schema.object == object - 400 && view->schema.column_count == 2 && !view->schema.primary_key_count);
+    transit_station_catalog_document_request request = {.kind = TRANSIT_CATALOG_ALTER, .identity = {object - 1001, 1}, .name = "c_notes",
+        .as.expected = view->declaration.interpretation, .policy = view->declaration.policy, .limits = view->declaration.limits};
+    transit_station_catalog_document_metadata_destroy(metadata);
+    request.limits.read_steps += 1;
+    transit_station_catalog_document_original *work = NULL;
+    checked(transit_station_catalog_document_prepare(client, &request, &work));
+    transit_station_catalog_document_declaration entry = settle_document(work);
+    transit_station_catalog_document_original_destroy(work);
+    assert(entry.limits.read_steps == request.limits.read_steps && entry.interpretation.revision == 2);
+    request.kind = TRANSIT_CATALOG_RENAME; request.identity.operation -= 1;
+    request.as.rename.expected = entry.interpretation; request.as.rename.name = "c_notes_old";
+    checked(transit_station_catalog_document_prepare(client, &request, &work));
+    entry = settle_document(work);
+    transit_station_catalog_document_original_destroy(work);
+    assert(!strcmp(entry.name, "c_notes_old"));
+    request.kind = TRANSIT_CATALOG_DROP; request.identity.operation -= 1;
+    request.name = "c_notes_old"; request.as.expected = entry.interpretation;
+    checked(transit_station_catalog_document_prepare(client, &request, &work));
+    entry = settle_document(work);
+    transit_station_catalog_document_original_destroy(work);
+    assert(entry.retired && entry.interpretation.revision == 4);
+    checked(transit_station_catalog_document_lookup(client, request.name, 1, &metadata));
+    assert(!metadata);
+    checked(transit_station_catalog_document_operate(client, saved, TRANSIT_CATALOG_DOCUMENT_EXECUTE, 1, &initial));
+    assert(initial.resulting.interpretation.revision == 1 && !initial.resulting.retired);
+    transit_station_catalog_document_original_destroy(saved);
+}
 int main(int argc, char **argv) {
     assert(argc == 12); setvbuf(stdout, NULL, _IOLBF, 0); assert(!strcmp(argv[1], "c")); base = 0; object = UINT64_MAX - 1; directory = argv[9];
     transit_sdk_config config = transit_sdk_growing_config(argv[2]); config.timeout_ms = 10000;
@@ -39,6 +105,7 @@ int main(int argc, char **argv) {
             transit_station_catalog_namespace_page *page = NULL; checked(transit_station_catalog_namespaces(client, NULL, &page)); const transit_station_catalog_namespace_page_view *p; checked(transit_station_catalog_namespace_page_get(page, &p)); assert(p->count && p->entries[0].id == 1); transit_station_catalog_namespace_page_destroy(page);
             finish(compile("CREATE TABLE c_items (id BIGINT PRIMARY KEY, payload BINARY)", 1, &object));
             transit_station_catalog_metadata *m = lookup(); const transit_station_catalog_metadata_view *v; checked(transit_station_catalog_metadata_get(m, &v)); assert(v->row_count == 0);
+            create_documents(v->schema, connection.role);
             uint8_t payloads[9][32768]; transit_logical_cell_view cells[9][2]; transit_station_catalog_assignment assignments[9][2]; transit_station_catalog_assignments rows[9];
             for (size_t i = 0; i < 9; ++i) {
                 memset(payloads[i], (int)i, sizeof(payloads[i])); cells[i][0] = atom((transit_logical_atom){.kind = TRANSIT_ATOM_SIGNED, .as.signed_value = {(uint64_t)i, 0}});
@@ -56,6 +123,7 @@ int main(int argc, char **argv) {
             transit_station_catalog_reference_destroy(reference); transit_station_catalog_intent_destroy(loaded); transit_station_catalog_saved_intent_destroy(restored); transit_station_catalog_compiled_destroy(work);
             puts("{\"status\":0,\"value\":{\"uncertain\":true}}");
         } else if (!strcmp(args[0], "recover")) {
+            recover_documents();
             transit_station_catalog_reference *reference = NULL; LOAD(reference, reference, "original.json"); transit_station_catalog_observation *observed = NULL; checked(transit_station_catalog_inspect(client, reference, &observed));
             const transit_station_catalog_observation_view *v; checked(transit_station_catalog_observation_get(observed, &v)); assert(v->state == TRANSIT_CATALOG_COMMITTED && v->commit.matched == 9 && v->commit.affected == 9 && v->commit.live_rows == 9); transit_station_catalog_commit original = v->commit;
             transit_station_catalog_observation_destroy(observed); checked(transit_station_catalog_execute(client, reference, 32, &observed)); checked(transit_station_catalog_observation_get(observed, &v)); assert(v->commit.position.next_lsn == original.position.next_lsn && v->commit.affected == 9); transit_station_catalog_observation_destroy(observed); transit_station_catalog_reference_destroy(reference);

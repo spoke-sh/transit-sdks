@@ -73,6 +73,15 @@ inline Schema from(const transit_station_catalog_schema &v) {
     return out;
 }
 
+inline transit_station_catalog_schema native(const Schema &s, std::vector<transit_station_catalog_column> &columns) {
+    require(!s.columns.empty() && s.columns.size() <= 128 && s.primary_key.size() <= s.columns.size());
+    columns.reserve(s.columns.size());
+    for (const auto &c : s.columns) {
+        columns.push_back({c.id, text(c.name), &c.type.native(), c.nullable, cell(c.default_value), characters(c.max_characters),
+                           static_cast<uint32_t>(c.encoding), static_cast<uint32_t>(c.collation)});
+    }
+    return {s.object, s.revision, s.next_column, columns.data(), columns.size(), s.primary_key.data(), s.primary_key.size()};
+}
 inline transit_station_catalog_connection native(const Connection &v) { return {native(v.scope), v.audience, v.branch, v.role.has_value(), v.role.value_or(0)}; }
 inline Connection from(transit_station_catalog_connection v) { return {from(v.scope), v.audience, v.branch, v.has_role ? std::optional<uint64_t>(v.role) : std::nullopt}; }
 template<class T, void (*Destroy)(T *)> class Owned {
@@ -108,6 +117,34 @@ public:
     static SavedIntent copy(const transit_station_catalog_saved_intent *v) { transit_sdk_bytes bytes{}; check(transit_station_catalog_saved_intent_export(v, &bytes)); transit_station_catalog_saved_intent *out = nullptr; check(transit_station_catalog_saved_intent_restore(bytes, &out)); return SavedIntent(out); }
     Bytes save() const { transit_sdk_bytes out{}; check(transit_station_catalog_saved_intent_export(native(), &out)); return detail::copy(out); }
 };
+enum class DocumentCommand : uint32_t { Admit, Inspect, Execute, Cancel };
+using DocumentPolicy = transit_station_catalog_document_policy;
+using DocumentLimits = transit_station_catalog_document_limits;
+using DocumentDeclaration = transit_station_catalog_document_declaration;
+using DocumentProgress = transit_station_catalog_document_progress;
+using DocumentPreview = transit_station_catalog_document_preview;
+struct CreateDocument { uint64_t owner; Schema schema; DocumentPolicy policy; DocumentLimits limits; };
+struct AlterDocument { Interpretation expected; DocumentPolicy policy; DocumentLimits limits; };
+struct RenameDocument { Interpretation expected; std::string name; };
+struct DropDocument { Interpretation expected; };
+using DocumentChange = std::variant<CreateDocument, AlterDocument, RenameDocument, DropDocument>;
+
+class DocumentOriginal : public detail::Owned<transit_station_catalog_document_original, transit_station_catalog_document_original_destroy> {
+    using Base = detail::Owned<transit_station_catalog_document_original, transit_station_catalog_document_original_destroy>;
+public:
+    using Base::Base;
+    static DocumentOriginal restore(const Bytes &bytes) {
+        transit_station_catalog_document_original *value = nullptr;
+        check(transit_station_catalog_document_original_restore(bytes_view(bytes), &value));
+        return DocumentOriginal(value);
+    }
+    Bytes save() const {
+        transit_sdk_bytes value{};
+        check(transit_station_catalog_document_original_export(native(), &value));
+        return detail::copy(value);
+    }
+};
+struct DocumentMetadata { DocumentDeclaration declaration; Schema schema; };
 class Reference : public detail::Owned<transit_station_catalog_reference, transit_station_catalog_reference_destroy> {
     using Base = detail::Owned<transit_station_catalog_reference, transit_station_catalog_reference_destroy>;
 public:
@@ -312,9 +349,9 @@ public:
         std::visit([&](const auto &v) {
             using T = std::decay_t<decltype(v)>; auto &out = value.action;
             if constexpr (std::is_same_v<T, Create>) {
-                out.kind = TRANSIT_CATALOG_CREATE; const auto &s = v.schema; require(!s.columns.empty() && s.columns.size() <= 128 && s.primary_key.size() <= s.columns.size());
-                for (const auto &c : s.columns) columns_.push_back({c.id, text(c.name), &c.type.native(), c.nullable, cell(c.default_value), characters(c.max_characters), static_cast<uint32_t>(c.encoding), static_cast<uint32_t>(c.collation)});
-                schema_ = {s.object, s.revision, s.next_column, columns_.data(), columns_.size(), s.primary_key.data(), s.primary_key.size()}; out.as.create = {&schema_, v.if_not_exists};
+                out.kind = TRANSIT_CATALOG_CREATE;
+                schema_ = native(v.schema, columns_);
+                out.as.create = {&schema_, v.if_not_exists};
             } else if constexpr (std::is_same_v<T, Alter>) { out.kind = TRANSIT_CATALOG_ALTER; out.as.alter = {v.basis.native(), change(v.change)}; }
             else if constexpr (std::is_same_v<T, Rename>) { out.kind = TRANSIT_CATALOG_RENAME; out.as.rename = {v.basis.native(), text(v.name)}; }
             else if constexpr (std::is_same_v<T, Drop>) { out.kind = TRANSIT_CATALOG_DROP; out.as.drop = {v.basis ? v.basis->native() : nullptr, v.if_exists}; }

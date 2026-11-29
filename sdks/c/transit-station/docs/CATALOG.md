@@ -14,9 +14,20 @@ authenticated subject and observed policy revision. Lookup returns an owned
 metadata handle or NULL. Its basis includes the complete connection, namespace,
 name, stable object, definition revision, content digest and schema fingerprint.
 Changing a definition makes the old basis stale; reusing a name cannot retarget
-saved work. Namespace administration, dependency controls and named KV/Document
-publication use their owning public interfaces and have no typed catalog wrappers
-in this package.
+saved work. Namespace administration, dependency controls and named KV publication
+use their owning public interfaces.
+
+For a partitioned Document collection, pass a named create, alter, rename or drop
+request to `transit_station_catalog_document_prepare`. A create request includes
+its owner, schema, partition key, merge profile and read/write limits. Persist
+the returned original with `transit_station_catalog_document_original_export`
+before admission. After client or process replacement, restore those bytes and
+call `transit_station_catalog_document_operate` with the inspect command.
+`found` distinguishes an absent original. Admission and bounded execution expose
+the accepted phase, partition initialization count and resulting definition.
+Rename and drop use the exact interpretation from a prior declaration.
+`transit_station_catalog_document_lookup` returns an owned declaration and
+schema. Its view remains valid until you destroy the metadata handle.
 
 `compile_sql` accepts SQL, an operation/namespace identity, dialect and ingestion
 mode. Supply a new stable object identity for CREATE. `prepare` accepts a typed

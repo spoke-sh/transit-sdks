@@ -43,6 +43,11 @@ struct transit_station_catalog_snapshot_metadata {
     transit_station_catalog_snapshot_metadata_view value{};
     std::unique_ptr<transit_station_catalog_snapshot> snapshot;
 };
+struct transit_station_catalog_document_original : CatalogSaved { using CatalogSaved::CatalogSaved; };
+struct transit_station_catalog_document_metadata {
+    transit::sdk::logical_detail::Arena arena;
+    transit_station_catalog_document_metadata_view value{};
+};
 namespace transit::sdk::catalog_detail {
 using namespace internal;
 using logical_detail::Json;
@@ -81,6 +86,20 @@ using Acquisition = transit_station_catalog_snapshot_acquisition;
 using Snapshot = transit_station_catalog_snapshot;
 using SnapshotStatus = transit_station_catalog_snapshot_status;
 using SnapshotMetadata = transit_station_catalog_snapshot_metadata;
+using DocumentRequest = transit_station_catalog_document_request;
+using DocumentOriginal = transit_station_catalog_document_original;
+using DocumentMetadata = transit_station_catalog_document_metadata;
+using DocumentDeclaration = transit_station_catalog_document_declaration;
+using DocumentPolicy = transit_station_catalog_document_policy;
+using DocumentLimits = transit_station_catalog_document_limits;
+using DocumentProgress = transit_station_catalog_document_progress;
+using DocumentPreview = transit_station_catalog_document_preview;
+Json document_expected(const DocumentRequest &);
+Json document_prepare(const DocumentRequest &);
+std::unique_ptr<DocumentOriginal> document_original(const Json &);
+std::unique_ptr<DocumentMetadata> document_metadata(const Json &, Connection, const std::string &, uint64_t);
+DocumentProgress document_progress(const Json &, const DocumentOriginal &);
+DocumentPreview document_preview(const Json &, const DocumentOriginal &);
 constexpr size_t max_action = TRANSIT_SDK_STATION_CATALOG_ACTION_BYTES;
 constexpr size_t max_result = TRANSIT_SDK_STATION_CATALOG_LINE_BYTES;
 constexpr size_t max_intent = TRANSIT_SDK_STATION_CATALOG_INTENT_BYTES;
