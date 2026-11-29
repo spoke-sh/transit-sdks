@@ -13,12 +13,38 @@ from transit_client._native import Library, encode, seed
 from transit_client._worker import Worker, owned_await
 from transit_client.errors import IncompatibleNative, UnsupportedCapability, native_error
 from transit_client.types import integer, owned_bytes
-from .document import DocumentReference
-from .turn import ReadVersion
 from . import logical_values as logical
 from .logical_values import Descriptor as Type, Atom as Scalar, Cell as Cell
 from .catalog_values import Scope, Schema
 from . import catalog_values as catalog
+
+@dataclass(frozen=True, slots=True)
+class ReadVersion:
+    pid: int
+    input: int
+    index: int
+    def __post_init__(self) -> None:
+        integer(self.pid, 'pid')
+        integer(self.input, 'input')
+        integer(self.index, 'index', minimum=0, maximum=255)
+    def _wire(self) -> dict[str, int]:
+        return {'pid': self.pid, 'input': self.input, 'index': self.index}
+
+
+@dataclass(frozen=True, slots=True)
+class DocumentReference:
+    resource: ResourceRef
+    document: int
+    epoch: int
+    type_revision: int
+    revision: int
+    def __post_init__(self) -> None:
+        if not isinstance(self.resource, ResourceRef): raise TypeError('Expected ResourceRef')
+        integer(self.document, 'Document ID', maximum=(1 << 64) - 1)
+        integer(self.epoch, 'epoch', maximum=(1 << 64) - 1)
+        integer(self.revision, 'revision', minimum=0, maximum=(1 << 64) - 1)
+        integer(self.type_revision, 'type revision', maximum=(1 << 32)-1)
+
 
 class Aggregate(Enum):
     ROWS = 'rows'

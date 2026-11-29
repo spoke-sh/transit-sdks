@@ -3,11 +3,11 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 from enum import Enum
 from pathlib import Path
-from typing import Any, Awaitable, Callable, Generic, TypeVar
+from typing import Any, Generic, TypeVar
 from transit_client import ResourceRef
 from transit_client._native import Library, encode
 from transit_client._worker import Worker
-from transit_client.errors import Closed, IncompatibleNative
+from transit_client.errors import IncompatibleNative
 from transit_client.types import integer, owned_bytes
 from .models import Codec
 
@@ -204,83 +204,3 @@ class HttpReplyCodec(Generic[T]):
         if data[:4] in (b'HTR1', b'HTF1', b'HTK1'):
             return decode_http_reply(self.realm, data, native_directory=self.native_directory)
         return self.application.decode(data)
-
-
-class HttpReplayPolicy(Enum):
-    CAPTURED = 'captured'
-    REQUIRE_UNREDACTED = 'require_unredacted'
-
-
-class HttpPartKind(Enum):
-    REQUEST_TEMPLATE = 'request_template'
-    REQUEST_HEAD = 'request_head'
-    REQUEST_BODY = 'request_body'
-    RESPONSE_HEAD = 'response_head'
-    RESPONSE_BODY = 'response_body'
-    RESPONSE_TRAILERS = 'response_trailers'
-    TIMING = 'timing'
-    OMISSION = 'omission'
-    COMPLETION = 'completion'
-
-
-@dataclass(frozen=True, slots=True)
-class HttpPart:
-    kind: HttpPartKind
-    data: bytes = field(repr=False)
-    complete: bool
-
-
-def _part(value: dict[str, Any] | None, complete: bool) -> HttpPart | None:
-    if value is None:
-        if not complete:
-            raise IncompatibleNative('HTTP reader ended without verified completion')
-        return None
-    if type(value['complete']) is not bool:
-        raise IncompatibleNative('Invalid HTTP completion flag')
-    return HttpPart(HttpPartKind(value['kind']), owned_bytes(bytes.fromhex(value['bytes']), 256), value['complete'])
-
-
-class HttpReader:
-    def __init__(self, identity: int, call: Callable[[object], dict[str, Any]]) -> None:
-        self._identity, self._call, self._closed = identity, call, False
-        self._complete = False
-
-    @property
-    def complete(self) -> bool: return self._complete
-
-    def read(self) -> HttpPart | None:
-        if self._closed: raise Closed('HTTP reader is closed')
-        part = _part(self._call({'next': self._identity})['part'], self.complete)
-        if part is not None: self._complete = part.complete
-        return part
-
-    def close(self) -> None:
-        if not self._closed:
-            self._call({'close': self._identity})
-            self._closed = True
-
-    def __enter__(self) -> HttpReader: return self
-    def __exit__(self, *_: object) -> None: self.close()
-
-
-class AsyncHttpReader:
-    def __init__(self, identity: int, call: Callable[[object], Awaitable[dict[str, Any]]]) -> None:
-        self._identity, self._call, self._closed = identity, call, False
-        self._complete = False
-
-    @property
-    def complete(self) -> bool: return self._complete
-
-    async def read(self) -> HttpPart | None:
-        if self._closed: raise Closed('HTTP reader is closed')
-        part = _part((await self._call({'next': self._identity}))['part'], self.complete)
-        if part is not None: self._complete = part.complete
-        return part
-
-    async def aclose(self) -> None:
-        if not self._closed:
-            await self._call({'close': self._identity})
-            self._closed = True
-
-    async def __aenter__(self) -> AsyncHttpReader: return self
-    async def __aexit__(self, *_: object) -> None: await self.aclose()

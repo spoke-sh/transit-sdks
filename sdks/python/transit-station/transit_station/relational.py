@@ -1,7 +1,7 @@
 """Owned interactive Table relations; shared Zig code owns query semantics."""
 from __future__ import annotations
 import ctypes as c
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 import json
 from pathlib import Path
 import secrets
@@ -10,13 +10,21 @@ from typing import Any, Callable, Literal, TypeVar, cast
 from transit_client._native import Library, encode, seed
 from transit_client._worker import Worker, owned_await
 from transit_client.errors import IncompatibleNative, UnsupportedCapability, native_error
-from transit_client.types import integer
+from transit_client.types import integer, owned_bytes
 from .catalog_values import Connection, Basis, Snapshot, Position, ObjectIdentity
 from . import catalog_values as v
-from .table import RowIdentity
 from .logical_values import Descriptor, ScalarType, DecimalType, TimestampType, field_from_wire, atom_from_wire
 
 T = TypeVar('T')
+
+
+@dataclass(frozen=True, slots=True)
+class RowIdentity:
+    data: bytes = field(repr=False)
+    def __post_init__(self) -> None:
+        object.__setattr__(self, 'data', owned_bytes(self.data, 20))
+        if len(self.data) != 20: raise ValueError('Expected a 20-byte row identity')
+
 
 
 def fresh_id() -> str:
