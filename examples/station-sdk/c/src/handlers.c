@@ -23,7 +23,7 @@ static transit_sdk_error load(transit_station_turn *turn, const char *key, bool 
     return e;
 }
 static transit_sdk_error save(transit_station_turn *turn, const char *key, uint64_t value) {
-    uint8_t data[8];
+    uint8_t data[12];
     size_t n;
     transit_station_codec codec = transit_example_u64_codec();
     TRY(codec.encode(codec.context, &value, data, sizeof(data), &n));

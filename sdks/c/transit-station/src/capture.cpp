@@ -17,7 +17,7 @@ struct transit_station_replay {
     transit_capture_coverage coverage{};
     uint32_t next = 0;
     uint64_t bytes = 0;
-    bool closed = false, poisoned = false;
+    bool closed = false, poisoned = false, completed = false;
     std::mutex mutex;
     explicit transit_station_replay(transit_station_catalog_client *c) : client(c) { retain_catalog(c); }
     ~transit_station_replay() { release_catalog(client); }
@@ -48,7 +48,7 @@ transit_capture_protocol protocol(const Json &original) {
 }
 void check_declaration(const Json &v) {
     validate("CaptureAction", tag("create", v));
-    current(v.at("definition").string().c_str());
+    current(v.at("definition"));
     (void)protocol(v);
     for (const char *key : {"id", "namespace", "pid", "deadline_ms"})
         (void)ld::wide(v.at(key), false);
@@ -308,10 +308,10 @@ transit_sdk_error transit_station_replay_read(transit_station_replay *reader, tr
     return boundary([&] {
         require(reader && out, "replay-read");
         std::lock_guard guard(reader->mutex);
-        if (reader->closed || reader->poisoned)
+        if (reader->closed || reader->poisoned || reader->completed)
             fail(TRANSIT_SDK_CLOSED, "replay-reader");
-        const auto result = reader->call(tag("next", reader->scope));
         try {
+            const auto result = reader->call(tag("next", reader->scope));
             transit_replay_item item{};
             item.protocol = reader->protocol;
             const std::string_view protocol_name = item.protocol == TRANSIT_CAPTURE_HTTP ? "http" : "grpc";
@@ -342,6 +342,7 @@ transit_sdk_error transit_station_replay_read(transit_station_replay *reader, tr
                     terminal.at("status").number(item.protocol == TRANSIT_CAPTURE_HTTP ? 599 : 16));
                 require(item.protocol != TRANSIT_CAPTURE_HTTP || item.status >= 200, "replay-http-status");
                 item.complete = true;
+                reader->completed = true;
             }
             *out = item;
         } catch (...) {

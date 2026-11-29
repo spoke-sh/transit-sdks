@@ -32,7 +32,7 @@ static void create_documents(cat::Client &client, uint64_t owner) {
     auto schema = client.lookup(name)->schema();
     schema.object = object - 400;
     schema.primary_key.clear();
-    cat::DocumentPolicy policy{2, TRANSIT_CATALOG_DOCUMENT_CAUSAL_CRDT, 1, 0, 0, 8, 4, TRANSIT_CATALOG_ASCII_CI};
+    cat::DocumentPolicy policy{2, TRANSIT_CATALOG_DOCUMENT_CAUSAL_CRDT, 1, 0, 0, 8, 4, TRANSIT_CATALOG_ASCII_CI, TRANSIT_CATALOG_DOCUMENT_TREE};
     cat::DocumentLimits limits{65536, 4096, 262144, 32, 16, 16};
     auto original = client.prepare_document("cpp_notes", {object-1000, 1}, cat::CreateDocument{owner, schema, policy, limits});
     save(original, "document.json");

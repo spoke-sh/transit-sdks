@@ -63,7 +63,6 @@ uint32_t choice(const Json &v, std::initializer_list<const char *> names) {
     const auto &text = v.string(); uint32_t i = 0; for (const auto *name : names) { if (text == name) return i; ++i; }
     fail(TRANSIT_SDK_INVALID_ARGUMENT, "catalog-response-tag");
 }
-void current(const Json &v) { require(v.string() == STATION_ABI_DEFINITION, "catalog-response-definition"); }
 template<size_t N> void string(const Json &v, char (&out)[N]) {
     const auto &text = v.string(); require(!text.empty() && text.size() < N && text.find('\0') == std::string::npos, "catalog-response-string");
     std::copy(text.begin(), text.end(), out); out[text.size()] = 0;
@@ -146,6 +145,7 @@ Schema decode_schema(const Json &input, Arena &a) {
     const auto &keys = v.at("primary_key").array(out.column_count); auto *owned_keys = a.array<uint64_t>(keys.size()); out.primary_key = owned_keys; out.primary_key_count = keys.size();
     for (size_t i = 0; i < keys.size(); ++i) owned_keys[i] = full(keys[i]); return out;
 }} // namespace
+void current(const Json &v) { require(v.string() == STATION_ABI_DEFINITION, "catalog-response-definition"); }
 Scope decode_scope(const Json &value) { return scope(value); }
 Interpretation decode_interpretation(const Json &value) { return interpretation(value); }
 Connection decode_connection(const Json &value) { return connection(value); }

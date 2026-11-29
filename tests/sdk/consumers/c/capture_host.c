@@ -170,6 +170,8 @@ static void replay(transit_station_catalog_client *client, transit_station_captu
     checked(transit_station_replay_read(reader, &terminal));
     assert(next == count && heads == count && terminal.complete && terminal.status == status &&
            terminal.coverage.members == coverage.members && !memcmp(terminal.coverage.chain.bytes, chain.bytes, 32));
+    transit_replay_item after = {0};
+    assert(transit_station_replay_read(reader, &after).kind == TRANSIT_SDK_CLOSED && !after.complete);
     checked(transit_station_replay_close(reader));
     transit_station_replay_destroy(reader);
     free((void *)expected.data);

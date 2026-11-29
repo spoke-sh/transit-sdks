@@ -81,7 +81,7 @@ transit_station_operation operation(const Json &v) {
             ld::wide(v.at("operation"), false)};
 }
 transit_station_partition partition(const Json &v) {
-    current(v.at("definition").string().c_str());
+    current(v.at("definition"));
     return {decode_interpretation(v.at("interpretation")), static_cast<uint32_t>(v.at("partition").number(UINT32_MAX))};
 }
 transit_station_message_origin origin(const Json &v) {
@@ -184,7 +184,9 @@ transit_sdk_error transit_station_binding_restore(transit_sdk_bytes saved, trans
         const auto &actor = binding->original.at("actor");
         const auto &activation = binding->original.at("activation");
         const auto &connection = actor.at("connection");
-        current(actor.at("definition").string().c_str());
+        current(actor.at("definition"));
+        const auto &table_name = actor.at("table_name").string();
+        require(!table_name.empty() && table_name.find('\0') == std::string::npos, "station-table-name");
         const auto realm = connection.at("scope").at("realm").number(TRANSIT_CLIENT_MAX_COUNTER, false);
         const auto principal = connection.at("principal").number(TRANSIT_CLIENT_MAX_COUNTER);
         require(ld::wide(activation.at("realm"), false) == realm && ld::wide(activation.at("principal")) == principal &&
@@ -572,7 +574,7 @@ transit_sdk_error transit_station_turn_waiting(transit_station_turn *turn, uint6
         const auto &v = result.at("waiting");
         if (v.is_null())
             return;
-        current(v.at("definition").string().c_str());
+        current(v.at("definition"));
         require(v.at("version").number(1, false) == 1, "station-wait-version");
         transit_station_wait value{};
         const auto &phase = v.at("phase").string();

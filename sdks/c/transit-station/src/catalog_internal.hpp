@@ -119,6 +119,7 @@ bool same_scope(Scope, Scope);
 bool same_position(Position, Position);
 std::string name(const char *);
 void current(const char *);
+void current(const Json &);
 Json scope_wire(Scope);
 Json connection_wire(Connection, uint64_t principal);
 Json position_wire(Position);
