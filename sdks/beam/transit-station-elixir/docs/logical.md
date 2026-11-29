@@ -26,8 +26,8 @@ Use Elixir atoms for scalar type names and tuple tags; use binaries for names,
 UTF-8 data, JSON text and arbitrary bytes. Integers retain exact 128-bit logical
 ranges. Explicit `:float32`/`:float64` tags preserve width and signed-zero bits.
 `%Field{}` defaults to nonnullable and nonoptional; `%Element{}` defaults to
-nonnullable. `%Alternative{counter, replica, value}` requires an ordered positive
-uint64 dot when encoded. Missing, null, source type error, present value and
+nonnullable. `%Alternative{counter, replica, ordinal, value}` carries one exact
+assignment identity. Missing, null, source type error, present value and
 conflict retain their separate meanings.
 
 The shared codec enforces descriptor depth/node/name and cell depth/node/data
@@ -44,3 +44,7 @@ result columns preserve the constraint. Wire descriptors require
 `max_characters`, using `null` for an unbounded field; missing or invalid
 metadata is rejected. Local descriptor codecs validate this metadata; shared
 Zig owns validation of values against the declared schema.
+
+Conflict identities preserve a positive u64 counter, the full 128-bit replica ID
+and a u16 operation ordinal. A zero checkpoint replica has ordinal zero. The
+wire carries the counter and replica as decimal strings and the ordinal as a JSON number.

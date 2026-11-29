@@ -72,8 +72,8 @@ def oracle(binary, target, environment):
                 check('t', {'list': {'type': typ, 'nullable': True}}, supported=False)
                 check('c', {'value': {'list': [cell]}}, supported=False)
             for value in (cell, {'missing': {}}, {'null': {}}, {'type_error': 'utf8'}, {'conflict': [
-                {'counter': '9007199254740993', 'replica': '18446744073709551615', 'value': cell},
-                {'counter': '18446744073709551615', 'replica': '1', 'value': {'null': {}}}]}):
+                {'counter': '9007199254740993', 'replica': '340282366920938463463374607431768211455', 'ordinal': 65535, 'value': cell},
+                {'counter': '18446744073709551615', 'replica': '1', 'ordinal': 0, 'value': {'null': {}}}]}):
                 check('c', value, supported=supported or next(iter(value)) in ('missing', 'null', 'type_error'))
         child.stdin.close()
         assert child.wait(timeout=10) == 0

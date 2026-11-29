@@ -27,8 +27,8 @@ intervenes. Intervals use `Interval(months:, days:, nanos:)`. Floating atoms req
 a finite `Float` with explicit width 32 or 64, preserve signed zero, and reject
 float32 overflow. UUIDs contain exactly 16 binary bytes.
 
-Conflicts contain two to eight `Alternative(counter:, replica:, value:)` values
-in strictly increasing positive uint64 dot order. Alternatives contain null,
+Conflicts contain two to eight `Alternative(counter:, replica:, ordinal:, value:)` values
+in strictly increasing counter, replica and ordinal order. Alternatives contain null,
 source type error or present values and share the owning cell's nesting depth.
 Missing and conflict remain distinct from SQL null.
 
@@ -51,3 +51,7 @@ result columns preserve the constraint. Wire descriptors require
 `max_characters`, using `null` for an unbounded field; missing or invalid
 metadata is rejected. Local descriptor codecs validate this metadata; shared
 Zig owns validation of values against the declared schema.
+
+Conflict identities preserve a positive u64 counter, the full 128-bit replica ID
+and a u16 operation ordinal. A zero checkpoint replica has ordinal zero. The
+wire carries the counter and replica as decimal strings and the ordinal as a JSON number.

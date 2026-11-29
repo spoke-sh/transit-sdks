@@ -113,6 +113,7 @@ export type Cell =
       readonly alternatives: readonly {
         readonly counter: bigint;
         readonly replica: bigint;
+        readonly ordinal: number;
         readonly cell:
           | Exclude<Cell, { state: "missing" | "null" } | { state: "conflict" }>
           | { readonly state: "null" };
@@ -335,24 +336,33 @@ export function decodeAtom(value: WireAtom, budget = new Budget(65536)): Atom {
     value: exact(text as string),
   };
 }
-function conflictOrder(length: number): (counter: bigint, replica: bigint) => void {
+function conflictOrder(
+  length: number,
+): (counter: bigint, replica: bigint, ordinal: number) => void {
   if (length < 2 || length > 8) throw new TypeError("Expected two to eight conflict alternatives");
   let previousCounter = 0n;
   let previousReplica = 0n;
-  return (counter, replica) => {
+  let previousOrdinal = 0;
+  return (counter, replica, ordinal) => {
     if (
       typeof counter !== "bigint" ||
       typeof replica !== "bigint" ||
       counter <= 0n ||
       counter >= 1n << 64n ||
-      replica <= 0n ||
-      replica >= 1n << 64n ||
+      replica < 0n ||
+      replica >= 1n << 128n ||
+      !Number.isInteger(ordinal) ||
+      ordinal < 0 ||
+      ordinal > 65535 ||
+      (replica === 0n && ordinal !== 0) ||
       counter < previousCounter ||
-      (counter === previousCounter && replica <= previousReplica)
+      (counter === previousCounter &&
+        (replica < previousReplica || (replica === previousReplica && ordinal <= previousOrdinal)))
     )
       throw new TypeError("Expected increasing positive conflict dots");
     previousCounter = counter;
     previousReplica = replica;
+    previousOrdinal = ordinal;
   };
 }
 export function encodeCell(value: Cell, budget = new Budget(65536), depth = 0): WireCell {
@@ -368,12 +378,13 @@ export function encodeCell(value: Cell, budget = new Budget(65536), depth = 0): 
       const dot = conflictOrder(value.alternatives.length);
       return {
         conflict: value.alternatives.map((item) => {
-          dot(item.counter, item.replica);
+          dot(item.counter, item.replica, item.ordinal);
           if (!["null", "type_error", "value"].includes(item.cell.state))
             throw new TypeError("Invalid conflict alternative");
           return {
             counter: numberText(item.counter),
             replica: numberText(item.replica),
+            ordinal: item.ordinal,
             value: encodeCell(item.cell, budget, depth) as Exclude<
               WireCell,
               { missing: unknown } | { conflict: unknown }
@@ -437,12 +448,13 @@ export function decodeCell(value: WireCell, budget = new Budget(65536), depth = 
       alternatives: value.conflict.map((item) => {
         const counter = exact(item.counter),
           replica = exact(item.replica);
-        dot(counter, replica);
+        dot(counter, replica, item.ordinal);
         if ("missing" in item.value || "conflict" in item.value)
           throw new TypeError("Invalid conflict alternative");
         return {
           counter,
           replica,
+          ordinal: item.ordinal,
           cell: decodeCell(item.value, budget, depth) as Cell & {
             state: "null" | "type_error" | "value";
           },

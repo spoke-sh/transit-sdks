@@ -513,7 +513,8 @@ pub enum AlternativeValue {
 #[derive(Clone, Debug, PartialEq)]
 pub struct Alternative {
     pub counter: u64,
-    pub replica: u64,
+    pub replica: u128,
+    pub ordinal: u16,
     pub value: AlternativeValue,
 }
 #[derive(Clone, Debug, PartialEq)]
@@ -545,10 +546,10 @@ impl Cell {
                 let mut previous = None;
                 let values=alternatives.iter().map(|entry| {
                     budget.child(depth)?;
-                    if entry.counter==0 || entry.replica==0 || previous.is_some_and(|prior|prior>=(entry.counter,entry.replica)) {return Err(invalid());}
-                    previous=Some((entry.counter,entry.replica));
+                    if entry.counter==0 || (entry.replica==0 && entry.ordinal!=0) || previous.is_some_and(|prior|prior>=(entry.counter,entry.replica,entry.ordinal)) {return Err(invalid());}
+                    previous=Some((entry.counter,entry.replica,entry.ordinal));
                     let value=match &entry.value { AlternativeValue::Null => json!({"null":{}}),AlternativeValue::TypeError(kind)=>json!({"type_error":kind.name()}),AlternativeValue::Value(value)=>json!({"value":value.encode(budget,depth)?}) };
-                    Ok(json!({"counter":entry.counter.to_string(),"replica":entry.replica.to_string(),"value":value}))
+                    Ok(json!({"counter":entry.counter.to_string(),"replica":entry.replica.to_string(),"ordinal":entry.ordinal,"value":value}))
                 }).collect::<Result<Vec<_>>>()?;
                 json!({"conflict":values})
             }
@@ -579,16 +580,20 @@ impl Cell {
                         .iter()
                         .map(|entry| {
                             budget.child(depth)?;
-                            object(entry, &["counter", "replica", "value"])?;
+                            object(entry, &["counter", "replica", "ordinal", "value"])?;
                             let counter = exact::<u64>(&entry["counter"])?;
-                            let replica = exact::<u64>(&entry["replica"])?;
+                            let replica = exact::<u128>(&entry["replica"])?;
+                            let ordinal =
+                                u16::try_from(entry["ordinal"].as_u64().ok_or_else(malformed)?)
+                                    .map_err(|_| malformed())?;
                             if counter == 0
-                                || replica == 0
-                                || previous.is_some_and(|prior| prior >= (counter, replica))
+                                || (replica == 0 && ordinal != 0)
+                                || previous
+                                    .is_some_and(|prior| prior >= (counter, replica, ordinal))
                             {
                                 return Err(malformed());
                             }
-                            previous = Some((counter, replica));
+                            previous = Some((counter, replica, ordinal));
                             let (kind, value) = variant(&entry["value"])?;
                             let value = match kind {
                                 "null" => {
@@ -606,6 +611,7 @@ impl Cell {
                             Ok(Alternative {
                                 counter,
                                 replica,
+                                ordinal,
                                 value,
                             })
                         })
@@ -716,12 +722,14 @@ mod tests {
             let conflict = Cell::Conflict(vec![
                 Alternative {
                     counter: 1,
-                    replica: u64::MAX,
+                    replica: u128::MAX,
+                    ordinal: 65535,
                     value: AlternativeValue::TypeError(kind),
                 },
                 Alternative {
                     counter: u64::MAX,
                     replica: 1,
+                    ordinal: 0,
                     value: AlternativeValue::Null,
                 },
             ]);
@@ -854,11 +862,13 @@ mod tests {
             Alternative {
                 counter: 1,
                 replica: 1,
+                ordinal: 0,
                 value: AlternativeValue::Null,
             },
             Alternative {
                 counter: u64::MAX,
-                replica: u64::MAX,
+                replica: u128::MAX,
+                ordinal: 65535,
                 value: AlternativeValue::Value(CellValue::Atom(Atom::Boolean(true))),
             },
         ]);
@@ -872,6 +882,7 @@ mod tests {
         let mut invalid = conflict.wire().unwrap();
         invalid["conflict"][1]["counter"] = json!("1");
         invalid["conflict"][1]["replica"] = json!("1");
+        invalid["conflict"][1]["ordinal"] = json!(0);
         assert!(Cell::parse(&invalid).is_err());
         invalid["conflict"][1]["counter"] = json!("2");
         invalid["conflict"][1]["value"] = json!({"missing":{}});

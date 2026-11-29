@@ -42,7 +42,7 @@ Cells keep `missing`, `null`, `{type_error, LogicalKind}`, `{value, Value}` and
 
 JSON text remains a typed logical value; ordinary UTF-8 values are not implicitly
 JSON. A conflict has two to eight `#transit_logical_alternative{counter, replica,
-value}` entries ordered strictly by their positive uint64 `(counter, replica)`
+ordinal, value}` entries ordered strictly by their lexicographic `(counter, replica, ordinal)`
 dots. An alternative contains null, source type error or a present value; it
 cannot itself be missing or another conflict. Nested values may contain distinct
 cell states; Table admission separately validates which are storable.
@@ -77,3 +77,7 @@ result columns preserve the constraint. Wire descriptors require
 `max_characters`, using `null` for an unbounded field; missing or invalid
 metadata is rejected. Local descriptor codecs validate this metadata; shared
 Zig owns validation of values against the declared schema.
+
+Conflict identities preserve a positive u64 counter, the full 128-bit replica ID
+and a u16 operation ordinal. A zero checkpoint replica has ordinal zero. The
+wire carries the counter and replica as decimal strings and the ordinal as a JSON number.

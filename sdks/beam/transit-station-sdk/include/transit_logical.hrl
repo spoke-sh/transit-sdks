@@ -2,5 +2,5 @@
 -define(TRANSIT_LOGICAL_HRL, true).
 -record(transit_logical_field, {name :: binary(), type, nullable = false :: boolean(), optional = false :: boolean(), max_characters = undefined :: undefined | 1..4294967295}).
 -record(transit_logical_element, {type, nullable = false :: boolean()}).
--record(transit_logical_alternative, {counter :: pos_integer(), replica :: pos_integer(), value}).
+-record(transit_logical_alternative, {counter :: pos_integer(), replica :: non_neg_integer(), ordinal :: 0..65535, value}).
 -endif.

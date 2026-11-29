@@ -84,16 +84,18 @@ module Transit
           super
         end
       end
-      Alternative = Data.define(:counter, :replica, :value) do
-        def initialize(counter:, replica:, value:)
+      Alternative = Data.define(:counter, :replica, :ordinal, :value) do
+        def initialize(counter:, replica:, ordinal:, value:)
           raise ArgumentError, 'Invalid conflict alternative' unless [Null, SourceTypeError, Present].any? { |type| value.is_a?(type) }
-          super(counter: Internal.integer(counter, max: U64_MAX), replica: Internal.integer(replica, max: U64_MAX), value: value)
+          raise ArgumentError, 'Invalid checkpoint ordinal' if replica == 0 && ordinal != 0
+          super(counter: Internal.integer(counter, max: U64_MAX), replica: Internal.integer(replica, min: 0, max: (1 << 128)-1),
+                ordinal: Internal.integer(ordinal, min: 0, max: 65535), value: value)
         end
       end
       Conflict = Data.define(:alternatives) do
         def initialize(alternatives:)
           items = Logical.collection(alternatives, Alternative, 8)
-          raise ArgumentError, 'Expected two to eight increasing conflict dots' unless items.length >= 2 && items.each_cons(2).all? { |a, b| ([a.counter, a.replica] <=> [b.counter, b.replica]) == -1 }
+          raise ArgumentError, 'Expected two to eight increasing conflict dots' unless items.length >= 2 && items.each_cons(2).all? { |a, b| ([a.counter, a.replica, a.ordinal] <=> [b.counter, b.replica, b.ordinal]) == -1 }
           super(alternatives: items)
         end
       end
@@ -273,7 +275,7 @@ module Transit
         when Null then { 'null' => {} }
         when SourceTypeError then { 'type_error' => value.actual.to_s }
         when Conflict
-          { 'conflict' => value.alternatives.map { |a| { 'counter' => a.counter.to_s, 'replica' => a.replica.to_s, 'value' => cell_wire(a.value, budget, depth) } } }
+          { 'conflict' => value.alternatives.map { |a| { 'counter' => a.counter.to_s, 'replica' => a.replica.to_s, 'ordinal' => a.ordinal, 'value' => cell_wire(a.value, budget, depth) } } }
         when Present
           item = value.value
           data = case item
@@ -299,7 +301,7 @@ module Transit
         when 'conflict'
           raise IncompatibleNative, 'Invalid conflict alternatives' unless payload.is_a?(Array) && payload.length.between?(2, 8)
           return Conflict.new(alternatives: payload.map do |item|
-            object(item, %w[counter replica value]); Alternative.new(counter: exact(item.fetch('counter'), 1, U64_MAX), replica: exact(item.fetch('replica'), 1, U64_MAX), value: cell_from_wire(item.fetch('value'), budget, depth))
+            object(item, %w[counter replica ordinal value]); Alternative.new(counter: exact(item.fetch('counter'), 1, U64_MAX), replica: exact(item.fetch('replica'), 0, (1 << 128)-1), ordinal: item.fetch('ordinal'), value: cell_from_wire(item.fetch('value'), budget, depth))
           end)
         when 'value' # Decode below using the same aggregate budget.
         else raise IncompatibleNative, 'Unknown logical cell'

@@ -157,7 +157,7 @@ static void codecs(const char *root) {
         transit_logical_cell_view cell={0}; checked(transit_station_unified_rows_cell(rows,row,col,&cell)); assert(cell.state==row);
         if(row==2)assert(cell.as.type_error==TRANSIT_LOGICAL_MAP);
         if(row==3)scalar(cell.as.value.as.atom,col);
-        if(row==4){assert(cell.as.conflict.size==2);for(size_t i=0;i<2;++i){const transit_logical_alternative *alt=&cell.as.conflict.data[i];assert(alt->counter==UINT64_MAX&&alt->replica==i+1);assert(alt->value.state==(i?TRANSIT_LOGICAL_NULL:TRANSIT_LOGICAL_VALUE));if(!i)scalar(alt->value.as.value.as.atom,col);}}
+        if(row==4){assert(cell.as.conflict.size==2);for(size_t i=0;i<2;++i){const transit_logical_alternative *alt=&cell.as.conflict.data[i];assert(alt->counter==UINT64_MAX&&alt->replica.high==(UINT64_C(1)<<32)&&alt->replica.low==1&&alt->ordinal==i+1);assert(alt->value.state==(i?TRANSIT_LOGICAL_NULL:TRANSIT_LOGICAL_VALUE));if(!i)scalar(alt->value.as.value.as.atom,col);}}
     }
     transit_station_unified_rows_destroy(rows); rows=NULL;
     ipc=fixture(root,"empty.ipc"); checked(transit_station_unified_decode_arrow(columns,6,ipc,0,NULL,&rows)); free((void *)ipc.data); transit_logical_cell_view missing={0}; assert(transit_station_unified_rows_cell(rows,0,0,&missing).kind!=TRANSIT_SDK_OK); transit_station_unified_rows_destroy(rows); rows=NULL;

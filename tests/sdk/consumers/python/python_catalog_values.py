@@ -87,7 +87,7 @@ for value in (l.Missing(), l.Null(), l.SourceTypeError('decimal'), l.SourceTypeE
     l.Present(l.Atom('interval', l.Interval(1, -2, 3000))), l.Present(l.Atom('uuid', bytes(range(16)))),
     l.Present(l.MapValue((l.MapEntry(l.Atom('signed', 1), l.Null()),))),
     l.Present(l.TaggedValue(1, l.Null())), l.Present(l.JsonValue('{"x":1}')),
-    l.Conflict((l.Alternative(1, 1, l.Null()), l.Alternative((1 << 64) - 1, 2, l.Null())))):
+    l.Conflict((l.Alternative(1, 1, 0, l.Null()), l.Alternative((1 << 64) - 1, 2, 0, l.Null())))):
     assert codec.cell_from_wire(codec.cell_wire(value)) == value
 for width in (32, 64):
     value = codec.atom_from_wire(codec.atom_wire(l.Atom('float', -0.0, width)))
@@ -103,17 +103,17 @@ for _ in range(16): nested = l.ListType(l.Element(nested))
 rejects(ValueError, lambda: codec.type_wire(nested))
 
 # Native conflicts share their owning column's depth; map keys consume children.
-deep = l.Conflict((l.Alternative(1, 1, l.Null()), l.Alternative(1, 2, l.Null())))
+deep = l.Conflict((l.Alternative(1, 1, 0, l.Null()), l.Alternative(1, 2, 0, l.Null())))
 for _ in range(15): deep = l.Present(l.SequenceValue('list', (deep,)))
 assert codec.cell_from_wire(codec.cell_wire(deep)) == deep
 rejects(ValueError, lambda: codec.cell_wire(l.Present(l.SequenceValue('list', (deep,)))))
 rejects(ValueError, lambda: codec.cell_from_wire({'value': {'list': [codec.cell_wire(deep)]}}))
-for alternatives in ((), (l.Alternative(1, 1, l.Null()),),
-    (l.Alternative(0, 1, l.Null()), l.Alternative(1, 1, l.Null())),
-    (l.Alternative(1, 1, l.Null()), l.Alternative(1, 1, l.Null())),
-    (l.Alternative(2, 1, l.Null()), l.Alternative(1, 1, l.Null()))):
+for alternatives in ((), (l.Alternative(1, 1, 0, l.Null()),),
+    (l.Alternative(0, 1, 0, l.Null()), l.Alternative(1, 1, 0, l.Null())),
+    (l.Alternative(1, 1, 0, l.Null()), l.Alternative(1, 1, 0, l.Null())),
+    (l.Alternative(2, 1, 0, l.Null()), l.Alternative(1, 1, 0, l.Null()))):
     rejects(ValueError, lambda: codec.cell_wire(l.Conflict(alternatives)))
-    wire = {'conflict': [dict(counter=str(a.counter), replica=str(a.replica), value={'null': {}}) for a in alternatives]}
+    wire = {'conflict': [dict(counter=str(a.counter), replica=str(a.replica), ordinal=a.ordinal, value={'null': {}}) for a in alternatives]}
     rejects(ValueError, lambda: codec.cell_from_wire(wire))
 entries = tuple(l.MapEntry(l.Atom('signed', i), l.Null()) for i in range(32767))
 assert len(codec.cell_wire(l.Present(l.MapValue(entries)))['value']['map']) == 32767

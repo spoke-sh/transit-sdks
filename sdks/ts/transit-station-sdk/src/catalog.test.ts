@@ -117,8 +117,8 @@ test("logical cells preserve source-only mismatch kinds", () => {
     const conflict: Cell = {
       state: "conflict",
       alternatives: [
-        { counter: 1n, replica: (1n << 64n) - 1n, cell },
-        { counter: (1n << 64n) - 1n, replica: 1n, cell: { state: "null" } },
+        { counter: 1n, replica: (1n << 128n) - 1n, ordinal: 65535, cell },
+        { counter: (1n << 64n) - 1n, replica: 1n, ordinal: 0, cell: { state: "null" } },
       ],
     };
     assert.deepEqual(decodeCell(encodeCell(conflict)), conflict);
@@ -246,8 +246,8 @@ test("logical conflicts, map children and aggregate budgets match native limits"
   let deep: Cell = {
     state: "conflict",
     alternatives: [
-      { counter: 1n, replica: 1n, cell: { state: "null" } },
-      { counter: 1n, replica: 2n, cell: { state: "null" } },
+      { counter: 1n, replica: 1n, ordinal: 0, cell: { state: "null" } },
+      { counter: 1n, replica: 2n, ordinal: 0, cell: { state: "null" } },
     ],
   };
   for (let i = 0; i < 15; i++) deep = { state: "value", value: { kind: "list", cells: [deep] } };
@@ -276,6 +276,7 @@ test("logical conflicts, map children and aggregate budgets match native limits"
         alternatives: dots.map(([counter, replica]) => ({
           counter: counter!,
           replica: replica!,
+          ordinal: 0,
           cell: { state: "null" },
         })),
       }),
@@ -285,6 +286,7 @@ test("logical conflicts, map children and aggregate budgets match native limits"
         conflict: dots.map(([counter, replica]) => ({
           counter: counter!.toString(),
           replica: replica!.toString(),
+          ordinal: 0,
           value: { null: {} },
         })),
       }),

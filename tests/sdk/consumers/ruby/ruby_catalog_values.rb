@@ -83,13 +83,13 @@ rejects(ArgumentError) { L.cell_wire(atom(:float, 1e100, width: 32)) }
 rejects(ArgumentError) { L.cell_wire(atom(:signed, 1 << 127)) }
 rejects(Transit::IncompatibleNative) { L.cell_from_wire({'value'=>{'atom'=>{'signed'=>'01'}}}) }
 rejects(Transit::IncompatibleNative) { L.atom_from_wire({'uuid'=>'00'}) }
-conflict = L::Conflict.new(alternatives: [L::Alternative.new(counter: 1, replica: 1, value: atom(:boolean, true)), L::Alternative.new(counter: 1, replica: 2, value: L::Null.new)])
+conflict = L::Conflict.new(alternatives: [L::Alternative.new(counter: 1, replica: 1, ordinal: 0, value: atom(:boolean, true)), L::Alternative.new(counter: 1, replica: 2, ordinal: 0, value: L::Null.new)])
 deep = conflict
 15.times { deep = L::Present.new(value: L::Sequence.new(kind: :list, cells: [deep])) }
 check(L.cell_from_wire(L.cell_wire(deep)) == deep)
 rejects(ArgumentError) { L.cell_wire(L::Present.new(value: L::Sequence.new(kind: :list, cells: [deep]))) }
 rejects(ArgumentError) { L::Conflict.new(alternatives: conflict.alternatives.reverse) }
-rejects(ArgumentError) { L::Alternative.new(counter: 0, replica: 1, value: L::Null.new) }
+rejects(ArgumentError) { L::Alternative.new(counter: 0, replica: 1, ordinal: 0, value: L::Null.new) }
 pair = L::MapEntry.new(key: L::Atom.new(kind: :signed, value: 1), value: L::Null.new)
 map = L::Present.new(value: L::MapValue.new(entries: [pair] * 32767))
 check(L.cell_from_wire(L.cell_wire(map)) == map)

@@ -42,8 +42,8 @@ end
 conflict =
   {:conflict,
    [
-     %Alternative{counter: 1, replica: 1, value: :null},
-     %Alternative{counter: 1, replica: 2, value: {:value, {:atom, {:boolean, true}}}}
+     %Alternative{counter: 1, replica: 1, ordinal: 0, value: :null},
+     %Alternative{counter: 1, replica: 2, ordinal: 0, value: {:value, {:atom, {:boolean, true}}}}
    ]}
 
 deep = Enum.reduce(1..15, conflict, fn _, value -> {:value, {:list, [value]}} end)

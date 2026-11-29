@@ -54,7 +54,7 @@ Cells distinguish missing, NULL, source type error, present value and conflict.
 Present values have an atom, structure/list/array sequence, map, tagged union or
 explicit JSON tag. JSON text is UTF-8 under that tag; other text does not become
 JSON implicitly. Conflicts hold two to eight alternatives in strictly increasing
-positive uint64 `(counter, replica)` order. Each alternative is NULL, source type
+lexicographic `(counter, replica, ordinal)` order. Each alternative is NULL, source type
 error or a present value. The codec does not grant permission to persist every
 query cell state in an ordinary Table.
 
@@ -90,3 +90,7 @@ result columns preserve the constraint. Wire descriptors require
 `max_characters`, using `null` for an unbounded field; missing or invalid
 metadata is rejected. Local descriptor codecs validate this metadata; shared
 Zig owns validation of values against the declared schema.
+
+Conflict identities preserve a positive u64 counter, the full 128-bit replica ID
+and a u16 operation ordinal. A zero checkpoint replica has ordinal zero. The
+wire carries the counter and replica as decimal strings and the ordinal as a JSON number.

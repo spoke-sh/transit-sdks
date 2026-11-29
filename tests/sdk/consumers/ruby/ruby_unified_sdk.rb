@@ -90,7 +90,7 @@ def codecs(config)
   [-(1 << 63), (1 << 64)-1, -0.0, false, 'café é 東京🙂', "\0\xff\x80".b].each_with_index do |value, index|
     check(rows[3][index].value.value == value)
     alternatives = rows[4][index].alternatives
-    check(alternatives.map { |v| [v.counter, v.replica, v.value.class] } == [[(1 << 64)-1, 1, L::Present], [(1 << 64)-1, 2, L::Null]])
+    check(alternatives.map { |v| [v.counter, v.replica, v.ordinal, v.value.class] } == [[(1 << 64)-1, (1 << 96)+1, 1, L::Present], [(1 << 64)-1, (1 << 96)+1, 2, L::Null]])
     check(alternatives[0].value.value.value == value)
   end
   check([rows[3][2].value.value].pack('E').unpack1('H*') == '0000000000000080')

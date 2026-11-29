@@ -31,10 +31,10 @@ internal static class LogicalValues
         Check(L.AtomWire(new L.Float32(-0.0f))["float_bits"]!.GetValue<string>() == "00000080"); Check(new L.Float32(-0.0f) != new L.Float32(0.0f)); Check(new L.Float64(-0.0) != new L.Float64(0.0));
         Reject(() => new L.Float32(float.PositiveInfinity)); Reject(() => new L.Float64(double.NaN));
         Reject(() => L.AtomFromWire(JsonNode.Parse("{\"signed\":\"01\"}"))); Reject(() => L.AtomFromWire(JsonNode.Parse("{\"uuid\":\"00\"}")));
-        L.Conflict conflict = new([new L.Alternative(1,1,Present(new L.BooleanValue(true))), new L.Alternative(1,2,new L.Null())]); L.Cell deep = conflict;
+        L.Conflict conflict = new([new L.Alternative(1,1,0,Present(new L.BooleanValue(true))), new L.Alternative(1,2,0,new L.Null())]); L.Cell deep = conflict;
         for (int i = 0; i < 15; i++) deep = new L.Present(new L.Sequence(L.SequenceKind.List, [deep]));
         Check(L.CellFromWire(L.CellWire(deep)) == deep); L.Cell extra = new L.Present(new L.Sequence(L.SequenceKind.List, [deep])); Reject(() => L.CellWire(extra));
-        Reject(() => new L.Conflict(conflict.Alternatives.Reverse().ToArray())); Reject(() => new L.Alternative(0,1,new L.Null()));
+        Reject(() => new L.Conflict(conflict.Alternatives.Reverse().ToArray())); Reject(() => new L.Alternative(0,1,0,new L.Null()));
         L.MapEntry pair = new(new L.Signed(1), new L.Null()); L.Cell map = new L.Present(new L.MapValue(Enumerable.Repeat(pair, 32767).ToArray())); Check(L.CellFromWire(L.CellWire(map)) == map);
         Reject(() => new L.MapValue(Enumerable.Repeat(pair,32768).ToArray()));
         L.Cell large = new L.Present(new L.Sequence(L.SequenceKind.List, Enumerable.Repeat<L.Cell>(Present(new L.Utf8(new string('x',600000))), 2).ToArray())); Reject(() => L.CellWire(large));

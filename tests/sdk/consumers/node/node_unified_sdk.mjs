@@ -111,8 +111,8 @@ async function codecs() {
   for (const [index, row] of rows.entries()) assert.ok(row.every(cell => cell.state === states[index]));
   for (const [index, value] of expected.entries()) {
     assert.deepEqual(rows[3][index].value.atom.value, value);
-    assert.deepEqual(rows[4][index].alternatives.map(v => [v.counter, v.replica, v.cell.state]), [
-      [wide, 1n, 'value'], [wide, 2n, 'null'],
+    assert.deepEqual(rows[4][index].alternatives.map(v => [v.counter, v.replica, v.ordinal, v.cell.state]), [
+      [wide, (1n << 96n) + 1n, 1, 'value'], [wide, (1n << 96n) + 1n, 2, 'null'],
     ]);
     assert.deepEqual(rows[4][index].alternatives[0].cell.value.atom.value, value);
   }

@@ -87,9 +87,10 @@ public final class Logical {
     public record Null() implements Cell {}
     public record SourceTypeError(Kind actual) implements Cell { public SourceTypeError { Objects.requireNonNull(actual); } }
     public record Present(Value value) implements Cell { public Present { Objects.requireNonNull(value); } }
-    public record Alternative(BigInteger counter, BigInteger replica, Cell value) {
+    public record Alternative(BigInteger counter, BigInteger replica, int ordinal, Cell value) {
         public Alternative {
-            exact(counter, BigInteger.ONE, U64); exact(replica, BigInteger.ONE, U64);
+            exact(counter, BigInteger.ONE, U64); exact(replica, BigInteger.ZERO, U128_MAX); bounded(ordinal, 0, 65535);
+            if (replica.signum() == 0 && ordinal != 0) throw invalid("checkpoint ordinal");
             if (!(value instanceof Null || value instanceof SourceTypeError || value instanceof Present)) throw invalid("conflict alternative");
         }
     }
@@ -100,7 +101,8 @@ public final class Logical {
             for (int i = 1; i < alternatives.size(); i++) {
                 Alternative a = alternatives.get(i - 1), b = alternatives.get(i);
                 int order = a.counter().compareTo(b.counter());
-                if (order > 0 || (order == 0 && a.replica().compareTo(b.replica()) >= 0)) throw invalid("conflict dot order");
+                if (order == 0) order = a.replica().compareTo(b.replica());
+                if (order > 0 || (order == 0 && a.ordinal() >= b.ordinal())) throw invalid("conflict dot order");
             }
         }
     }
@@ -256,7 +258,7 @@ public final class Logical {
             case SourceTypeError error -> obj("type_error", tag(error.actual()));
             case Conflict conflict -> {
                 JsonArray alternatives = new JsonArray();
-                for (Alternative a : conflict.alternatives()) alternatives.add(obj("counter", a.counter().toString(), "replica", a.replica().toString(), "value", cellWire(a.value(), budget, depth)));
+                for (Alternative a : conflict.alternatives()) alternatives.add(obj("counter", a.counter().toString(), "replica", a.replica().toString(), "ordinal", a.ordinal(), "value", cellWire(a.value(), budget, depth)));
                 yield obj("conflict", alternatives);
             }
             case Present present -> obj("value", valueWire(present.value(), budget, depth));
@@ -288,7 +290,7 @@ public final class Logical {
                 JsonArray values = payload.getAsJsonArray(); if (values.size() < 2 || values.size() > 8) throw invalid("conflict count");
                 List<Alternative> alternatives = new ArrayList<>();
                 for (JsonElement item : values) {
-                    JsonObject v = fields(item, "counter", "replica", "value"); alternatives.add(new Alternative(decimal(v.get("counter"), BigInteger.ONE, U64), decimal(v.get("replica"), BigInteger.ONE, U64), cellFromWire(v.get("value"), budget, depth)));
+                    JsonObject v = fields(item, "counter", "replica", "ordinal", "value"); alternatives.add(new Alternative(decimal(v.get("counter"), BigInteger.ONE, U64), decimal(v.get("replica"), BigInteger.ZERO, U128_MAX), Math.toIntExact(number(v.get("ordinal"), 0)), cellFromWire(v.get("value"), budget, depth)));
                 }
                 yield new Conflict(alternatives);
             }

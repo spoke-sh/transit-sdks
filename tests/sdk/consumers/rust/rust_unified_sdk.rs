@@ -426,10 +426,12 @@ fn codecs(config: &Value) -> AnyResult<()> {
             (
                 values[0].counter,
                 values[0].replica,
+                values[0].ordinal,
                 values[1].counter,
-                values[1].replica
+                values[1].replica,
+                values[1].ordinal
             ),
-            (u64::MAX, 1, u64::MAX, 2)
+            (u64::MAX, (1u128 << 96) + 1, 1, u64::MAX, (1u128 << 96) + 1, 2)
         );
         assert!(
             matches!(&values[0].value,q::AlternativeValue::Value(l::CellValue::Atom(v)) if v==expected)

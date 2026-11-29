@@ -33,7 +33,7 @@ by this model, including nested occurrences. Decoding them throws
 
 `Cell` factories preserve `missing`, `null`, `type_error`, `atom`, `structure`,
 `list`, `array`, `map`, `tagged_union`, `json` and `conflict`. An `Alternative`
-contains a positive counter/replica dot and a NULL, type-error or present cell.
+contains a u64 counter, a 128-bit replica, a u16 operation ordinal and a NULL, type-error or present cell.
 Alternatives are strictly ordered; a conflict contains two to eight of them.
 `fields()`, `children()`, `entries()` and `alternatives()` return owned values.
 Accessing the wrong kind throws `transit::sdk::Error` with invalid-argument detail.
@@ -57,3 +57,7 @@ result columns preserve the constraint. Wire descriptors require
 `max_characters`, using `null` for an unbounded field; missing or invalid
 metadata is rejected. Local descriptor codecs validate this metadata; shared
 Zig owns validation of values against the declared schema.
+
+Conflict identities preserve a positive u64 counter, the full 128-bit replica ID
+and a u16 operation ordinal. A zero checkpoint replica has ordinal zero. The
+wire carries the counter and replica as decimal strings and the ordinal as a JSON number.

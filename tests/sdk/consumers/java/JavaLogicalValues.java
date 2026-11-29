@@ -40,11 +40,11 @@ public final class JavaLogicalValues {
         check(Float.floatToRawIntBits(((Float32)atomFromWire(atomWire(new Float32(-0.0f)))).value()) == 0x80000000);
         rejects(() -> new Float32(Float.POSITIVE_INFINITY)); rejects(() -> new Float64(Double.NaN)); rejects(() -> new Signed(BigInteger.ONE.shiftLeft(127)));
         rejects(() -> atomFromWire(new Gson().fromJson("{\"signed\":\"01\"}", JsonObject.class))); rejects(() -> atomFromWire(new Gson().fromJson("{\"uuid\":\"00\"}", JsonObject.class)));
-        Conflict conflict = new Conflict(List.of(new Alternative(n(1), n(1), present(new BooleanValue(true))), new Alternative(n(1), n(2), new Null())));
+        Conflict conflict = new Conflict(List.of(new Alternative(n(1), n(1), 0, present(new BooleanValue(true))), new Alternative(n(1), n(2), 0, new Null())));
         Cell deep = conflict;
         for (int i = 0; i < 15; i++) deep = new Present(new Sequence(SequenceKind.LIST, List.of(deep)));
         check(cellFromWire(cellWire(deep)).equals(deep)); Cell extra = new Present(new Sequence(SequenceKind.LIST, List.of(deep))); rejects(() -> cellWire(extra));
-        rejects(() -> new Conflict(conflict.alternatives().reversed())); rejects(() -> new Alternative(n(0), n(1), new Null()));
+        rejects(() -> new Conflict(conflict.alternatives().reversed())); rejects(() -> new Alternative(n(0), n(1), 0, new Null()));
         MapEntry pair = new MapEntry(new Signed(n(1)), new Null()); Cell map = new Present(new MapValue(Collections.nCopies(32767, pair))); check(cellFromWire(cellWire(map)).equals(map));
         rejects(() -> new MapValue(Collections.nCopies(32768, pair)));
         Cell large = new Present(new Sequence(SequenceKind.LIST, Collections.nCopies(2, present(new Utf8("x".repeat(600000)))))); rejects(() -> cellWire(large));

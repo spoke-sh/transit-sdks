@@ -154,11 +154,11 @@ cell_value({conflict,Alternatives},B,D) ->
 cell_value(_,_,_) -> invalid().
 conflict_check(Alternatives) ->
     list(Alternatives,8),check(length(Alternatives)>=2),
-    lists:foldl(fun(#transit_logical_alternative{counter=C,replica=R,value=V},Before)->
-        positive(C),positive(R),check({C,R}>Before),case V of null->ok; {type_error,_}->ok; {value,_}->ok; _->invalid() end,{C,R}
-    end,{0,0},Alternatives),ok.
-alternative_wire(#transit_logical_alternative{counter=C,replica=R,value=V},B,D) ->
-    {Out,Next}=cell_wire(V,B,D),{#{<<"counter">>=>integer_to_binary(C),<<"replica">>=>integer_to_binary(R),<<"value">>=>Out},Next}.
+    lists:foldl(fun(#transit_logical_alternative{counter=C,replica=R,ordinal=O,value=V},Before)->
+        positive(C),u128(R),integer(O,0,65535),check(R=/=0 orelse O=:=0),check({C,R,O}>Before),case V of null->ok; {type_error,_}->ok; {value,_}->ok; _->invalid() end,{C,R,O}
+    end,{0,0,0},Alternatives),ok.
+alternative_wire(#transit_logical_alternative{counter=C,replica=R,ordinal=O,value=V},B,D) ->
+    {Out,Next}=cell_wire(V,B,D),{#{<<"counter">>=>integer_to_binary(C),<<"replica">>=>integer_to_binary(R),<<"ordinal">>=>O,<<"value">>=>Out},Next}.
 value_wire({atom,A},B,_) -> {Out,Next}=atom_wire(A,B),{#{<<"atom">>=>Out},Next};
 value_wire({Kind,Cells},B,D) when Kind=:=structure; Kind=:=list; Kind=:=array ->
     {Out,Next}=lists:mapfoldl(fun(C,B0)->cell_wire(C,B0,D+1) end,B,list(Cells,65536)),{#{atom_to_binary(Kind,utf8)=>Out},Next};
@@ -181,8 +181,8 @@ cell_parse(<<"conflict">>,V,B,D) ->
     list(V,8),check(length(V)>=2),{Out,Next}=lists:mapfoldl(fun(A,B0)->alternative_from(A,B0,D) end,B,V),conflict_check(Out),{{conflict,Out},Next};
 cell_parse(_,_,_,_) -> invalid().
 alternative_from(V,B,D) ->
-    fields(V,[<<"counter">>,<<"replica">>,<<"value">>]),{Out,Next}=cell_from(maps:get(<<"value">>,V),B,D),
-    {#transit_logical_alternative{counter=number_text(maps:get(<<"counter">>,V),fun positive/1),replica=number_text(maps:get(<<"replica">>,V),fun positive/1),value=Out},Next}.
+    fields(V,[<<"counter">>,<<"replica">>,<<"ordinal">>,<<"value">>]),{Out,Next}=cell_from(maps:get(<<"value">>,V),B,D),
+    {#transit_logical_alternative{counter=number_text(maps:get(<<"counter">>,V),fun positive/1),replica=number_text(maps:get(<<"replica">>,V),fun u128/1),ordinal=integer(maps:get(<<"ordinal">>,V),0,65535),value=Out},Next}.
 value_from(V,B,D) -> {Kind,Payload}=variant(V),value_parse(Kind,Payload,B,D).
 value_parse(<<"atom">>,V,B,_) -> {Out,Next}=atom_from(V,B),{{atom,Out},Next};
 value_parse(Kind,V,B,D) when Kind=:= <<"structure">>; Kind=:= <<"list">>; Kind=:= <<"array">> ->

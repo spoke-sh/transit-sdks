@@ -1,5 +1,6 @@
 #include "logical_internal.hpp"
 #include <limits>
+#include <tuple>
 
 namespace transit::sdk::logical_detail {
 namespace {
@@ -222,9 +223,10 @@ transit_logical_value value_from(const Json &v, Arena &a, Budget &b, size_t dept
     else fail(TRANSIT_SDK_INVALID_ARGUMENT, "logical-value");
     return out;
 }
-void alternative_check(const transit_logical_alternative &a, std::pair<uint64_t, uint64_t> &before) {
-    const auto dot = std::make_pair(a.counter, a.replica);
-    require(a.counter && a.replica && dot > before && (a.value.state == TRANSIT_LOGICAL_NULL || a.value.state == TRANSIT_LOGICAL_TYPE_ERROR || a.value.state == TRANSIT_LOGICAL_VALUE), "logical-conflict"); before = dot;
+using Stamp = std::tuple<uint64_t, uint64_t, uint64_t, uint16_t>;
+void alternative_check(const transit_logical_alternative &a, Stamp &before) {
+    const auto dot = Stamp{a.counter, a.replica.high, a.replica.low, a.ordinal};
+    require(a.counter && (a.replica.high || a.replica.low || !a.ordinal) && dot > before && (a.value.state == TRANSIT_LOGICAL_NULL || a.value.state == TRANSIT_LOGICAL_TYPE_ERROR || a.value.state == TRANSIT_LOGICAL_VALUE), "logical-conflict"); before = dot;
 }
 }
 Json cell_json(const transit_logical_cell_view &v, Budget &b, size_t depth) {
@@ -236,10 +238,10 @@ Json cell_json(const transit_logical_cell_view &v, Budget &b, size_t depth) {
         case TRANSIT_LOGICAL_VALUE: return tagged("value", value_json(v.as.value, b, depth));
         case TRANSIT_LOGICAL_CONFLICT: {
             array_check(v.as.conflict.data, v.as.conflict.size, 8); require(v.as.conflict.size >= 2, "logical-conflict");
-            auto items = Json::array(); std::pair<uint64_t, uint64_t> before{};
+            auto items = Json::array(); Stamp before{};
             for (size_t i = 0; i < v.as.conflict.size; ++i) {
                 const auto &a = v.as.conflict.data[i]; alternative_check(a, before);
-                items.items.push_back(Json::object({{"counter", Json::string(wide(a.counter))}, {"replica", Json::string(wide(a.replica))}, {"value", cell_json(a.value, b, depth)}}));
+                items.items.push_back(Json::object({{"counter", Json::string(wide(a.counter))}, {"replica", Json::string(unsigned_text((static_cast<U128>(a.replica.high) << 64) | a.replica.low))}, {"ordinal", Json::integer(a.ordinal)}, {"value", cell_json(a.value, b, depth)}}));
             }
             return tagged("conflict", std::move(items));
         }
@@ -253,10 +255,11 @@ transit_logical_cell_view cell_from(const Json &v, Arena &a, Budget &b, size_t d
     else if (tag == "value") { out.state = TRANSIT_LOGICAL_VALUE; out.as.value = value_from(p, a, b, depth); }
     else if (tag == "conflict") {
         out.state = TRANSIT_LOGICAL_CONFLICT; const auto &items = p.array(8); require(items.size() >= 2, "logical-conflict");
-        auto *values = a.array<transit_logical_alternative>(items.size()); out.as.conflict = {values, items.size()}; std::pair<uint64_t, uint64_t> before{};
+        auto *values = a.array<transit_logical_alternative>(items.size()); out.as.conflict = {values, items.size()}; Stamp before{};
         for (size_t i = 0; i < items.size(); ++i) {
-            const auto &entry_value = items[i]; entry_value.fields({"counter", "replica", "value"});
-            values[i] = {wide(entry_value.at("counter"), false), wide(entry_value.at("replica"), false), cell_from(entry_value.at("value"), a, b, depth)};
+            const auto &entry_value = items[i]; entry_value.fields({"counter", "replica", "ordinal", "value"});
+            const U128 replica = unsigned_number(entry_value.at("replica").string());
+            values[i] = {wide(entry_value.at("counter"), false), {static_cast<uint64_t>(replica), static_cast<uint64_t>(replica >> 64)}, static_cast<uint16_t>(entry_value.at("ordinal").number(UINT16_MAX)), cell_from(entry_value.at("value"), a, b, depth)};
             alternative_check(values[i], before);
         }
     } else fail(TRANSIT_SDK_INVALID_ARGUMENT, "logical-state");

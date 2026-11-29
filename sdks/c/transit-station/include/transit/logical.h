@@ -103,7 +103,7 @@ struct transit_logical_cell_view {
     } as;
 };
 struct transit_logical_entry { transit_logical_atom key; transit_logical_cell_view value; };
-struct transit_logical_alternative { uint64_t counter, replica; transit_logical_cell_view value; };
+struct transit_logical_alternative { uint64_t counter; transit_logical_u128 replica; uint16_t ordinal; transit_logical_cell_view value; };
 typedef struct transit_logical_type transit_logical_type;
 typedef struct transit_logical_cell transit_logical_cell;
 

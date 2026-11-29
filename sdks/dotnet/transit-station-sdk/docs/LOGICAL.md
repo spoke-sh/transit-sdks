@@ -27,8 +27,8 @@ coefficients preserve all 38 supported digits without passing through the .NET
 bits. `BooleanValue`, `Utf8`, `Binary` and `Uuid` retain their distinct types;
 UUIDs contain exactly 16 bytes.
 
-A `Conflict` owns two to eight `Alternative(counter, replica, value)` records in
-strictly increasing positive ulong dot order. Alternatives contain null, source
+A `Conflict` owns two to eight `Alternative(counter, replica, ordinal, value)` records in
+strictly increasing counter, replica and ordinal order. Alternatives contain null, source
 type error or present values and share the owning cell's nesting depth. Missing
 and conflict remain distinct from SQL null.
 
@@ -54,3 +54,7 @@ result columns preserve the constraint. Wire descriptors require
 `max_characters`, using `null` for an unbounded field; missing or invalid
 metadata is rejected. Local descriptor codecs validate this metadata; shared
 Zig owns validation of values against the declared schema.
+
+Conflict identities preserve a positive u64 counter, the full 128-bit replica ID
+and a u16 operation ordinal. A zero checkpoint replica has ordinal zero. The
+wire carries the counter and replica as decimal strings and the ordinal as a JSON number.

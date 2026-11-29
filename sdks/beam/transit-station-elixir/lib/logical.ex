@@ -11,9 +11,9 @@ defmodule Transit.Station.Sdk.Logical.Element do
 end
 
 defmodule Transit.Station.Sdk.Logical.Alternative do
-  @enforce_keys [:counter, :replica, :value]
-  @derive {Inspect, only: [:counter, :replica]}
-  defstruct [:counter, :replica, :value]
+  @enforce_keys [:counter, :replica, :ordinal, :value]
+  @derive {Inspect, only: [:counter, :replica, :ordinal]}
+  defstruct [:counter, :replica, :ordinal, :value]
 end
 
 defmodule Transit.Station.Sdk.Logical do
@@ -74,7 +74,7 @@ defmodule Transit.Station.Sdk.Logical do
 
   defp walk(%Alternative{} = v, :native, depth, left),
     do:
-      tagged(:transit_logical_alternative, [v.counter, v.replica, v.value], :native, depth, left)
+      tagged(:transit_logical_alternative, [v.counter, v.replica, v.ordinal, v.value], :native, depth, left)
 
   defp walk(
          {:transit_logical_field, name, type, nullable, optional, maximum},
@@ -99,9 +99,9 @@ defmodule Transit.Station.Sdk.Logical do
     {%Element{type: t, nullable: z}, next}
   end
 
-  defp walk({:transit_logical_alternative, counter, replica, value}, :public, depth, left) do
-    {[c, r, v], next} = children([counter, replica, value], :public, depth, left)
-    {%Alternative{counter: c, replica: r, value: v}, next}
+  defp walk({:transit_logical_alternative, counter, replica, ordinal, value}, :public, depth, left) do
+    {[c, r, o, v], next} = children([counter, replica, ordinal, value], :public, depth, left)
+    {%Alternative{counter: c, replica: r, ordinal: o, value: v}, next}
   end
 
   defp walk(values, direction, depth, left) when is_list(values),

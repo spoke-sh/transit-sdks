@@ -97,8 +97,8 @@ def codecs(config):
     for index, value in enumerate(expected):
         assert rows[3][index].value.value == value
         alternatives = rows[4][index].alternatives
-        assert [(v.counter, v.replica, type(v.value)) for v in alternatives] == [
-            (2**64-1, 1, l.Present), (2**64-1, 2, l.Null)]
+        assert [(v.counter, v.replica, v.ordinal, type(v.value)) for v in alternatives] == [
+            (2**64-1, 2**96+1, 1, l.Present), (2**64-1, 2**96+1, 2, l.Null)]
         assert alternatives[0].value.value.value == value
     assert struct.pack('<d', rows[3][2].value.value).hex() == '0000000000000080'
     assert q.decode_arrow(columns, Path(config['empty']).read_bytes(), 0) == ()
@@ -112,7 +112,7 @@ def codecs(config):
     assert len(derived_bundle.data) > 1000
     datatype = l.ListType(l.Element(l.ScalarType('uint128'), True))
     with l.Codec() as codec:
-        value = codec.value_json(json.dumps(dict(definition='transit.fuze.types.v1.2026-11-08.capability-handles',
+        value = codec.value_json(json.dumps(dict(definition='transit.fuze.types.v1.2026-11-29.causal-dots',
             field=dict(name='value', type=wire_type(datatype)), cell={'value': {'list': [{'value': {'atom': {'unsigned': str(2**128-1)}}}, {'null': {}}]}})))
         nested = q.decode_arrow((q.Column('value', datatype),), codec.arrow(value), 1)
         assert nested == ((l.Present(l.SequenceValue('list', (l.Present(l.Atom('unsigned', 2**128-1)), l.Null()))),),)

@@ -95,7 +95,7 @@ static class Program
         byte[] input=Read(config,"arrow").Copy(); var rows=await Q.DecodeArrowAsync(columns,new Bytes(input),5); Array.Fill(input,(byte)0); Check(rows.Count==5);
         for(int i=0;i<6;i++) {
             Check(rows[0][i] is L.Missing && rows[1][i] is L.Null && rows[2][i] is L.SourceTypeError { Actual:L.Kind.Map }); Scalar(((L.Present)rows[3][i]).Value,i);
-            var a=((L.Conflict)rows[4][i]).Alternatives; Check(a.Count==2 && a[0].Counter==ulong.MaxValue && a[0].Replica==1 && a[1].Counter==ulong.MaxValue && a[1].Replica==2 && a[1].Value is L.Null); Scalar(((L.Present)a[0].Value).Value,i);
+            var a=((L.Conflict)rows[4][i]).Alternatives; Check(a.Count==2 && a[0].Counter==ulong.MaxValue && a[0].Replica==(((UInt128)1<<96)+1) && a[0].Ordinal==1 && a[1].Counter==ulong.MaxValue && a[1].Replica==a[0].Replica && a[1].Ordinal==2 && a[1].Value is L.Null); Scalar(((L.Present)a[0].Value).Value,i);
         }
         Check((await Q.DecodeArrowAsync(columns,Read(config,"empty"),0)).Count==0);
         bool rejected=false; try { await Q.DecodeArrowAsync(columns,Read(config,"malformed"),5); }catch(TransitException) { rejected=true; } Check(rejected);

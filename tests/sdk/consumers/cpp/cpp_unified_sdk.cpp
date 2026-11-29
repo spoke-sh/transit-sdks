@@ -119,7 +119,7 @@ static void codecs(const std::string &root) {
         const auto &cell=rows.at(row).at(col);assert(cell.state()==row);
         if(row==2)assert(cell.native().as.type_error==TRANSIT_LOGICAL_MAP);
         if(row==3)assert(cell.encode()==logical::Cell::atom(expected[col]).encode());
-        if(row==4){const auto a=cell.alternatives();assert(a.size()==2&&a[0].counter==UINT64_MAX&&a[0].replica==1&&a[1].counter==UINT64_MAX&&a[1].replica==2);assert(a[0].value.encode()==logical::Cell::atom(expected[col]).encode()&&a[1].value.state()==TRANSIT_LOGICAL_NULL);}
+        if(row==4){const auto a=cell.alternatives();assert(a.size()==2&&a[0].counter==UINT64_MAX&&a[0].replica.high==(UINT64_C(1)<<32)&&a[0].replica.low==1&&a[0].ordinal==1&&a[1].counter==UINT64_MAX&&a[1].replica.high==(UINT64_C(1)<<32)&&a[1].replica.low==1&&a[1].ordinal==2);assert(a[0].value.encode()==logical::Cell::atom(expected[col]).encode()&&a[1].value.state()==TRANSIT_LOGICAL_NULL);}
     }
     assert(std::signbit(rows[3][2].atom().native().as.float64));
     assert(q::decode_arrow(columns,read(root+"/empty.ipc"),0).empty());

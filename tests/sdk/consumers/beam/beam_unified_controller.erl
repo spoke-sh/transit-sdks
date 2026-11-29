@@ -86,7 +86,7 @@ codecs(A,Cfg)->
     [Missing,Null,Errors,Values,Conflicts]=ok(A:decode(Cols,read(maps:get(<<"arrow">>,Cfg)),5)),
     true=lists:all(fun(V)->V=:=missing end,Missing),true=lists:all(fun(V)->V=:=null end,Null),true=lists:all(fun(V)->V=:={type_error,map} end,Errors),
     lists:foreach(fun({{value,{atom,V}},T})->scalar(V,T) end,lists:zip(Values,Types)),
-    lists:foreach(fun({{conflict,[#transit_logical_alternative{counter=?MAX,replica=1,value={value,{atom,V}}},#transit_logical_alternative{counter=?MAX,replica=2,value=null}]},T})->scalar(V,T) end,lists:zip(Conflicts,Types)),
+    lists:foreach(fun({{conflict,[#transit_logical_alternative{counter=?MAX,replica=((1 bsl 96)+1),ordinal=1,value={value,{atom,V}}},#transit_logical_alternative{counter=?MAX,replica=((1 bsl 96)+1),ordinal=2,value=null}]},T})->scalar(V,T) end,lists:zip(Conflicts,Types)),
     []=ok(A:decode(Cols,read(maps:get(<<"empty">>,Cfg)),0)),{error,_}=A:decode(Cols,read(maps:get(<<"malformed">>,Cfg)),5),
     WideSource=table_source([#transit_catalog_column{id=I+1,name=unicode:characters_to_binary(["列 ",integer_to_list(I)]),type=uint128}||I<-lists:seq(0,127)]),
     Names=[unicode:characters_to_binary(["結果 ",integer_to_list(I)])||I<-lists:seq(0,127)],

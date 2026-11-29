@@ -125,11 +125,12 @@ public static class Logical
     public sealed record Present : Cell { public Value Value { get; } public Present(Value value) { ArgumentNullException.ThrowIfNull(value); Value = value; } }
     public sealed record Alternative {
         public ulong Counter { get; }
-        public ulong Replica { get; }
+        public UInt128 Replica { get; }
+        public ushort Ordinal { get; }
         public Cell Value { get; }
-        public Alternative(ulong counter, ulong replica, Cell value) {
-            if (counter == 0 || replica == 0 || value is not (Null or SourceTypeError or Present)) throw Invalid("conflict alternative");
-            Counter = counter; Replica = replica; Value = value;
+        public Alternative(ulong counter, UInt128 replica, ushort ordinal, Cell value) {
+            if (counter == 0 || (replica == 0 && ordinal != 0) || value is not (Null or SourceTypeError or Present)) throw Invalid("conflict alternative");
+            Counter = counter; Replica = replica; Ordinal = ordinal; Value = value;
         }
     }
     public sealed record Conflict : Cell {
@@ -138,7 +139,7 @@ public static class Logical
             Alternatives = Own(alternatives, 8); if (Alternatives.Count < 2) throw Invalid("conflict count");
             for (int i = 1; i < Alternatives.Count; i++) {
                 var a = Alternatives[i - 1]; var b = Alternatives[i];
-                if (a.Counter > b.Counter || (a.Counter == b.Counter && a.Replica >= b.Replica)) throw Invalid("conflict order");
+                if ((a.Counter, a.Replica, a.Ordinal).CompareTo((b.Counter, b.Replica, b.Ordinal)) >= 0) throw Invalid("conflict order");
             }
         }
     }
@@ -264,7 +265,7 @@ public static class Logical
         budget.Enter(depth);
         return value switch {
             Missing => V.Obj(("missing", V.Obj())), Null => V.Obj(("null", V.Obj())), SourceTypeError error => V.Obj(("type_error", EnumName(error.Actual))),
-            Conflict conflict => V.Obj(("conflict", new JsonArray(conflict.Alternatives.Select(a => (JsonNode?)V.Obj(("counter", Exact(a.Counter)), ("replica", Exact(a.Replica)), ("value", CellWire(a.Value, budget, depth)))).ToArray()))),
+            Conflict conflict => V.Obj(("conflict", new JsonArray(conflict.Alternatives.Select(a => (JsonNode?)V.Obj(("counter", Exact(a.Counter)), ("replica", Exact(a.Replica)), ("ordinal", a.Ordinal), ("value", CellWire(a.Value, budget, depth)))).ToArray()))),
             Present present => V.Obj(("value", ValueWire(present.Value, budget, depth))), _ => throw Invalid("cell")
         };
     }
@@ -282,7 +283,7 @@ public static class Logical
             case "missing": Fields(payload); return new Missing(); case "null": Fields(payload); return new Null(); case "type_error": return new SourceTypeError(EnumValue<Kind>(payload));
             case "conflict": {
                 var alternatives = payload as JsonArray ?? throw Invalid("conflict"); if (alternatives.Count is < 2 or > 8) throw Invalid("conflict count");
-                return new Conflict(alternatives.Select(a => { var v = Fields(a, "counter", "replica", "value"); return new Alternative(checked((ulong)UnsignedInteger(v["counter"])), checked((ulong)UnsignedInteger(v["replica"])), CellFromWire(v["value"], budget, depth)); }).ToArray());
+                return new Conflict(alternatives.Select(a => { var v = Fields(a, "counter", "replica", "ordinal", "value"); return new Alternative(checked((ulong)UnsignedInteger(v["counter"])), UnsignedInteger(v["replica"]), checked((ushort)V.Number(v["ordinal"])), CellFromWire(v["value"], budget, depth)); }).ToArray());
             }
             case "value": return new Present(ValueFromWire(payload, budget, depth)); default: throw Invalid("cell variant");
         }

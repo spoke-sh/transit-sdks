@@ -114,8 +114,8 @@ public final class JavaUnifiedSdk {
             check(rows.get(0).get(i) instanceof Logical.Missing && rows.get(1).get(i) instanceof Logical.Null && ((Logical.SourceTypeError)rows.get(2).get(i)).actual()==Logical.Kind.MAP);
             check(((Logical.Present)rows.get(3).get(i)).value().equals(expected.get(i)));
             var alternatives=((Logical.Conflict)rows.get(4).get(i)).alternatives(); check(alternatives.size()==2);
-            check(alternatives.get(0).counter().equals(MAX) && alternatives.get(0).replica().equals(n(1)) && ((Logical.Present)alternatives.get(0).value()).value().equals(expected.get(i)));
-            check(alternatives.get(1).counter().equals(MAX) && alternatives.get(1).replica().equals(n(2)) && alternatives.get(1).value() instanceof Logical.Null);
+            check(alternatives.get(0).counter().equals(MAX) && alternatives.get(0).replica().equals(n(1).shiftLeft(96).add(n(1))) && alternatives.get(0).ordinal()==1 && ((Logical.Present)alternatives.get(0).value()).value().equals(expected.get(i)));
+            check(alternatives.get(1).counter().equals(MAX) && alternatives.get(1).replica().equals(alternatives.get(0).replica()) && alternatives.get(1).ordinal()==2 && alternatives.get(1).value() instanceof Logical.Null);
         }
         check(Double.doubleToRawLongBits(((Logical.Float64)((Logical.Present)rows.get(3).get(2)).value()).value())==Long.MIN_VALUE);
         check(UnifiedQuery.decodeArrow(columns,read(config,"empty"),0).isEmpty());

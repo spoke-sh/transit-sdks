@@ -160,14 +160,14 @@ public:
     Bytes encode() const { return value_.encode(); }
     static Cell decode(const Bytes &bytes) { transit_logical_cell *out = nullptr; check(transit_logical_cell_decode(bytes_view(bytes), &out)); return Cell(out); }
 };
-struct Alternative { uint64_t counter, replica; Cell value; };
+struct Alternative { uint64_t counter; Uint128 replica; uint16_t ordinal; Cell value; };
 inline Cell Cell::conflict(const std::vector<Alternative> &values) {
     detail::require(values.size() >= 2 && values.size() <= 8); std::vector<transit_logical_alternative> views;
-    for (const auto &v : values) views.push_back({v.counter, v.replica, v.value.native()});
+    for (const auto &v : values) views.push_back({v.counter, v.replica, v.ordinal, v.value.native()});
     transit_logical_cell_view out{}; out.state = TRANSIT_LOGICAL_CONFLICT; out.as.conflict = {views.data(), views.size()}; return Cell(out);
 }
 inline std::vector<Alternative> Cell::alternatives() const {
     detail::require(state() == TRANSIT_LOGICAL_CONFLICT); std::vector<Alternative> out; const auto &v = native().as.conflict;
-    for (size_t i = 0; i < v.size; ++i) out.push_back({v.data[i].counter, v.data[i].replica, Cell(v.data[i].value)}); return out;
+    for (size_t i = 0; i < v.size; ++i) out.push_back({v.data[i].counter, v.data[i].replica, v.data[i].ordinal, Cell(v.data[i].value)}); return out;
 }
 }

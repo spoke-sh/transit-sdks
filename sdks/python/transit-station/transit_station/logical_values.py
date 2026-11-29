@@ -199,6 +199,7 @@ class Present:
 class Alternative:
     counter: int
     replica: int
+    ordinal: int
     value: Null | SourceTypeError | Present
 
 
@@ -400,9 +401,10 @@ def atom_from_wire(value: object, budget: _Budget | None = None) -> Atom:
     raise ValueError('Unknown logical atom')
 
 
-def _conflict_dot(counter: int, replica: int, previous: tuple[int, int]) -> tuple[int, int]:
-    dot = _integer(counter, 1, (1 << 64) - 1), _integer(replica, 1, (1 << 64) - 1)
-    if dot <= previous: raise ValueError('Expected increasing positive conflict dots')
+def _conflict_dot(counter: int, replica: int, ordinal: int, previous: tuple[int, int, int]) -> tuple[int, int, int]:
+    dot = (_integer(counter, 1, (1 << 64) - 1), _integer(replica, 0, (1 << 128) - 1),
+           _integer(ordinal, 0, (1 << 16) - 1))
+    if (replica == 0 and ordinal != 0) or dot <= previous: raise ValueError('Expected increasing positive conflict dots')
     return dot
 
 
@@ -415,11 +417,11 @@ def cell_wire(value: Cell, budget: _Budget | None = None, depth: int = 0) -> dic
     if isinstance(value, Conflict):
         if not 2 <= len(value.alternatives) <= 8: raise ValueError('Expected two to eight conflict alternatives')
         alternatives = []
-        previous = (0, 0)
+        previous = (0, 0, 0)
         for alternative in value.alternatives:
-            previous = _conflict_dot(alternative.counter, alternative.replica, previous)
+            previous = _conflict_dot(alternative.counter, alternative.replica, alternative.ordinal, previous)
             if not isinstance(alternative.value, (Null, SourceTypeError, Present)): raise ValueError('Invalid conflict alternative')
-            alternatives.append(dict(counter=str(alternative.counter), replica=str(alternative.replica), value=cell_wire(alternative.value, budget, depth)))
+            alternatives.append(dict(counter=str(alternative.counter), replica=str(alternative.replica), ordinal=alternative.ordinal, value=cell_wire(alternative.value, budget, depth)))
         return {'conflict': alternatives}
     if not isinstance(value, Present): raise TypeError('Expected logical cell')
     item = value.value
@@ -462,10 +464,10 @@ def cell_from_wire(value: object, budget: _Budget | None = None, depth: int = 0)
     if kind == 'conflict':
         if not isinstance(payload, list) or not 2 <= len(payload) <= 8: raise ValueError('Expected two to eight conflict alternatives')
         alternatives = []
-        previous = (0, 0)
+        previous = (0, 0, 0)
         for source in payload:
-            item = _object(source, 'counter replica value')
-            previous = _conflict_dot(_decimal(item['counter']), _decimal(item['replica']), previous)
+            item = _object(source, 'counter replica ordinal value')
+            previous = _conflict_dot(_decimal(item['counter']), _decimal(item['replica']), item['ordinal'], previous)
             cell = cell_from_wire(item['value'], budget, depth)
             if isinstance(cell, (Missing, Conflict)): raise ValueError('Invalid conflict alternative')
             alternatives.append(Alternative(*previous, cell))
