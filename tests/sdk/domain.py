@@ -54,6 +54,9 @@ def run(schedule, arguments):
             driver = "upstream/tests/storage/tables/direct_table_service.py"
             if schedule == "captured":
                 driver = "upstream/tests/query/execution/direct_captured_query.py"
+            elif schedule == "rust-lifetime":
+                driver = "tests/sdk/consumers/rust/rust_station_lifetime.py"
+                args = ["--node", node, "--caller", prefix / "bin/transit-direct-table-proof"]
             elif schedule == "preparation":
                 driver = "tests/sdk/station_capture.py"
                 args.insert(0, "--preparation")
@@ -74,7 +77,7 @@ def run(schedule, arguments):
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("schedule", choices=("catalog", "relational", "captured", "unified", "native", "behavior", "capture", "preparation", "examples"))
+    parser.add_argument("schedule", choices=("catalog", "relational", "captured", "unified", "native", "behavior", "capture", "preparation", "rust-lifetime", "examples"))
     parser.add_argument("arguments", nargs=argparse.REMAINDER)
     args = parser.parse_args()
     run(args.schedule, args.arguments)

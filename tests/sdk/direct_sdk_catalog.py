@@ -313,11 +313,11 @@ def exercise_dotnet(packages, root, authority, service, profile, restart, policy
     schedule(target, ('dotnet',), connect, restart, policy, retained_sql=False)
 
 
-def install_rust(packages, target, source=None, *, examples=False):
+def install_rust(packages, target, source=None, *, examples=False, example_codecs=False):
     target.mkdir()
     names = ('transit-client', 'transit-native-client', 'transit-station-sdk', 'transit-native-station')
     artifacts = {}
-    if examples: names += ('transit-sdk-examples-rust',)
+    if examples or example_codecs: names += ('transit-sdk-examples-rust',)
     for name in names:
         filename = package_text(f'{name}-0.0.1.crate', 'rust')
         destination = target / filename
@@ -334,7 +334,7 @@ def install_rust(packages, target, source=None, *, examples=False):
     else:
         shutil.copy2(ROOT / 'tests/sdk/consumers/rust' / source, target / 'src/main.rs')
     manifest = '[package]\nname = "transit-direct-catalog-proof"\nversion = "0.1.0"\nedition = "2024"\n[dependencies]\ntransit-client = "=0.0.1"\ntransit-station-sdk = "=0.0.1"\nserde_json = { version = "=1.0.145", features = ["arbitrary_precision"] }\n'
-    if examples:
+    if examples or example_codecs:
         manifest += 'transit_sdk_examples = { package = "transit-sdk-examples-rust", version = "=0.0.1" }\n'
     manifest += '[patch.crates-io]\n'
     manifest += ''.join(f'{name} = {{ path = "vendor/{name}-0.0.1" }}\n' for name in names)
@@ -343,6 +343,7 @@ def install_rust(packages, target, source=None, *, examples=False):
     shutil.copy2(lock, target / 'Cargo.lock')
     env = {k:v for k,v in os.environ.items() if k not in ('TRANSIT_LIBRARY_DIR', 'LD_LIBRARY_PATH', 'LIBRARY_PATH')}
     env['RUSTFLAGS'] = '-Dwarnings'
+    env['CARGO_INCREMENTAL'] = '0'
     subprocess.run(['cargo', 'test', '--offline', '-p', 'transit-station-sdk', '--lib'], cwd=target, env=env, check=True)
     def registry(path): return {(p['name'],p['version'],p['checksum']) for p in tomllib.loads(path.read_text())['package'] if 'source' in p}
     selected = registry(target / 'Cargo.lock')
