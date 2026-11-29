@@ -78,7 +78,7 @@ def main() -> None:
     binding = Binding.restore(json.dumps(config['binding']))
     peer = Binding.restore(json.dumps(config['peer_binding']))
     with Client(config['url'], binding.principal, Path(config['seed_file']), binding.actor.connection,
-                service_url=config.get('service_url')) as client:
+                service_url=config.get('service_url'), timeout_ms=config.get('timeout_ms', 5000)) as client:
         session = client.bind_behavior(binding)
         session.bootstrap()
         handler: Counter | Requester | TableService

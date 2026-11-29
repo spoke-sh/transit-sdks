@@ -8,7 +8,7 @@ Queue input.
 
 Run `transit-node-counter CONFIG service --commits 1` for the counter. Use
 `requester` for its peer. CONFIG contains the authority `url`, `seed_file`,
-`binding` and `peer_binding`. Each binding is a saved declaration and activation.
+`binding` and `peer_binding`. Each binding is a saved declaration and activation. An optional `timeout_ms` sets the SDK transport deadline for each request.
 The deployment provisions the named KV, Table, Streams and Queues, the peer
 mailbox routes, and the corresponding grants before starting the roles.
 

@@ -20,7 +20,12 @@ const binding = behavior.Binding.restore(JSON.stringify(value.binding));
 const peer = behavior.Binding.restore(JSON.stringify(value.peer_binding));
 const connection = binding.connection;
 const client = await catalog.Client.open(
-  { url: value.url, profile: "native_v1", serviceUrl: value.service_url },
+  {
+    url: value.url,
+    profile: "native_v1",
+    serviceUrl: value.service_url,
+    timeoutMs: value.timeout_ms,
+  },
   new Credential(connection.scope.resource.realm, Number(binding.principal), value.seed_file),
   connection,
 );

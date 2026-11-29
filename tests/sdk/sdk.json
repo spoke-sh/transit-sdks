@@ -799,8 +799,8 @@
     {
       "id": "installed-station-capture-replay",
       "steps": [
-        "Submit an authenticated gRPC request from the caller’s original activation.",
-        "Remove the peer and credentials, replace the owner and replay with a separate principal."
+        "Prepare and freeze one authenticated HTTP request and one gRPC request in separate original activations.",
+        "Remove credentials, replace the worker and verify a separately authorized replay of each sealed response."
       ],
       "expected": {
         "peer_calls": 1,
@@ -903,6 +903,27 @@
           "task": "bindings::beam-sdk-test",
           "source": "tests/sdk/station_examples.py",
           "anchor": "observe(3, [])"
+        }
+      ]
+    },
+    {
+      "id": "installed-example-language-ring",
+      "steps": [
+        "Install the ten published Station language examples outside the checkout.",
+        "Run each language as the service and requester of a different foreign peer across disk restarts.",
+        "Check both signed continuations and each Table insert, update to NULL and delete."
+      ],
+      "expected": {
+        "pairs": 10,
+        "turns_per_pair": 7,
+        "observed": "18446744073709551615",
+        "final_rows": 0
+      },
+      "proofs": [
+        {
+          "task": "bindings::sdk-interop",
+          "source": "tests/sdk/station_examples.py",
+          "anchor": "swap=False"
         }
       ]
     }

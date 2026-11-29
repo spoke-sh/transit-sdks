@@ -25,3 +25,5 @@ shared reader verifies completion. The caller closes the original query.
 The `table` role applies an Insert, Update or Delete from its declared Queue to
 its bound Table. The installed example proof replaces each process and checks
 the accepted row and its nullable value after each decision.
+
+An optional `timeout_ms` in the configuration sets the transport deadline for each SDK request.
