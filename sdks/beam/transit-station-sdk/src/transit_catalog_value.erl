@@ -40,7 +40,7 @@ unhex(V,N) -> fixed(transit_sdk_value:unhex(V,N),N).
 encodings() -> [plain,bitpacked,rle,dictionary,fsst,comp,comp_3,zoned,ibm_hfp,ebcdic].
 collations() -> [none,utf8_binary,ascii_ci,ebcdic_cp037,icu_root,ebcdic_037_pad,ebcdic_1047_nopad].
 collation(V) -> enum(V,collations()).
-kinds() -> [create,alter,rename,drop,insert,update,delete].
+kinds() -> [create,alter,rename,drop,insert,update,delete,truncate].
 
 scope(#transit_catalog_scope{resource=#transit_resource{realm=Realm,resource=Resource},catalog=Catalog}) ->
     #{<<"realm">>=>counter(Realm),<<"resource">>=>counter(Resource),<<"catalog">>=>decimal(Catalog)}.
@@ -77,6 +77,7 @@ mutation({insert,Rows}) -> list(Rows,1024),check(Rows=/=[]),
 mutation({update,Assignments,Predicate}) ->
     {Encoded,Left}=assignments(Assignments,limit(<<"catalog_action_bytes">>)),{P,_}=predicates(Predicate,Left),
     {#{<<"action">>=>#{<<"update">>=>Encoded},<<"predicate">>=>P},update};
+mutation(truncate) -> {#{<<"action">>=>#{<<"truncate">>=>#{}},<<"predicate">>=>null},truncate};
 mutation({delete,Predicate}) -> {P,_}=predicates(Predicate,limit(<<"catalog_action_bytes">>)),
     {#{<<"action">>=>#{<<"delete">>=>#{}},<<"predicate">>=>P},delete}.
 change({add,Name,Type,Nullable,Default,Max,Encoding,Collation}) -> #{<<"add">>=>column_fields(Name,Type,Nullable,Default,Max,Encoding,Collation)};
@@ -133,6 +134,7 @@ parse_mutation(V) ->
     Result=case maps:to_list(maps:get(<<"action">>,V)) of
         [{<<"insert">>,Rows}]->check(Predicate=:=undefined),{insert,[parse_assignments(R)||R<-list(Rows,1024)]};
         [{<<"update">>,Assignments}]->{update,parse_assignments(Assignments),Predicate};
+        [{<<"truncate">>,Empty}] when Predicate=:=undefined->fields(Empty,[]),truncate;
         [{<<"delete">>,Empty}]->fields(Empty,[]),{delete,Predicate};
         _->check(false)
     end,
@@ -270,7 +272,7 @@ summary(V,Saved,C,P,Expected) ->
     Identity=#transit_catalog_identity{operation=O,namespace=N},check(Expected=:=undefined orelse Expected=:=Identity),Raw=maps:get(Tag,wire(Saved)),check(get(namespace,Raw)=:=N),check(Kind=:=table orelse Raw=:=Binding),
     #transit_catalog_intent{id=Id,binding=Binding,kind=Kind,identity=Identity,saved=Saved}.
 expected_kind(name_assertion,_) -> name_assertion;
-expected_kind(table,B) -> case get(action,B) of <<"insert">>->rows;<<"update">>->rows;<<"delete">>->rows;_->ddl end.
+expected_kind(table,B) -> case get(action,B) of <<"insert">>->rows;<<"update">>->rows;<<"delete">>->rows;<<"truncate">>->rows;_->ddl end.
 observation(V,R) ->
     {Work,_,_,_,Binding}=reference_info(R),[{Tag,State}]=maps:to_list(V),Kind=known(Tag,[ddl,rows,name_assertion]),check(Kind=:=expected_kind(Work,Binding)),[{StateTag,Raw}]=maps:to_list(State),
     Out=#transit_catalog_observation{kind=Kind,reference=R},case StateTag of

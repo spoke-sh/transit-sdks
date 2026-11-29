@@ -78,7 +78,7 @@ name and stored interpretation, so old work cannot redirect to a same-named
 replacement. `alter` supports adding, dropping and renaming columns, changing
 defaults, nullability, logical types and physical descriptors.
 
-`mutate` contains `insert`, `update` or `delete`, plus `ingestion: "point" | "bulk"`.
+`mutate` contains `insert`, `update`, `delete` or `truncate`, plus `ingestion: "point" | "bulk"`.
 Assignments address stable column IDs with a typed cell or `"default"`. Inserts
 contain one to 1024 rows with at most 128 assignments each; UPDATE/DELETE accept
 at most 64 postfix predicate instructions. An absent predicate selects all rows.

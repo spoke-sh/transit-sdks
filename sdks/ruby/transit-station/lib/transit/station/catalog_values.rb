@@ -197,6 +197,10 @@ module Transit
         def kind = :delete
         def wire = { 'action' => { 'delete' => {} }, 'predicate' => Values.predicate_wire(predicate, Values::WireBudget.new(LIMITS.fetch('catalog_action_bytes'))) }
       end
+      Truncate = Data.define do
+        def kind = :truncate
+        def wire = { 'action' => { 'truncate' => {} }, 'predicate' => nil }
+      end
       AddColumn = Data.define(:name, :type, :nullable, :default, :max_characters, :encoding, :collation) do
         def initialize(name:, type:, nullable: true, default: nil, max_characters: nil, encoding: :plain, collation: :none)
           c = Column.new(id: 1, name: name, type: type, nullable: nullable, default: default, max_characters: max_characters, encoding: encoding, collation: collation)
@@ -260,7 +264,7 @@ module Transit
       end
       Mutate = Data.define(:basis, :mutation, :ingestion) do
         def initialize(basis:, mutation:, ingestion: :point)
-          raise ArgumentError, 'Expected typed Table mutation' unless [Insert, Update, Delete].any? { |type| mutation.is_a?(type) }
+          raise ArgumentError, 'Expected typed Table mutation' unless [Insert, Update, Delete, Truncate].any? { |type| mutation.is_a?(type) }
           Values.symbol(ingestion, %i[point bulk]); super(basis: Values.typed(basis, Basis), mutation: mutation, ingestion: ingestion)
         end
         def kind = mutation.kind
@@ -405,7 +409,7 @@ module Transit
         end
         def observation(value, original)
           kind, tagged = variant(value); state, raw = variant(tagged); b = original.binding
-          expected = original.kind == :name_assertion ? 'name_assertion' : (%w[insert update delete].include?(b.fetch('action')) ? 'rows' : 'ddl')
+          expected = original.kind == :name_assertion ? 'name_assertion' : (%w[insert update delete truncate].include?(b.fetch('action')) ? 'rows' : 'ddl')
           raise IncompatibleNative, 'Changed observation kind' unless kind == expected
           return Observation.new(kind: kind.to_sym, state: :not_observed, reference: original) if state == 'not_observed'
           if state == 'finalizing'
@@ -435,7 +439,7 @@ module Transit
         end
         def preview(value, intent)
           kind, raw = variant(value)
-          expected = intent.kind == :name_assertion ? 'name_assertion' : (%w[insert update delete].include?(intent.binding.fetch('action')) ? 'rows' : 'ddl')
+          expected = intent.kind == :name_assertion ? 'name_assertion' : (%w[insert update delete truncate].include?(intent.binding.fetch('action')) ? 'rows' : 'ddl')
           raise IncompatibleNative, 'Changed preview binding' unless kind == expected && raw.fetch('binding') == intent.binding
           current = optional(raw.fetch('current')) do |v|
             if kind == 'name_assertion' then interpretation(v)

@@ -468,7 +468,12 @@ class Delete:
         if self.predicate is not None: object.__setattr__(self, 'predicate', tuple(self.predicate))
 
 
-Mutation: TypeAlias = Insert | Update | Delete
+@dataclass(frozen=True, slots=True)
+class Truncate:
+    """Reset the direct Table at its frozen data frontier."""
+
+
+Mutation: TypeAlias = Insert | Update | Delete | Truncate
 
 
 @dataclass(frozen=True, slots=True)
@@ -603,6 +608,8 @@ def _mutation(value: Mutation, limit: int = LIMITS['catalog_action_bytes']) -> o
     if isinstance(value, Insert):
         if not 1 <= len(value.rows) <= 1024: raise ValueError('Invalid insert row count')
         action: object = {'insert': [_assignments(row, budget) for row in value.rows]}
+    elif isinstance(value, Truncate):
+        action = {'truncate': {}}
     elif isinstance(value, (Update, Delete)):
         action = {'update': _assignments(value.assignments, budget)} if isinstance(value, Update) else {'delete': {}}
         if value.predicate is not None:
@@ -655,6 +662,7 @@ def _mutation_value(value: object) -> Mutation:
         result: Mutation = Insert(tuple(assignments(row) for row in payload))
     elif tag == 'update': result = Update(assignments(payload), predicate)
     elif tag == 'delete': _object(payload, ''); result = Delete(predicate)
+    elif tag == 'truncate' and predicate is None: _object(payload, ''); result = Truncate()
     else: raise ValueError('Invalid mutation action')
     if _mutation(result) != value: raise ValueError('Invalid saved mutation')
     return result
@@ -843,6 +851,7 @@ class Kind(str, Enum):
     INSERT = 'insert'
     UPDATE = 'update'
     DELETE = 'delete'
+    TRUNCATE = 'truncate'
 
 
 def _binding(value: object) -> dict[str, Any]:
@@ -997,7 +1006,7 @@ def _one_of(value: object, options: tuple[str, ...]) -> str:
 
 def _observation(value: object, original: Reference) -> Observation:
     kind, tagged = _variant(value); state, record = _variant(tagged); expected = original._binding()
-    expected_kind = 'name_assertion' if original.kind == 'name_assertion' else 'rows' if expected['action'] in ('insert', 'update', 'delete') else 'ddl'
+    expected_kind = 'name_assertion' if original.kind == 'name_assertion' else 'rows' if expected['action'] in ('insert', 'update', 'delete', 'truncate') else 'ddl'
     if kind != expected_kind: raise ValueError('Changed observation kind')
     if state == 'not_observed':
         _object(record, ''); return Observation(original.kind, state, original)

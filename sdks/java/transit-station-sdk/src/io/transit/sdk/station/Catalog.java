@@ -24,7 +24,7 @@ public final class Catalog {
     static long u32(long value) { if (value < 1 || value > 0xffffffffL) throw new IllegalArgumentException("Expected positive uint32"); return value; }
     public enum Encoding { PLAIN, BITPACKED, RLE, DICTIONARY, FSST, COMP, COMP_3, ZONED, IBM_HFP, EBCDIC }
     public enum Collation { NONE, UTF8_BINARY, ASCII_CI, EBCDIC_CP037, ICU_ROOT, EBCDIC_037_PAD, EBCDIC_1047_NOPAD }
-    public enum Kind { CREATE, ALTER, RENAME, DROP, INSERT, UPDATE, DELETE }
+    public enum Kind { CREATE, ALTER, RENAME, DROP, INSERT, UPDATE, DELETE, TRUNCATE }
     public enum Ingestion { POINT, BULK }
     public enum Dialect { TRANSIT, MYSQL }
     public enum WorkKind { TABLE, NAME_ASSERTION }
@@ -133,7 +133,7 @@ public final class Catalog {
     static Optional<List<Predicate>> predicates(Optional<List<Predicate>> values) { return values.map(list -> Logical.owned(list, 64)); }
     private static JsonElement predicateWire(Optional<List<Predicate>> values, WireBudget budget) { if (values.isEmpty()) return JsonNull.INSTANCE; JsonArray array = new JsonArray(); values.get().forEach(v -> array.add(budget.take(v.wire()))); return array; }
     private static JsonArray assignmentsWire(List<Assignment> values, WireBudget budget) { JsonArray result = new JsonArray(); values.forEach(v -> result.add(budget.take(v.wire()))); return result; }
-    public sealed interface Mutation permits Insert, Update, Delete { Kind kind(); JsonObject wire(); }
+    public sealed interface Mutation permits Insert, Update, Delete, Truncate { Kind kind(); JsonObject wire(); }
     public record Insert(List<List<Assignment>> rows) implements Mutation {
         public Insert { rows = Logical.owned(rows, 1024).stream().map(row -> Logical.owned(row, 128)).toList(); if (rows.isEmpty()) throw new IllegalArgumentException("Empty INSERT"); }
         public Kind kind() { return Kind.INSERT; }
@@ -144,6 +144,10 @@ public final class Catalog {
         public Update(List<Assignment> assignments) { this(assignments, Optional.empty()); }
         public Kind kind() { return Kind.UPDATE; }
         public JsonObject wire() { WireBudget budget = new WireBudget(limit("catalog_action_bytes")); return obj("action", obj("update", assignmentsWire(assignments, budget)), "predicate", predicateWire(predicate, budget)); }
+    }
+    public record Truncate() implements Mutation {
+        public Kind kind() { return Kind.TRUNCATE; }
+        public JsonObject wire() { return obj("action", obj("truncate", obj()), "predicate", JsonNull.INSTANCE); }
     }
     public record Delete(Optional<List<Predicate>> predicate) implements Mutation {
         public Delete { predicate = predicates(predicate); }

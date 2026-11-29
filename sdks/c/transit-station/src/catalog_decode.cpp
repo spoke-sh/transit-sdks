@@ -95,7 +95,7 @@ void binding_check(const Json &v, Connection c, uint64_t principal) {
     current(v.at("definition")); const auto &id = v.at("identity"); (void)full(id.at("operation"));
     require(same_scope(scope(id.at("scope")), c.scope) && counter_value(id.at("principal"), true) == principal, "catalog-binding-owner");
     const auto target = object(v.at("target")); owns_object(c, target); (void)bytes(v.at("intent"), 32, 32);
-    const auto kind = choice(v.at("action"), {"create", "alter", "rename", "drop", "insert", "update", "delete"});
+    const auto kind = choice(v.at("action"), {"create", "alter", "rename", "drop", "insert", "update", "delete", "truncate"});
     if (kind == TRANSIT_CATALOG_CREATE) require(v.at("expected_definition").is_null() && v.at("expected_data").is_null(), "catalog-create-basis");
     else require(same_object(interpretation(v.at("expected_definition")).object, target), "catalog-binding-target");
     if (!v.at("expected_data").is_null()) (void)position(v.at("expected_data"));
@@ -113,7 +113,7 @@ const Json &reference_binding(const Reference &r) {
 }
 uint32_t expected_kind(uint32_t work, const Json &binding) {
     if (work == TRANSIT_CATALOG_NAME_ASSERTION) return TRANSIT_CATALOG_NAME_OBSERVATION;
-    const auto &kind = binding.at("action").string(); return kind == "insert" || kind == "update" || kind == "delete" ? TRANSIT_CATALOG_ROWS : TRANSIT_CATALOG_DDL;
+    const auto &kind = binding.at("action").string(); return kind == "insert" || kind == "update" || kind == "delete" || kind == "truncate" ? TRANSIT_CATALOG_ROWS : TRANSIT_CATALOG_DDL;
 }
 uint32_t reason(const Json &v) { return choice(v, {"none", "name_conflict", "object_conflict", "stale_definition", "stale_data", "dependency", "constraint", "definition_changed", "data_changed", "duplicate_key", "missing_row", "invalid_rows", "work_limit", "condition_changed", "rewrite_required", "check_violation"}); }
 transit_station_catalog_read_authority read_authority(const Json &v) {

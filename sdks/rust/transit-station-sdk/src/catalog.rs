@@ -133,7 +133,7 @@ impl Collation {
         self.tag()
     }
 }
-tags!(read Kind {Create=>"create",Alter=>"alter",Rename=>"rename",Drop=>"drop",Insert=>"insert",Update=>"update",Delete=>"delete"});
+tags!(read Kind {Create=>"create",Alter=>"alter",Rename=>"rename",Drop=>"drop",Insert=>"insert",Update=>"update",Delete=>"delete",Truncate=>"truncate"});
 tags!(write CellState {Missing=>"missing",Null=>"null",TypeError=>"type_error",Value=>"value",Conflict=>"conflict"});
 tags!(write CompareOperator {Eq=>"eq",Ne=>"ne",Lt=>"lt",Le=>"le",Gt=>"gt",Ge=>"ge"});
 
@@ -593,6 +593,7 @@ pub enum Mutation {
     Delete {
         predicate: Option<Vec<Predicate>>,
     },
+    Truncate,
 }
 impl Mutation {
     pub(crate) fn parse(value: &Value) -> Result<Self> {
@@ -708,6 +709,10 @@ impl Mutation {
                 object(data, &[])?;
                 Self::Delete { predicate }
             }
+            "truncate" if predicate.is_none() => {
+                object(data, &[])?;
+                Self::Truncate
+            }
             _ => return Err(malformed()),
         };
         if out.wire()?.1 != *value {
@@ -737,6 +742,7 @@ impl Mutation {
                 json!({"update":assignments(values, &mut budget)?}),
                 predicate.as_ref(),
             ),
+            Self::Truncate => (Kind::Truncate, json!({"truncate":{}}), None),
             Self::Delete { predicate } => (Kind::Delete, json!({"delete":{}}), predicate.as_ref()),
         };
         let predicate = predicate
@@ -1820,7 +1826,7 @@ fn expected_kind(kind: WorkKind, binding: &Value) -> ObservationKind {
         ObservationKind::NameAssertion
     } else if matches!(
         binding["action"].as_str(),
-        Some("insert" | "update" | "delete")
+        Some("insert" | "update" | "delete" | "truncate")
     ) {
         ObservationKind::Rows
     } else {

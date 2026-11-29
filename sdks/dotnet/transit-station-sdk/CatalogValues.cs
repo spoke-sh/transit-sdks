@@ -91,6 +91,7 @@ public static partial class Catalog
             if (predicates is not null || action["insert"] is not JsonArray { Count: > 0 and <= 1024 } rows) throw V.Incompatible("catalog-insert-bound");
             result = new Insert(rows.Select(ParseAssignments).ToArray());
         } else if (action.ContainsKey("update")) result = new Update(ParseAssignments(action["update"]), predicates);
+        else if (action.ContainsKey("truncate") && predicates is null) { Fields(action["truncate"]); result = new Truncate(); }
         else { Fields(Fields(action, "delete")["delete"]); result = new Delete(predicates); }
         if (!JsonNode.DeepEquals(result.Wire(), value)) throw V.Incompatible("catalog-mutation-canonical");
         return result;
@@ -187,7 +188,7 @@ public static partial class Catalog
         var savedWire = saved.Wire(); if (savedWire[kind] is not JsonObject raw || V.Number(raw["namespace"],1) != ns || kind == "name_assertion" && !JsonNode.DeepEquals(raw,binding)) throw V.Incompatible("catalog-saved-binding");
         return new(id,binding,Variant<WorkKind>(JsonValue.Create(kind)),identity,saved);
     }
-    private static ObservationKind ExpectedKind(WorkKind kind, JsonObject binding) => kind == WorkKind.NameAssertion ? ObservationKind.NameAssertion : V.String(binding["action"]) is "insert" or "update" or "delete" ? ObservationKind.Rows : ObservationKind.Ddl;
+    private static ObservationKind ExpectedKind(WorkKind kind, JsonObject binding) => kind == WorkKind.NameAssertion ? ObservationKind.NameAssertion : V.String(binding["action"]) is "insert" or "update" or "delete" or "truncate" ? ObservationKind.Rows : ObservationKind.Ddl;
     private static Observation ParseObservation(JsonNode? value, Reference original) {
         var tagged = V.Object(value); string kind = Tag(tagged); var state = V.Object(tagged[kind]); string tag = Tag(state); var raw = V.Object(state[tag]); var observed = Variant<ObservationKind>(JsonValue.Create(kind));
         if (observed != ExpectedKind(original.Kind,original.Binding())) throw V.Incompatible("catalog-observation-kind");

@@ -88,10 +88,10 @@ typedef struct transit_station_catalog_change {
     } as;
 } transit_station_catalog_change;
 typedef uint32_t transit_station_catalog_kind;
-enum { TRANSIT_CATALOG_CREATE, TRANSIT_CATALOG_ALTER, TRANSIT_CATALOG_RENAME, TRANSIT_CATALOG_DROP, TRANSIT_CATALOG_INSERT, TRANSIT_CATALOG_UPDATE, TRANSIT_CATALOG_DELETE };
+enum { TRANSIT_CATALOG_CREATE, TRANSIT_CATALOG_ALTER, TRANSIT_CATALOG_RENAME, TRANSIT_CATALOG_DROP, TRANSIT_CATALOG_INSERT, TRANSIT_CATALOG_UPDATE, TRANSIT_CATALOG_DELETE, TRANSIT_CATALOG_TRUNCATE };
 typedef struct transit_station_catalog_action {
     transit_station_catalog_kind kind;
-    transit_station_catalog_ingestion ingestion; /* INSERT/UPDATE/DELETE only. */
+    transit_station_catalog_ingestion ingestion; /* Direct Table mutations. */
     union {
         struct { const transit_station_catalog_schema *schema; bool if_not_exists; } create;
         struct { const transit_station_catalog_basis *basis; transit_station_catalog_change change; } alter;
@@ -100,6 +100,7 @@ typedef struct transit_station_catalog_action {
         struct { const transit_station_catalog_basis *basis; const transit_station_catalog_assignments *rows; size_t row_count; } insert;
         struct { const transit_station_catalog_basis *basis; transit_station_catalog_assignments assignments; transit_station_catalog_predicate predicate; } update;
         struct { const transit_station_catalog_basis *basis; transit_station_catalog_predicate predicate; } remove;
+        struct { const transit_station_catalog_basis *basis; } truncate;
     } as;
 } transit_station_catalog_action;
 

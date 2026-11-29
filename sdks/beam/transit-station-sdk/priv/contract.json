@@ -17706,6 +17706,18 @@
                   "$ref": "#/$defs/T201"
                 }
               }
+            },
+            {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "truncate"
+              ],
+              "properties": {
+                "truncate": {
+                  "$ref": "#/$defs/T201"
+                }
+              }
             }
           ]
         },
@@ -18272,7 +18284,8 @@
             "drop",
             "insert",
             "update",
-            "delete"
+            "delete",
+            "truncate"
           ]
         },
         "T522": {
@@ -22210,6 +22223,18 @@
               ],
               "properties": {
                 "delete": {
+                  "$ref": "#/$defs/T1"
+                }
+              }
+            },
+            {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "truncate"
+              ],
+              "properties": {
+                "truncate": {
                   "$ref": "#/$defs/T1"
                 }
               }
@@ -28126,6 +28151,18 @@
               ],
               "properties": {
                 "delete": {
+                  "$ref": "#/$defs/T10"
+                }
+              }
+            },
+            {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "truncate"
+              ],
+              "properties": {
+                "truncate": {
                   "$ref": "#/$defs/T10"
                 }
               }
@@ -75391,6 +75428,18 @@
                   "$ref": "#/$defs/T2"
                 }
               }
+            },
+            {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "truncate"
+              ],
+              "properties": {
+                "truncate": {
+                  "$ref": "#/$defs/T2"
+                }
+              }
             }
           ]
         },
@@ -75957,7 +76006,8 @@
             "drop",
             "insert",
             "update",
-            "delete"
+            "delete",
+            "truncate"
           ]
         },
         "T323": {
@@ -91410,7 +91460,8 @@
             "drop",
             "insert",
             "update",
-            "delete"
+            "delete",
+            "truncate"
           ]
         },
         "T364": {

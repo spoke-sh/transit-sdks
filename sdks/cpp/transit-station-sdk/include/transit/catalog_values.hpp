@@ -8,7 +8,7 @@
 namespace transit::sdk::station::catalog {
 enum class Encoding : uint32_t { Plain, Bitpacked, Rle, Dictionary, Fsst, Comp, Comp3, Zoned, IbmHfp, Ebcdic };
 enum class Collation : uint32_t { None, Utf8Binary, AsciiCi, EbcdicCp037, IcuRoot, Ebcdic037Pad, Ebcdic1047Nopad };
-enum class Kind : uint32_t { Create, Alter, Rename, Drop, Insert, Update, Delete };
+enum class Kind : uint32_t { Create, Alter, Rename, Drop, Insert, Update, Delete, Truncate };
 enum class CompareOp : uint32_t { Eq, Ne, Lt, Le, Gt, Ge };
 enum class Ingestion : uint32_t { Point, Bulk };
 enum class Dialect : uint32_t { Transit, Mysql };
@@ -260,7 +260,8 @@ struct Drop { std::optional<Basis> basis; bool if_exists = false; };
 struct Insert { Basis basis; std::vector<std::vector<Assignment>> rows; Ingestion ingestion = Ingestion::Point; };
 struct Update { Basis basis; std::vector<Assignment> assignments; std::optional<Predicate> predicate; Ingestion ingestion = Ingestion::Point; };
 struct Delete { Basis basis; std::optional<Predicate> predicate; Ingestion ingestion = Ingestion::Point; };
-using Action = std::variant<Create, Alter, Rename, Drop, Insert, Update, Delete>;
+struct Truncate { Basis basis; Ingestion ingestion = Ingestion::Point; };
+using Action = std::variant<Create, Alter, Rename, Drop, Insert, Update, Delete, Truncate>;
 namespace detail {
 class RequestView {
     transit_station_catalog_schema schema_{};
@@ -321,6 +322,7 @@ public:
                 out.kind = TRANSIT_CATALOG_INSERT; out.ingestion = static_cast<uint32_t>(v.ingestion); require(!v.rows.empty() && v.rows.size() <= 1024); assignments_.reserve(v.rows.size()); rows_.reserve(v.rows.size());
                 for (const auto &row : v.rows) rows_.push_back(assignments(row)); out.as.insert = {v.basis.native(), rows_.data(), rows_.size()};
             } else if constexpr (std::is_same_v<T, Update>) { out.kind = TRANSIT_CATALOG_UPDATE; out.ingestion = static_cast<uint32_t>(v.ingestion); out.as.update = {v.basis.native(), assignments(v.assignments), predicate(v.predicate)}; }
+            else if constexpr (std::is_same_v<T, Truncate>) { out.kind = TRANSIT_CATALOG_TRUNCATE; out.ingestion = static_cast<uint32_t>(v.ingestion); out.as.truncate = {v.basis.native()}; }
             else { out.kind = TRANSIT_CATALOG_DELETE; out.ingestion = static_cast<uint32_t>(v.ingestion); out.as.remove = {v.basis.native(), predicate(v.predicate)}; }
         }, action);
     }

@@ -94,6 +94,8 @@ void mutation(Writer &w, const transit_station_catalog_action &a) {
         w.text("]},\"predicate\":null");
     } else if (a.kind == TRANSIT_CATALOG_UPDATE) {
         w.text("{\"update\":"); assignments(w, a.as.update.assignments); w.text("},\"predicate\":"); predicate(w, a.as.update.predicate);
+    } else if (a.kind == TRANSIT_CATALOG_TRUNCATE) {
+        w.text("{\"truncate\":{}},\"predicate\":null");
     } else {
         require(a.kind == TRANSIT_CATALOG_DELETE, "table-mutation-kind");
         w.text("{\"delete\":{}},\"predicate\":"); predicate(w, a.as.remove.predicate);
@@ -112,13 +114,26 @@ std::string name(const char *value) {
     auto out = text(value, 255); require(!out.empty(), "catalog-name"); logical_detail::utf8(out); return out;
 }
 void current(const char *value) { require(text(value, 64) == STATION_ABI_DEFINITION, "catalog-definition"); }
-std::string kind_name(transit_station_catalog_kind value) { return choice(value, {"create", "alter", "rename", "drop", "insert", "update", "delete"}); }
+std::string kind_name(transit_station_catalog_kind value) { return choice(value, {"create", "alter", "rename", "drop", "insert", "update", "delete", "truncate"}); }
 Json scope_wire(Scope v) { return Json::object({{"realm", small(v.resource.realm)}, {"resource", small(v.resource.resource)}, {"catalog", wide(v.catalog)}}); }
 Json connection_wire(Connection c, uint64_t principal) {
     return Json::object({{"scope", scope_wire(c.scope)}, {"audience", small(c.audience)}, {"branch", wide(c.branch)}, {"principal", small(principal, true)}, {"role", c.has_role ? small(c.role, true) : Json{}}});
 }
 Json position_wire(Position p) { return Json::object({{"partition", wide(p.partition)}, {"next_lsn", wide(p.next_lsn, true)}}); }
 Json object_wire(Object o) { return Json::object({{"scope", scope_wire(o.scope)}, {"branch", wide(o.branch)}, {"object", wide(o.object)}}); }
+const Basis *action_basis(const transit_station_catalog_action &a) {
+    switch (a.kind) {
+        case TRANSIT_CATALOG_ALTER: return a.as.alter.basis;
+        case TRANSIT_CATALOG_RENAME: return a.as.rename.basis;
+        case TRANSIT_CATALOG_DROP: return a.as.drop.basis;
+        case TRANSIT_CATALOG_INSERT: return a.as.insert.basis;
+        case TRANSIT_CATALOG_UPDATE: return a.as.update.basis;
+        case TRANSIT_CATALOG_DELETE: return a.as.remove.basis;
+        case TRANSIT_CATALOG_TRUNCATE: return a.as.truncate.basis;
+        default: fail(TRANSIT_SDK_INVALID_ARGUMENT, "catalog-kind");
+    }
+}
+
 std::string request_wire(const Request &v) {
     Writer w; w.text("{\"prepare\":{\"definition\":"); w.value(Json::string(STATION_ABI_DEFINITION)); w.text(",\"name\":"); w.value(Json::string(name(v.name)));
     w.text(",\"namespace\":"); w.value(small(v.identity.namespace_id)); w.text(",\"operation\":"); w.value(wide(v.identity.operation)); w.text(",\"action\":"); const auto &a = v.action;
@@ -130,8 +145,8 @@ std::string request_wire(const Request &v) {
             w.text("{\"alter\":{\"basis\":"); w.value(basis_wire(a.as.alter.basis)); w.text(",\"change\":"); change(w, a.as.alter.change); w.text("}}"); break;
         case TRANSIT_CATALOG_RENAME: w.value(tag("rename", Json::object({{"basis", basis_wire(a.as.rename.basis)}, {"name", Json::string(name(a.as.rename.name))}}))); break;
         case TRANSIT_CATALOG_DROP: w.value(tag("drop", Json::object({{"basis", a.as.drop.basis ? basis_wire(a.as.drop.basis) : Json{}}, {"if_exists", Json::boolean(a.as.drop.if_exists)}}))); break;
-        case TRANSIT_CATALOG_INSERT: case TRANSIT_CATALOG_UPDATE: case TRANSIT_CATALOG_DELETE:
-            w.text("{\"mutate\":{\"basis\":"); w.value(basis_wire(a.kind == TRANSIT_CATALOG_INSERT ? a.as.insert.basis : a.kind == TRANSIT_CATALOG_UPDATE ? a.as.update.basis : a.as.remove.basis));
+        case TRANSIT_CATALOG_INSERT: case TRANSIT_CATALOG_UPDATE: case TRANSIT_CATALOG_DELETE: case TRANSIT_CATALOG_TRUNCATE:
+            w.text("{\"mutate\":{\"basis\":"); w.value(basis_wire(action_basis(a)));
             w.text(",\"mutation\":"); mutation(w, a); w.text(",\"ingestion\":"); w.value(Json::string(choice(a.ingestion, {"point", "bulk"}))); w.text("}}"); break;
         default: fail(TRANSIT_SDK_INVALID_ARGUMENT, "catalog-action");
     }

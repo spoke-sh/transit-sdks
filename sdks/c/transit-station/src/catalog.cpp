@@ -75,16 +75,7 @@ void prepared_kind(const Intent &i, transit_station_catalog_kind kind, std::opti
 }
 std::optional<uint64_t> request_object(const transit_station_catalog_action &a) {
     if (a.kind == TRANSIT_CATALOG_CREATE) { require(a.as.create.schema, "catalog-schema"); return a.as.create.schema->object; }
-    const Basis *b = nullptr;
-    switch (a.kind) {
-        case TRANSIT_CATALOG_ALTER: b = a.as.alter.basis; break;
-        case TRANSIT_CATALOG_RENAME: b = a.as.rename.basis; break;
-        case TRANSIT_CATALOG_DROP: b = a.as.drop.basis; break;
-        case TRANSIT_CATALOG_INSERT: b = a.as.insert.basis; break;
-        case TRANSIT_CATALOG_UPDATE: b = a.as.update.basis; break;
-        case TRANSIT_CATALOG_DELETE: b = a.as.remove.basis; break;
-        default: fail(TRANSIT_SDK_INVALID_ARGUMENT, "catalog-kind");
-    }
+    const Basis *b = action_basis(a);
     return b ? std::optional<uint64_t>(b->value.interpretation.interpretation.object.object) : std::nullopt;
 }
 transit_sdk_error operation(transit_station_catalog_client *client, const Reference *r, const char *command, uint16_t steps, Observation **out) {

@@ -146,6 +146,12 @@ async def run(mode, config_file):
                 assert unchanged.commit.matched == 1 and unchanged.commit.affected == 0
                 deleted = await complete(await compiled(f'DELETE FROM {name} WHERE id = 8', 4))
                 assert deleted.commit.matched == deleted.commit.affected == 1
+                current = await resolve(client.lookup(name))
+                reset = await resolve(client.prepare(name, m.Identity(83000+offset), m.Mutate(current.basis, m.Truncate())))
+                emptied = await complete(reset)
+                assert emptied.commit.matched == emptied.commit.affected == 8 and emptied.commit.live_rows == 0
+                repeated = await complete(await compiled(f'TRUNCATE TABLE {name}', 83001))
+                assert repeated.commit.matched == repeated.commit.affected == repeated.commit.live_rows == 0
                 await complete(await compiled(f'ALTER TABLE {name} ADD COLUMN extra BIGINT', 5))
                 await complete(await compiled(f'ALTER TABLE {name} RENAME TO {name}_old', 6))
                 await complete(await compiled(f'DROP TABLE {name}_old', 7))

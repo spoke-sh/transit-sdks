@@ -11,7 +11,7 @@
     {alter,#transit_catalog_basis{},change()} | {rename,#transit_catalog_basis{},binary()} |
     {drop,undefined | #transit_catalog_basis{},boolean()} | {mutate,#transit_catalog_basis{},mutation(),point | bulk}.
 -type mutation() :: {insert,[[#transit_catalog_assignment{}]]} |
-    {update,[#transit_catalog_assignment{}],undefined | [predicate()]} | {delete,undefined | [predicate()]}.
+    {update,[#transit_catalog_assignment{}],undefined | [predicate()]} | {delete,undefined | [predicate()]} | truncate.
 -type change() :: {add,binary(),transit_logical:descriptor(),boolean(),undefined | transit_logical:cell(),undefined | pos_integer(),encoding(),collation()} |
     {drop,pos_integer()} | {rename,pos_integer(),binary()} | {default,pos_integer(),undefined | transit_logical:cell()} |
     {physical,pos_integer(),encoding(),collation()} | {nullable,pos_integer(),boolean()} | {type,pos_integer(),transit_logical:descriptor(),undefined | pos_integer()}.

@@ -48,7 +48,7 @@ from .catalog_values import (
     CurrentBasis as CurrentBasis, Default as Default, Assignment as Assignment,
     BooleanOperator as BooleanOperator, CellState as CellState, CompareOperator as CompareOperator,
     StatePredicate as StatePredicate, Comparison as Comparison, Insert as Insert, Update as Update,
-    Delete as Delete, AddColumn as AddColumn, DropColumn as DropColumn, RenameColumn as RenameColumn,
+    Delete as Delete, Truncate as Truncate, AddColumn as AddColumn, DropColumn as DropColumn, RenameColumn as RenameColumn,
     SetDefault as SetDefault, SetNullable as SetNullable, SetType as SetType, SetPhysical as SetPhysical,
     SetIntegrity as SetIntegrity,
     Create as Create, Alter as Alter, Rename as Rename, Drop as Drop, Mutate as Mutate,

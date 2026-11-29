@@ -101,6 +101,7 @@ Json collation_wire(uint32_t);
 std::string schema_wire(const Schema &);
 Schema schema(const Json &, Arena &);
 std::string mutation_wire(const transit_station_catalog_action &, size_t maximum = max_action);
+const Basis *action_basis(const transit_station_catalog_action &);
 std::string request_wire(const Request &);
 std::string kind_name(transit_station_catalog_kind);
 Capabilities capabilities(const Json &);

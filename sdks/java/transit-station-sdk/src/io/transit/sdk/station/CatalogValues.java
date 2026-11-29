@@ -94,6 +94,7 @@ final class CatalogValues {
             if (predicates.isPresent() || rows.isEmpty() || rows.size() > 1024) throw incompatible("catalog-insert-bound");
             result = new Insert(rows.asList().stream().map(CatalogValues::assignments).toList());
         } else if (action.has("update")) result = new Update(assignments(action.get("update")), predicates);
+        else if (action.has("truncate") && predicates.isEmpty()) { fields(action.get("truncate")); result = new Truncate(); }
         else { fields(fields(action, "delete").get("delete")); result = new Delete(predicates); }
         if (!result.wire().equals(value)) throw incompatible("catalog-mutation-canonical");
         return result;
@@ -204,7 +205,7 @@ final class CatalogValues {
         return new Intent(id, binding, Logical.variant(WorkKind.class, new JsonPrimitive(kind)), identity, saved);
     }
     static ObservationKind expectedKind(WorkKind kind, JsonObject binding) {
-        return kind == WorkKind.NAME_ASSERTION ? ObservationKind.NAME_ASSERTION : Set.of("insert", "update", "delete").contains(string(binding.get("action"))) ? ObservationKind.ROWS : ObservationKind.DDL;
+        return kind == WorkKind.NAME_ASSERTION ? ObservationKind.NAME_ASSERTION : Set.of("insert", "update", "delete", "truncate").contains(string(binding.get("action"))) ? ObservationKind.ROWS : ObservationKind.DDL;
     }
     static Observation observation(JsonElement value, Reference original) {
         JsonObject tagged = object(value); String kind = tag(tagged); JsonObject state = tagged.getAsJsonObject(kind); String tag = tag(state); JsonObject raw = state.getAsJsonObject(tag);

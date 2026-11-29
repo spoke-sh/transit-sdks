@@ -17,7 +17,7 @@ public static partial class Catalog
     internal static Bytes Digest(Bytes value) { ArgumentNullException.ThrowIfNull(value); if (value.Length != 32) throw new ArgumentException("Expected digest"); return value; }
     public enum Encoding { Plain, Bitpacked, Rle, Dictionary, Fsst, Comp, Comp_3, Zoned, IbmHfp, Ebcdic }
     public enum Collation { None, Utf8Binary, AsciiCi, EbcdicCp037, IcuRoot, Ebcdic_037Pad, Ebcdic_1047Nopad }
-    public enum Kind { Create, Alter, Rename, Drop, Insert, Update, Delete }
+    public enum Kind { Create, Alter, Rename, Drop, Insert, Update, Delete, Truncate }
     public enum Ingestion { Point, Bulk }
     public enum Dialect { Transit, Mysql }
     public enum WorkKind { Table, NameAssertion }
@@ -189,6 +189,10 @@ public static partial class Catalog
         public Update(IReadOnlyList<Assignment> assignments, IReadOnlyList<Predicate>? predicate = null) { Assignments = Logical.Own(assignments, 128); Predicate = Predicates(predicate); }
         public override Kind Kind => Kind.Update;
         internal override JsonObject Wire() { var budget = new WireBudget(Limit("catalog_action_bytes")); return V.Obj(("action", V.Obj(("update", AssignmentsWire(Assignments, budget)))), ("predicate", PredicateWire(Predicate, budget))); }
+    }
+    public sealed record Truncate : Mutation {
+        public override Kind Kind => Kind.Truncate;
+        internal override JsonObject Wire() => V.Obj(("action", V.Obj(("truncate", V.Obj()))), ("predicate", null));
     }
     public sealed record Delete : Mutation {
         public IReadOnlyList<Predicate>? Predicate { get; }

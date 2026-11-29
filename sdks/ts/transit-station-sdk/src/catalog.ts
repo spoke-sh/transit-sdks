@@ -632,7 +632,8 @@ export type Mutation =
       readonly assignments: readonly Assignment[];
       readonly predicate?: readonly Predicate[];
     }
-  | { readonly kind: "delete"; readonly predicate?: readonly Predicate[] };
+  | { readonly kind: "delete"; readonly predicate?: readonly Predicate[] }
+  | { readonly kind: "truncate" };
 export type Change =
   | { readonly kind: "integrity"; readonly schema: Schema }
   | { readonly kind: "add"; readonly column: Omit<Column, "id"> }
@@ -769,6 +770,10 @@ export function mutationWire(item: Mutation, bytes = contract.limits.catalog_act
       }),
     );
   };
+  if (item.kind === "truncate") {
+    if ("predicate" in item) throw new TypeError("TRUNCATE takes no predicate");
+    return { action: { truncate: {} }, predicate: null } satisfies NativeMutation;
+  }
   if (
     item.kind === "insert"
       ? item.rows.length === 0 || item.rows.length > 1024
@@ -959,7 +964,8 @@ function observation(value: NativeObservation, original: Reference): Observation
   const selected = reference(original);
   if (
     "table" in selected &&
-    ["insert", "update", "delete"].includes(selected.table.binding.action) !== "rows" in value
+    ["insert", "update", "delete", "truncate"].includes(selected.table.binding.action) !==
+      "rows" in value
   )
     throw new IncompatibleNative("Observation changed the Table operation kind");
   const actual =
