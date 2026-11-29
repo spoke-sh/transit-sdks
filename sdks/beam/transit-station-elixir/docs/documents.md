@@ -1,49 +1,27 @@
-# Documents
+# Documents in a signed behavior
 
-`Transit.Station.Sdk.Document` provides immutable structs and tagged results over
-the Erlang SDK and shared Zig implementation. It owns no independent merge engine.
+`Transit.Station.Sdk.Behavior.restore/1` restores an installed actor binding.
+Open the Catalog connection under that principal and call `Behavior.bind/2`.
+Within a callback, Document, Table and KV changes share the input's decision.
 
 ```elixir
-alias Transit.Station.Sdk.Document
-alias Document.{Change, Dot}
+alias Transit.Station.Sdk.{Behavior, Document}
 
-{:ok, prepared} = Document.prepare(%Change{
-  document: 7,
-  replica: 2,
-  first: 1,
-  operations: [{:assign, %Dot{}, "title", [], {:string, "Notes"}}]
-})
+id = :binary.copy(<<13>>, 16)
+root = %{"replica" => String.duplicate("00", 16), "sequence" => "0", "ordinal" => 0}
+edit = %{"object" => root, "field" => "status", "observed" => [], "value" => %{"string" => "handled"}}
+change = %{"causal" => %{"replica" => String.duplicate("2a", 16), "sequence" => "1", "edits" => [edit]}}
+
+{:ok, prepared} = Document.prepare(id, 1, 0, change)
+{:ok, :ok} = Behavior.write_document(turn, prepared)
+{:ok, head} = Behavior.document_head(turn, id)
+1 = Document.revision(head)
 ```
 
-Within a handler, `Document.owner(turn, 7)` creates a callback-scoped owner.
-`Document.create(owner, 1)` initializes the associated resource;
-`Document.stage(owner, job, prepared)` advances one bounded publication step.
-Repeat the same job and canonical bytes on later turns until its `%Progress{}`
-phase is `:accepted` or `:duplicate`, then let the runner commit that turn.
-`:progress` denotes staging, not accepted state. An owner cannot escape its
-callback or run in a different BEAM process.
-
-`Document.describe(runner, resource, 7)` returns an accepted reference and source
-revision. `Document.path(runner, reference, ["title"])` returns a `%PathValue{}`
-whose `%Field{}` distinguishes missing, null, scalar, object and conflict.
-`Document.observed(field)` supplies assignment IDs for an explicit resolution.
-`Document.sequence(runner, reference, object, cursor)` returns a bounded `%Page{}`;
-follow `next` until `nil`, including pages with no visible items.
-
-Values use tagged tuples with full-width integers and immutable binaries.
-`:text` is editable Unicode scalar text; `{:string, utf8}` replaces one bounded
-string. `{:character, codepoint}` represents one scalar, never a surrogate or a
-grapheme index. Changes hold at most eight operations, and strings/binary at most
-96 bytes. The [Erlang guide](../../transit-station-sdk/docs/documents.md) lists
-the complete value model, maintenance operations and read semantics.
-
-Reads need current resource grants and serialize on the existing runner worker.
-They do not require writer ownership. `Runner.close` joins admitted native work;
-later calls fail closed. BEAM task cancellation does not establish remote
-cancellation. Returned structs and binaries stay owned after close. Publication
-references and replica IDs never confer authority or revive retired history.
-
-The installed Erlang and Elixir consumers run through
-`just bindings::document-beam`; [proof evidence](https://github.com/spoke-sh/transit/blob/f769f960618e53ce10ab3f1c016dc9f489b237e3/docs/history/qualification/runtime.md#m17-qualification)
-records current coverage. These scoped APIs do not imply a remote Document
-submission protocol or automatic foreign worker placement.
+`Behavior.change_document/6` prepares a change within the turn.
+`Behavior.delete_document/2` accepts a live head from the declared partition.
+Read the tombstone's previous revision with `Document.revision/1` and its
+deletion revision with `Document.deleted_revision/1`. The Catalog owns
+collection declaration and policy. A callback's process owns the turn until it
+exits. An uncertain settlement carries the original binding and the claim turn
+when available.

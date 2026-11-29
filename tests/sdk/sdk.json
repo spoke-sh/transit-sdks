@@ -784,6 +784,11 @@
           "task": "bindings::direct-catalog-dotnet",
           "source": "tests/sdk/station_behavior.py",
           "anchor": "phase('recover')"
+        },
+        {
+          "task": "bindings::direct-catalog-beam",
+          "source": "tests/sdk/station_behavior.py",
+          "anchor": "phase('recover')"
         }
       ]
     },

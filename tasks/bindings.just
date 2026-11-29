@@ -662,6 +662,8 @@ direct-catalog-beam:
         python3 -B tests/runner/launch.py tests/sdk/package_phase.py beam python3 -B bindings/build_beam.py .cache/bindings/ReleaseSafe/beam transit-native-client transit-client transit-client-elixir transit-native-station transit-station-sdk transit-station-elixir --native-prefix "$native_prefix"
     fi
     python3 -B tests/runner/launch.py tests/sdk/domain.py catalog sdk-beam .cache/bindings/ReleaseSafe/beam
+    python3 -B tests/runner/launch.py tests/sdk/domain.py behavior erlang .cache/bindings/ReleaseSafe/beam
+    python3 -B tests/runner/launch.py tests/sdk/domain.py behavior elixir .cache/bindings/ReleaseSafe/beam
 
 # Installed Erlang/Elixir catalog values and joined native-port ownership.
 catalog-beam: direct-catalog-beam

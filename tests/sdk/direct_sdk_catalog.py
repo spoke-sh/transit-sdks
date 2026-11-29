@@ -352,8 +352,7 @@ def exercise_rust(packages, root, authority, service, profile, restart, policy):
     schedule(target,('rust',),connect,restart,policy,retained_sql=False)
 
 
-def exercise_beam(packages, root, authority, service, profile, restart, policy):
-    target = root / 'installed-beam'
+def install_beam(packages, target, erlang_sources=(), elixir_sources=()):
     target.mkdir()
     library, classes = target / 'lib', target / 'classes'
     library.mkdir(); classes.mkdir()
@@ -369,15 +368,25 @@ def exercise_beam(packages, root, authority, service, profile, restart, policy):
     assert (library / 'transit_station_sdk-0.0.1/priv/contract.json').read_bytes() == (ROOT / 'sdks/beam/transit-station-sdk/priv/contract.json').read_bytes()
     env = {k:v for k,v in os.environ.items() if k not in ('ERL_LIBS','ERL_FLAGS','TRANSIT_HOST','TRANSIT_LIBRARY_DIR')}
     env.update(ERL_LIBS=str(library),ERL_FLAGS='+S 2:2 +SDcpu 1 +SDio 1')
-    for name in ('beam_catalog_controller.erl','beam_catalog_values.erl','beam_schema_values.erl','beam_logical_values.erl'):
+    for name in erlang_sources:
         source = target / name
         shutil.copy2(ROOT / 'tests/sdk/consumers/beam' / name,source)
         subprocess.run(['erlc','-Werror','-o',str(classes),str(source)],cwd=target,env=env,check=True)
         source.unlink()
-    source = target / 'elixir_catalog_adapter.ex'
-    shutil.copy2(ROOT / 'tests/sdk/consumers/elixir' / source.name,source)
-    subprocess.run(['elixirc','--warnings-as-errors','-pa',str(classes),'-o',str(classes),str(source)],cwd=target,env=env,check=True)
-    source.unlink()
+    for name in elixir_sources:
+        source = target / name
+        shutil.copy2(ROOT / 'tests/sdk/consumers/elixir' / name, source)
+        subprocess.run(['elixirc', '--warnings-as-errors', '-pa', str(classes), '-o', str(classes), str(source)], cwd=target, env=env, check=True)
+        source.unlink()
+    return env, classes
+
+
+def exercise_beam(packages, root, authority, service, profile, restart, policy):
+    target = root / 'installed-beam'
+    env, classes = install_beam(packages, target,
+        ('beam_catalog_controller.erl','beam_catalog_values.erl','beam_schema_values.erl','beam_logical_values.erl'),
+        ('elixir_catalog_adapter.ex',))
+    library = target / 'lib'
     def command(mode,module):
         if mode == 'erlang': return ['erl','-noshell','-pa',str(classes),'-eval',f'{module}:main(transit_catalog, init:get_plain_arguments()), halt().','-extra']
         assert mode == 'elixir'

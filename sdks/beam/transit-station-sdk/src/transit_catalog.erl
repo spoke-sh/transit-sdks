@@ -4,7 +4,7 @@
 -export([open/3,open/4,close/1,capabilities/1,describe/1,namespace/2,namespaces/1,namespaces/2,tables/1,tables/2,tables/3,lookup/2,lookup/3,
          compile_sql/3,compile_sql/4,compile_sql/6,prepare/4,load/2,forget/2,preview/2,stage/2,admit/2,inspect/2,execute/2,execute/3,cancel/2,
          prepare_snapshot/3,acquire_snapshot/2,snapshot_status/2,snapshot_metadata/2,release_snapshot/2,basis/1,save/1,restore/2]).
--export([open/2,evidence/1,prepare_document/4,lookup_document/2,lookup_document/3,
+-export([bind_behavior/2,open/2,evidence/1,prepare_document/4,lookup_document/2,lookup_document/3,
          preview_document/2,document_operation/3,document_operation/4]).
 -export_type([document_change/0]).
 -type document_change() :: {create,non_neg_integer(),#transit_catalog_schema{},#transit_catalog_document_policy{},#transit_catalog_document_limits{}} |
@@ -42,6 +42,7 @@ open({Config,Credential,Connection,ServiceUrl,Context},_) ->
     end) catch C:R:S->catch transit_station_bridge:close(Bridge),erlang:raise(C,R,S) end.
 close({transit_catalog_client,Worker,_,_,_})->transit_sdk_worker:close(Worker);
 close(#state{bridge=B})->transit_station_bridge:close(B).
+bind_behavior(Client,Binding) -> transit_behavior:bind(Client,Binding).
 evidence(_)->undefined.
 call({transit_catalog_client,Worker,Context,_,_},Request)->
     Prepared=transit_sdk_value:protect(fun()->transit_catalog_value:with_context(Context,fun()->
@@ -74,6 +75,9 @@ stage(C,I)->call(C,{stage,I}).
 admit(C,R)->call(C,{admit,R}).
 inspect(C,R)->call(C,{operation,R,inspect,1}).
 execute(C,R) when is_tuple(C),element(1,C)=:=transit_catalog_client->execute(C,R,256);
+execute({signed_behavior,Binding,Action},#state{bridge=Bridge,context=Context}=State) ->
+    Reply=transit_catalog_value:with_context(Context,fun()->transit_behavior:execute(Bridge,Binding,Action) end),
+    {Reply,State};
 execute(Work,#state{context=Context}=State)->
     Value=transit_catalog_value:with_context(Context,fun()->execute_value(Work,State) end),{{ok,Value},State}.
 execute(C,R,Steps)->call(C,{operation,R,execute,Steps}).

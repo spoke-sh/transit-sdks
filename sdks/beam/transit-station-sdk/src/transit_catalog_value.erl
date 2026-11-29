@@ -2,7 +2,7 @@
 -module(transit_catalog_value).
 -include("transit_catalog.hrl").
 -export([scope/1,action/1,decode/4,connection/2,supported/1,definition/0,limit/1,basis/1,check_request/3,context/0,with_context/2,save/1,restore/2,prepare_snapshot/3,reference_info/1]).
--export([schema/1,parse_schema/1,parse_scope/1,mutation/1,parse_mutation/1,collation/1]).
+-export([parse_connection/1, content/1, interpretation/1, position/1, validate/2, schema/1,parse_schema/1,parse_scope/1,mutation/1,parse_mutation/1,collation/1]).
 positive(V) -> transit_sdk_value:integer(V,1,18446744073709551615).
 small(V) -> transit_sdk_value:integer(V,1,4294967295).
 counter(V) -> transit_sdk_value:counter(V).

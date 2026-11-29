@@ -65,6 +65,11 @@ defmodule Transit.Station.Sdk.UnifiedQuery.Projection do
   ]
 end
 
+defmodule Transit.Station.Sdk.UnifiedQuery.DocumentReference do
+  @enforce_keys [:resource, :document, :epoch, :type_revision, :revision]
+  defstruct @enforce_keys
+end
+
 defmodule Transit.Station.Sdk.UnifiedQuery.DocumentSource do
   @enforce_keys [:reference, :projections]
   @derive {Inspect, only: []}
@@ -262,7 +267,7 @@ defmodule Transit.Station.Sdk.UnifiedQuery do
   Persist Prepared.bytes before submit and retry identical bytes on uncertainty.
   """
   alias Transit.Client
-  alias Transit.Station.Sdk.{Runner, Value, Document, Catalog, Logical}
+  alias Transit.Station.Sdk.{Runner, Value, Catalog, Logical}
 
   alias __MODULE__.{
     Column,
@@ -276,6 +281,7 @@ defmodule Transit.Station.Sdk.UnifiedQuery do
     TableDefinition,
     Projection,
     DocumentSource,
+    DocumentReference,
     PredicateProgram,
     Plan,
     Budgets,
@@ -508,7 +514,11 @@ defmodule Transit.Station.Sdk.UnifiedQuery do
   def native(%Transit.Station.Sdk.ReadVersion{} = v), do: Value.native(v)
   def native(%Client.AdmissionReceipt{position: p}), do: {:transit_admission, p}
 
-  def native(%Document.Reference{} = v), do: Document.native(v)
+  def native(%DocumentReference{} = v),
+    do:
+      {:transit_document_reference, native(v.resource), v.document, v.epoch, v.type_revision,
+       v.revision}
+
   def native(%Client.ResourceRef{} = v), do: Client.native(v)
   def native(%Client.ProcessRef{} = v), do: Client.native(v)
   def native(%Logical.Field{} = v), do: Logical.native(v)
@@ -743,7 +753,16 @@ defmodule Transit.Station.Sdk.UnifiedQuery do
 
   def convert({:transit_unified_client, _} = v), do: v
   def convert({:transit_read_version, _, _, _} = v), do: Value.convert(v)
-  def convert({:transit_document_reference, _, _, _, _, _} = v), do: Document.convert(v)
+
+  def convert({:transit_document_reference, r, d, e, t, v}),
+    do: %DocumentReference{
+      resource: convert(r),
+      document: d,
+      epoch: e,
+      type_revision: t,
+      revision: v
+    }
+
   def convert({:transit_resource, _, _} = v), do: Client.convert(v)
   def convert({:transit_process, _, _} = v), do: Client.convert(v)
   def convert({:transit_admission, _} = v), do: Client.convert(v)
