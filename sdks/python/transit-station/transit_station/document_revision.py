@@ -218,5 +218,5 @@ def resynchronized(request: dict[str, Any], raw: object) -> Resynchronization:
             item['target']['document'] != request['target']['document'] or rep['id'] != request['replica'] or
             v._decimal(rep['epoch']) != head.merge_epoch or v._decimal(rep['preceding_sequence'], 0) + 1 != sequence or floor > sequence):
             raise ValueError('Invalid Document replica predecessor')
-        predecessor = Predecessor(integer(item['principal'], 'replica principal', minimum=0), sequence, floor)
+        predecessor = Predecessor(v._decimal(item['principal'], 0), sequence, floor)
     return Resynchronization(c._nonzero(found['replica'], 16), head, predecessor, observed)
