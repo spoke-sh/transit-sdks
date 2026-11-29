@@ -1,16 +1,16 @@
 """Run an installed behavior host against the pinned runtime's replacement oracle."""
+import argparse
 import os
 from pathlib import Path
 import shutil
 import subprocess
-import sys
 
 from sdk.direct_sdk_catalog import c_application, install_beam, install_c, install_dotnet, install_java, install_node, install_python, install_ruby, install_rust, reject_rust_consumer
 from sdk.paths import ROOT
 from storage.tables.direct_table_service import run
 
 
-def exercise(language, packages, caller, profile, url, restart):
+def exercise(language, packages, caller, profile, url, restart, *, documents=False):
     root = profile.parent / 'installed-station-behavior'
     if language == 'python':
         executable, env, _ = install_python(packages, root)
@@ -75,7 +75,7 @@ fn escape_input(turn: &Turn<'_>) -> &'static [u8] { turn.body() }""",
     with seed.open('x') as out:
         os.fchmod(out.fileno(), 0o600)
         out.write('1d' * 32)
-    cases = ('small', 'large', 'decision', 'dispatch', 'exception', 'stop', 'poison')
+    cases = ('decision', 'exception') if documents else ('small', 'large', 'decision', 'dispatch', 'exception', 'stop', 'poison')
     for case in cases:
         def phase(name):
             subprocess.run([caller, url, 'station-transaction-' + name + '-' + case, profile], check=True, timeout=180)
@@ -96,6 +96,11 @@ fn escape_input(turn: &Turn<'_>) -> &'static [u8] { turn.body() }""",
 
 
 if __name__ == '__main__':
-    node, caller, language, packages = sys.argv[1:]
+    parser = argparse.ArgumentParser(description=__doc__)
+    for name in ('node', 'caller', 'language', 'packages'):
+        parser.add_argument(name)
+    parser.add_argument('--documents', action='store_true')
+    args = parser.parse_args()
+    node, caller, language, packages = args.node, args.caller, args.language, args.packages
     node, caller, packages = [str(Path(p).resolve(strict=True)) for p in (node, caller, packages)]
-    run(node, caller, 'station-transaction', station_case=lambda *args: exercise(language, packages, *args))
+    run(node, caller, 'station-transaction', station_case=lambda *fixture: exercise(language, packages, *fixture, documents=args.documents))

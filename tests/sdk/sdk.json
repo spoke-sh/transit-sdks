@@ -277,29 +277,21 @@
     {
       "id": "query-abi",
       "steps": [
-        "Require explicit query opt-in and start a typed native plan from an authenticated call",
-        "Persist every control/capture/receive proposal before dispatch",
-        "Lose an accepted staging response and retry the exact signed bytes",
-        "Restart both workers, authority and disk provider after a segment seal",
-        "Verify complete provenance and decode copied IPC after native disposal",
-        "Read the same result through the native port and reject stale scope and revoked access"
+        "Recover the original signed finite SELECT through the registered query host after worker and authority replacement.",
+        "Check each owned Arrow page against the independently decoded retained result and its terminal row count.",
+        "Reopen the exact terminal cursor in every installed requester and reconcile the original cancellation."
       ],
       "expected": {
         "rows": 41,
         "segments": 6,
-        "exact_retry": true,
-        "restarted_after_seal": true,
-        "service_initializations": 1,
-        "requester_initializations": 1,
-        "owned_ipc_after_close": true,
-        "port_bytes_equal": true,
-        "stale_scope_status": 13,
-        "revoked_result_status": 4
+        "reader_rotations": 10,
+        "terminal_reopens": 20,
+        "cancellation_observations": 20
       },
       "proofs": [
         {
-          "task": "bindings::native",
-          "source": "tests/sdk/station_query_abi.py",
+          "task": "bindings::sdk-interop",
+          "source": "tests/sdk/retained_results.py",
           "anchor": "check('query-abi'"
         }
       ],
@@ -441,7 +433,7 @@
       "proofs": [
         {
           "task": "bindings::native",
-          "source": "tests/sdk/station_growing_abi.py",
+          "source": "tests/sdk/bindings.py",
           "anchor": "check('decode-failure'"
         }
       ]

@@ -37,7 +37,7 @@ def run(schedule, arguments):
     prefix = ROOT / ".cache/fixtures" / optimize
     if schedule == "native":
         targets = ["direct-table-proof", "transit-query-host"]
-        driver = "upstream/tests/interfaces/native/bindings.py"
+        driver = "tests/sdk/bindings.py"
         args = [node, prefix / "bin/transit-direct-table-proof", station, host,
                 prefix / "bin/transit-query-host", authority / "bin/transit"]
     else:
@@ -73,8 +73,13 @@ def run(schedule, arguments):
                     arguments.extend([clients / "bin/transit-station-http-worker", authority / "bin/transit"])
             elif schedule == "examples":
                 driver = "tests/sdk/station_examples.py"
-            elif schedule == "behavior":
+            elif schedule in ("behavior", "documents"):
                 driver = "tests/sdk/station_behavior.py"
+                if schedule == "documents":
+                    arguments.append("--documents")
+            elif schedule == "document-native":
+                driver = "upstream/tests/runtime/station/behavior_abi.py"
+                args.extend([station, host, "--documents"])
             elif schedule == "relational":
                 args.extend(["relational-" + arguments.pop(0), station, host])
     subprocess.run(["zig", "build", *targets, "-Dsdk-examples=false", f"-Doptimize={optimize}",
@@ -84,7 +89,7 @@ def run(schedule, arguments):
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("schedule", choices=("catalog", "relational", "retained-results", "captured", "unified", "native", "behavior", "capture", "preparation", "rpc-notification", "rust-lifetime", "examples"))
+    parser.add_argument("schedule", choices=("catalog", "relational", "retained-results", "captured", "unified", "native", "behavior", "documents", "document-native", "capture", "preparation", "rpc-notification", "rust-lifetime", "examples"))
     parser.add_argument("arguments", nargs=argparse.REMAINDER)
     args = parser.parse_args()
     run(args.schedule, args.arguments)

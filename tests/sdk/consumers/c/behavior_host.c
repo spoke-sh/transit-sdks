@@ -155,6 +155,8 @@ int main(int argc, char **argv) {
         status = transit_station_behavior_step(session, stop ? TRANSIT_STATION_STOP : TRANSIT_STATION_BLOCK_INPUT, handle, &ctx, &result);
         if (status.kind != TRANSIT_SDK_OK) break;
     }
+    if (!ctx.calls && status.kind != TRANSIT_SDK_OK)
+        checked(status);
     assert(ctx.calls == 1);
     checked(transit_station_behavior_inspect(session, &state));
     if (stop || exception) {

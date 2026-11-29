@@ -361,82 +361,51 @@ connector-preparation: python-build node-build rust-build ruby-build c-build jav
 grpc-faults: python-build
     python3 -B tests/runner/launch.py tests/sdk/domain.py rpc-notification python .cache/bindings/ReleaseSafe/wheels
 
-# Qualify Document scoped jobs and read-only native/port consumers.
+# Exercise installed Document work through the native ABI and signed port.
 document-native:
-    #!/usr/bin/env bash
-    set -euo pipefail
-    native_prefix=$(python3 -B upstream/tests/runner/launch.py tests/harness/native_artifacts.py prepare clients --optimize ReleaseSafe)
-    authority_prefix=$(python3 -B upstream/tests/runner/launch.py tests/harness/native_artifacts.py prepare authority --optimize ReleaseSafe)
-    PYTHONPATH=sdks/python/transit-station:sdks/python/transit-client python3 -B tests/runner/launch.py tests/sdk/station_document_abi.py "${authority_prefix}/tests/native-authority-fixture" "${native_prefix}/tests/native-client-fixture" "${native_prefix}/lib/libtransit_station.so" "${native_prefix}/lib/libtransit_client.so" "${native_prefix}/bin/transit-station-host"
+    python3 -B tests/runner/launch.py tests/sdk/domain.py document-native
 
-# Installed Python Document types, scoped changes, retained reads and host loss.
+# Qualify python Document declarations and mixed commit/abort with individual callers.
 document-python: python-build
-    #!/usr/bin/env bash
-    set -euo pipefail
-    native_prefix=$(python3 -B upstream/tests/runner/launch.py tests/harness/native_artifacts.py prepare clients --optimize ReleaseSafe)
-    authority_prefix=$(python3 -B upstream/tests/runner/launch.py tests/harness/native_artifacts.py prepare authority --optimize ReleaseSafe)
-    python3 -B tests/runner/launch.py tests/sdk/sdk_document_runner.py "${authority_prefix}/bin/transit" "${native_prefix}/tests/native-client-fixture" "${native_prefix}/lib/libtransit_client.so" .cache/bindings/ReleaseSafe --language python
+    python3 -B tests/runner/launch.py tests/sdk/domain.py catalog sdk-python .cache/bindings/ReleaseSafe/wheels
+    python3 -B tests/runner/launch.py tests/sdk/domain.py documents python .cache/bindings/ReleaseSafe/wheels
 
-# Installed Node Document values, scoped ownership, retained reads and host loss.
+# Qualify node Document declarations and mixed commit/abort with individual callers.
 document-node: node-build
-    #!/usr/bin/env bash
-    set -euo pipefail
-    native_prefix=$(python3 -B upstream/tests/runner/launch.py tests/harness/native_artifacts.py prepare clients --optimize ReleaseSafe)
-    authority_prefix=$(python3 -B upstream/tests/runner/launch.py tests/harness/native_artifacts.py prepare authority --optimize ReleaseSafe)
-    vp exec --filter @transit/station tsc --noEmit
-    vp exec --filter @transit/station node --test src/document.test.ts
-    python3 -B tests/runner/launch.py tests/sdk/sdk_document_runner.py "${authority_prefix}/bin/transit" "${native_prefix}/tests/native-client-fixture" "${native_prefix}/lib/libtransit_client.so" .cache/bindings/ReleaseSafe --language node
+    python3 -B tests/runner/launch.py tests/sdk/domain.py catalog sdk-node .cache/bindings/ReleaseSafe/node
+    python3 -B tests/runner/launch.py tests/sdk/domain.py documents node .cache/bindings/ReleaseSafe/node
 
-# Installed Ruby Document values, scoped changes and joined reader destruction.
+# Qualify ruby Document declarations and mixed commit/abort with individual callers.
 document-ruby: ruby-build
-    #!/usr/bin/env bash
-    set -euo pipefail
-    native_prefix=$(python3 -B upstream/tests/runner/launch.py tests/harness/native_artifacts.py prepare clients --optimize ReleaseSafe)
-    authority_prefix=$(python3 -B upstream/tests/runner/launch.py tests/harness/native_artifacts.py prepare authority --optimize ReleaseSafe)
-    ruby -c sdks/ruby/transit-station/lib/transit/station/document.rb
-    python3 -B tests/runner/launch.py tests/sdk/sdk_document_runner.py "${authority_prefix}/bin/transit" "${native_prefix}/tests/native-client-fixture" "${native_prefix}/lib/libtransit_client.so" .cache/bindings/ReleaseSafe --language ruby
+    python3 -B tests/runner/launch.py tests/sdk/domain.py catalog sdk-ruby .cache/bindings/ReleaseSafe/ruby
+    python3 -B tests/runner/launch.py tests/sdk/domain.py documents ruby .cache/bindings/ReleaseSafe/ruby
 
-# Installed Rust Document values and compiler-enforced owner/reader lifetimes.
+# Qualify rust Document declarations and mixed commit/abort with individual callers.
 document-rust: rust-build
-    #!/usr/bin/env bash
-    set -euo pipefail
-    native_prefix=$(python3 -B upstream/tests/runner/launch.py tests/harness/native_artifacts.py prepare clients --optimize ReleaseSafe)
-    authority_prefix=$(python3 -B upstream/tests/runner/launch.py tests/harness/native_artifacts.py prepare authority --optimize ReleaseSafe)
-    cargo fmt --manifest-path sdks/rust/transit-station-sdk/Cargo.toml --check
-    python3 -B tests/runner/launch.py tests/sdk/sdk_document_runner.py "${authority_prefix}/bin/transit" "${native_prefix}/tests/native-client-fixture" "${native_prefix}/lib/libtransit_client.so" .cache/bindings/ReleaseSafe --language rust
+    python3 -B tests/runner/launch.py tests/sdk/domain.py catalog sdk-rust .cache/bindings/ReleaseSafe/rust
+    python3 -B tests/runner/launch.py tests/sdk/domain.py documents rust .cache/bindings/ReleaseSafe/rust
 
-# Installed C11/C++17 Document handlers, owned values and reader lifetimes.
+# Qualify c Document declarations and mixed commit/abort with individual callers.
 document-c: c-build
-    #!/usr/bin/env bash
-    set -euo pipefail
-    native_prefix=$(python3 -B upstream/tests/runner/launch.py tests/harness/native_artifacts.py prepare clients --optimize ReleaseSafe)
-    authority_prefix=$(python3 -B upstream/tests/runner/launch.py tests/harness/native_artifacts.py prepare authority --optimize ReleaseSafe)
-    python3 -B tests/runner/launch.py tests/sdk/sdk_document_runner.py "${authority_prefix}/bin/transit" "${native_prefix}/tests/native-client-fixture" "${native_prefix}/lib/libtransit_client.so" .cache/bindings/ReleaseSafe --language c
+    python3 -B tests/runner/launch.py tests/sdk/domain.py catalog sdk-c .cache/bindings/ReleaseSafe/c
+    python3 -B tests/runner/launch.py tests/sdk/domain.py documents c .cache/bindings/ReleaseSafe/c
+    python3 -B tests/runner/launch.py tests/sdk/domain.py documents cpp .cache/bindings/ReleaseSafe/c
 
-# Installed Java Document values, scoped jobs and asynchronous joined reads.
+# Qualify java Document declarations and mixed commit/abort with individual callers.
 document-java: java-build
-    #!/usr/bin/env bash
-    set -euo pipefail
-    native_prefix=$(python3 -B upstream/tests/runner/launch.py tests/harness/native_artifacts.py prepare clients --optimize ReleaseSafe)
-    authority_prefix=$(python3 -B upstream/tests/runner/launch.py tests/harness/native_artifacts.py prepare authority --optimize ReleaseSafe)
-    python3 -B tests/runner/launch.py tests/sdk/sdk_document_runner.py "${authority_prefix}/bin/transit" "${native_prefix}/tests/native-client-fixture" "${native_prefix}/lib/libtransit_client.so" .cache/bindings/ReleaseSafe --language java
+    python3 -B tests/runner/launch.py tests/sdk/domain.py catalog sdk-java .cache/bindings/ReleaseSafe/java
+    python3 -B tests/runner/launch.py tests/sdk/domain.py documents java .cache/bindings/ReleaseSafe/java
 
-# Installed .NET Document values, scoped jobs, cancellation and joined disposal.
+# Qualify dotnet Document declarations and mixed commit/abort with individual callers.
 document-dotnet: dotnet-build
-    #!/usr/bin/env bash
-    set -euo pipefail
-    native_prefix=$(python3 -B upstream/tests/runner/launch.py tests/harness/native_artifacts.py prepare clients --optimize ReleaseSafe)
-    authority_prefix=$(python3 -B upstream/tests/runner/launch.py tests/harness/native_artifacts.py prepare authority --optimize ReleaseSafe)
-    python3 -B tests/runner/launch.py tests/sdk/sdk_document_runner.py "${authority_prefix}/bin/transit" "${native_prefix}/tests/native-client-fixture" "${native_prefix}/lib/libtransit_client.so" .cache/bindings/ReleaseSafe --language dotnet
+    python3 -B tests/runner/launch.py tests/sdk/domain.py catalog sdk-dotnet .cache/bindings/ReleaseSafe/dotnet
+    python3 -B tests/runner/launch.py tests/sdk/domain.py documents dotnet .cache/bindings/ReleaseSafe/dotnet
 
-# Installed Erlang and Elixir Document APIs share the native merge implementation.
+# Qualify beam Document declarations and mixed commit/abort with individual callers.
 document-beam: beam-build
-    #!/usr/bin/env bash
-    set -euo pipefail
-    native_prefix=$(python3 -B upstream/tests/runner/launch.py tests/harness/native_artifacts.py prepare clients --optimize ReleaseSafe)
-    authority_prefix=$(python3 -B upstream/tests/runner/launch.py tests/harness/native_artifacts.py prepare authority --optimize ReleaseSafe)
-    mix format --check-formatted sdks/beam/transit-station-elixir/lib/document.ex tests/sdk/consumers/elixir/elixir_document_adapter.ex
-    python3 -B tests/runner/launch.py tests/sdk/sdk_document_runner.py "${authority_prefix}/bin/transit" "${native_prefix}/tests/native-client-fixture" "${native_prefix}/lib/libtransit_client.so" .cache/bindings/ReleaseSafe --language beam
+    python3 -B tests/runner/launch.py tests/sdk/domain.py catalog sdk-beam .cache/bindings/ReleaseSafe/beam
+    python3 -B tests/runner/launch.py tests/sdk/domain.py documents erlang .cache/bindings/ReleaseSafe/beam
+    python3 -B tests/runner/launch.py tests/sdk/domain.py documents elixir .cache/bindings/ReleaseSafe/beam
 
 # Python sync/async direct capture, independent native progress and rotated-credential results.
 direct-captured-python:

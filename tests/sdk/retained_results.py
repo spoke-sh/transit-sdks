@@ -80,6 +80,8 @@ def exercise(packages, endpoint, profile, seed):
         return reply
 
     decoded = []
+    terminal_reopens = 0
+    cancellations = 0
     for scenario, count, pages in [('original', 41, 6), ('queued', 2, 3)]:
         ref = json.loads(Path(f'{profile}.result-{scenario}').read_bytes())
         config = dict(connection=ref['connection'], seed=str(seed), url=endpoint,
@@ -107,8 +109,19 @@ def exercise(packages, endpoint, profile, seed):
         for i in range(len(programs)):
             repeat = invoke((i + 1) % len(programs), **invoke(i, action='read', reference=ref, cursor=cursor))
             assert repeat == dict(arrow='', count=0, total=str(count), cursor=cursor)
+            terminal_reopens += 1
         cancel = invoke(0, action='cancel', reference=ref)
-        assert all(invoke(i, **cancel) == dict(phase='complete') for i in range(len(programs)))
+        for index in range(len(programs)):
+            assert invoke(index, **cancel) == dict(phase='complete')
+            cancellations += 1
+    observed_original = [result for result in decoded if result[0] == 'original']
+    check('query-abi', {
+        'rows': min(rows for _, rows, _ in observed_original),
+        'segments': min(pages for _, _, pages in observed_original),
+        'reader_rotations': len(observed_original),
+        'terminal_reopens': terminal_reopens,
+        'cancellation_observations': cancellations,
+    })
     check('signed-retained-result-ring', {
         'original_reads': decoded.count(('original',41,6)),
         'queued_reads': decoded.count(('queued',2,3)),
