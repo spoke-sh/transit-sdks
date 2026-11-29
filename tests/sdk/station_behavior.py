@@ -5,7 +5,7 @@ import shutil
 import subprocess
 import sys
 
-from sdk.direct_sdk_catalog import install_node, install_python, install_ruby, install_rust
+from sdk.direct_sdk_catalog import install_dotnet, install_node, install_python, install_ruby, install_rust
 from sdk.paths import ROOT
 from storage.tables.direct_table_service import run
 
@@ -24,6 +24,9 @@ def exercise(language, packages, caller, profile, url, restart):
         env, _ = install_ruby(packages, root)
         host = root / 'behavior_host.rb'
         command = ['ruby', host]
+    elif language == 'dotnet':
+        env, app = install_dotnet(packages, root, ('BehaviorHost.cs',))
+        command = ['dotnet', app / 'Consumer.dll']
     elif language == 'rust':
         env, executable = install_rust(packages, root, 'behavior_host.rs')
         command = [executable]
@@ -32,7 +35,7 @@ def exercise(language, packages, caller, profile, url, restart):
         assert rejected.returncode and 'borrowed data escapes' in rejected.stderr, rejected.stderr
     else:
         raise ValueError('Unknown installed Station behavior host: ' + language)
-    if language != 'rust':
+    if language in ('python', 'node', 'ruby'):
         shutil.copy2(ROOT / 'tests/sdk/consumers' / language / host.name, host)
     seed = root / 'caller.seed'
     with seed.open('x') as out:

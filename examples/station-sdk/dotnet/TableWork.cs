@@ -61,11 +61,4 @@ public static class TableWork
     public static ICodec<Queue> QueueCodec { get; } = new QueueRecordCodec();
     public static ICodec<Work> WorkCodec { get; } = new WorkRecordCodec();
     public static ICodec<Outcome> OutcomeCodec { get; } = new OutcomeRecordCodec();
-    public static Key<Queue> Metadata { get; } = new("table.queue", QueueCodec);
-    private static Key<T> Key<T>(string prefix, ulong identity, ICodec<T> codec) where T : notnull {
-        if (identity == 0) throw new ArgumentException("Invalid Table input identity");
-        return new(prefix + identity.ToString("x16", System.Globalization.CultureInfo.InvariantCulture), codec);
-    }
-    public static Key<Work> WorkKey(ulong identity) => Key("table.work.", identity, WorkCodec);
-    public static Key<Outcome> OutcomeKey(ulong identity) => Key("table.done.", identity, OutcomeCodec);
 }

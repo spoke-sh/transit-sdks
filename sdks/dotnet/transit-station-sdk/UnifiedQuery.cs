@@ -78,7 +78,7 @@ public static class UnifiedQuery
     public sealed record TableInterpretation {
         public ulong Revision { get; } public Bytes Digest { get; } public ulong ByteCount { get; } public Bytes SchemaDigest { get; }
         public TableInterpretation(ulong revision,Bytes digest,ulong byteCount,Bytes schemaDigest) { Revision=Positive(revision); Digest=Commitment(digest); ByteCount=Positive(byteCount); SchemaDigest=Commitment(schemaDigest); }
-        internal JsonObject Wire() => V.Obj(("revision",Turn.Decimal(Revision)),("digest",DigestArray(Digest)),("bytes",Turn.Decimal(ByteCount)),("schema",DigestArray(SchemaDigest)));
+        internal JsonObject Wire() => V.Obj(("revision",Catalog.Decimal(Revision)),("digest",DigestArray(Digest)),("bytes",Catalog.Decimal(ByteCount)),("schema",DigestArray(SchemaDigest)));
     }
     public sealed record TableSource : Source {
         public Catalog.Scope Scope { get; } public ulong Audience { get; } public ulong Branch { get; } public ulong Namespace { get; } public TableInterpretation Interpretation { get; } public Catalog.Schema Schema { get; }
@@ -90,7 +90,7 @@ public static class UnifiedQuery
         internal override JsonObject Definition() {
             var rowType=new Logical.Structure(Schema.Columns.Select(c=>new Logical.Field(c.Name,c.Type,c.Nullable,false,c.MaxCharacters)).ToArray());
             JsonArray collations=new(), semantics=new(); foreach(var column in Schema.Columns){collations.Add(Logical.EnumName(column.Collation));semantics.Add(V.Obj(("rounding",null),("metric",null),("timezone",null),("spatial",null)));}
-            return V.Obj(("table",V.Obj(("scope",Scope.Wire()),("owner",Audience),("branch",Turn.Decimal(Branch)),("namespace",Namespace),("object",Turn.Decimal(Schema.ObjectId)),
+            return V.Obj(("table",V.Obj(("scope",Scope.Wire()),("owner",Audience),("branch",Catalog.Decimal(Branch)),("namespace",Namespace),("object",Catalog.Decimal(Schema.ObjectId)),
                 ("interpretation",Interpretation.Wire()),("row_type",Logical.TypeWire(rowType)),("collations",collations),("semantics",semantics))));
         }
     }
@@ -99,13 +99,13 @@ public static class UnifiedQuery
         public Tables(string url,Catalog.Scope scope,ulong branch,ulong audience) { Url=V.Text(url,2048); ArgumentNullException.ThrowIfNull(scope); Scope=scope; Branch=Positive(branch); Audience=V.Counter(audience); }
         internal JsonObject Wire(Credential identity,Connection connection) {
             if(Scope.Resource.Realm!=identity.Realm)throw new ArgumentException("Different direct Table realm");
-            return V.Obj(("url",Url),("connection",V.Obj(("scope",Scope.Wire()),("branch",Turn.Decimal(Branch)),("audience",Audience),("principal",identity.Principal),("role",connection.Role))));
+            return V.Obj(("url",Url),("connection",V.Obj(("scope",Scope.Wire()),("branch",Catalog.Decimal(Branch)),("audience",Audience),("principal",identity.Principal),("role",connection.Role))));
         }
     }
     public sealed record Capture {
         public ulong Executor { get; } public ulong Operation { get; } public ulong Partition { get; } public ulong NextLsn { get; }
         public Capture(ulong executor,ulong operation,ulong partition,ulong nextLsn) { Executor=V.Counter(executor); Operation=Positive(operation); Partition=Positive(partition); NextLsn=nextLsn; }
-        internal JsonObject Wire() => V.Obj(("executor",Executor),("operation",Turn.Decimal(Operation)),("expected",V.Obj(("partition",Turn.Decimal(Partition)),("next_lsn",Turn.Decimal(NextLsn)))));
+        internal JsonObject Wire() => V.Obj(("executor",Executor),("operation",Catalog.Decimal(Operation)),("expected",V.Obj(("partition",Catalog.Decimal(Partition)),("next_lsn",Catalog.Decimal(NextLsn)))));
     }
     public sealed record TableDefinition {
         public TableSource Source { get; } public ulong Partition { get; } public ulong NextLsn { get; }
@@ -127,7 +127,7 @@ public static class UnifiedQuery
         }
         internal override JsonObject Definition() {
             var r=Reference; JsonArray p=new(); foreach(var v in Projections) p.Add(v.Wire());
-            return V.Obj(("document",V.Obj(("reference",V.Obj(("resource",r.Resource.Resource),("document",Turn.Decimal(r.DocumentId)),("epoch",Turn.Decimal(r.Epoch)),("type_revision",r.TypeRevision),("revision",Turn.Decimal(r.Revision)))),("change_format",1),("expand",Expand is null?null:Path(Expand)),("projections",p))));
+            return V.Obj(("document",V.Obj(("reference",V.Obj(("resource",r.Resource.Resource),("document",Catalog.Decimal(r.DocumentId)),("epoch",Catalog.Decimal(r.Epoch)),("type_revision",r.TypeRevision),("revision",Catalog.Decimal(r.Revision)))),("change_format",1),("expand",Expand is null?null:Path(Expand)),("projections",p))));
         }
     }
     public abstract record Predicate { private protected Predicate() {} internal abstract JsonObject Wire(); }
@@ -154,9 +154,9 @@ public static class UnifiedQuery
             Projection=Copy(projection,128); if(Projection.Count==0) throw new ArgumentException("Expected query projection"); foreach(byte n in Projection) Index(n); Predicate=predicate??new All(); _=Name(aggregate); Aggregate=aggregate; Limit=limit;
             if(outputNames is not null){if(outputNames.Count!=Projection.Count)throw new ArgumentException("Output names must match the projection width");OutputNames=System.Array.AsReadOnly(outputNames.Select(n => n is null?null:ColumnName(n)).ToArray());}
         }
-        internal JsonObject Wire() { JsonArray p=new(); foreach(byte n in Projection) p.Add((uint)n); JsonArray? names=null;if(OutputNames is not null){names=new();foreach(var n in OutputNames)names.Add(n);} return V.Obj(("version",1),("scalar_program","00"),("projection",p),("output_names",names),("predicate",Predicate.Wire()),("aggregate",Name(Aggregate)),("limit",Limit is {} limit?Turn.Decimal(limit):null)); }
+        internal JsonObject Wire() { JsonArray p=new(); foreach(byte n in Projection) p.Add((uint)n); JsonArray? names=null;if(OutputNames is not null){names=new();foreach(var n in OutputNames)names.Add(n);} return V.Obj(("version",1),("scalar_program","00"),("projection",p),("output_names",names),("predicate",Predicate.Wire()),("aggregate",Name(Aggregate)),("limit",Limit is {} limit?Catalog.Decimal(limit):null)); }
     }
-    public sealed record Budgets(ulong Pages,ulong Segments,ulong ResultBytes) { internal JsonObject Wire() => V.Obj(("pages",Turn.Decimal(Positive(Pages))),("segments",Turn.Decimal(Positive(Segments))),("result_bytes",Turn.Decimal(Positive(ResultBytes)))); }
+    public sealed record Budgets(ulong Pages,ulong Segments,ulong ResultBytes) { internal JsonObject Wire() => V.Obj(("pages",Catalog.Decimal(Positive(Pages))),("segments",Catalog.Decimal(Positive(Segments))),("result_bytes",Catalog.Decimal(Positive(ResultBytes)))); }
     public sealed record Bundle {
         public Bytes Bytes { get; }
         public Bundle(Bytes bytes) { ArgumentNullException.ThrowIfNull(bytes); if(bytes.Length==0 || bytes.Length>Catalog.Limit("query_bundle_bytes")) throw new ArgumentException("Expected finite query bundle"); Bytes=bytes; }
@@ -342,15 +342,15 @@ public static class UnifiedQuery
             return worker.Invoke(b=>new Bundle(Encoded(b.UnifiedQuery(action)["authorized"],Catalog.Limit("query_bundle_bytes"))),cancellation);
         }
         public Task<Prepared> PrepareCleanupAsync(ulong ns,Bundle originalBundle,CancellationToken cancellation=default) {
-            var action=V.Obj(("cleanup",V.Obj(("namespace",Turn.Decimal(Positive(ns))),("bundle",Hex(originalBundle.Bytes)))));
+            var action=V.Obj(("cleanup",V.Obj(("namespace",Catalog.Decimal(Positive(ns))),("bundle",Hex(originalBundle.Bytes)))));
             return worker.Invoke(b=>new Prepared(new Bytes(V.Utf8.GetBytes(V.String(b.UnifiedQuery(action)["prepared"])))),cancellation);
         }
         public Task<Prepared?> PrepareNextAsync(ulong ns,Bundle bundle,CancellationToken cancellation=default) {
-            var action=V.Obj(("next",V.Obj(("namespace",Turn.Decimal(Positive(ns))),("bundle",Hex(bundle.Bytes)))));
+            var action=V.Obj(("next",V.Obj(("namespace",Catalog.Decimal(Positive(ns))),("bundle",Hex(bundle.Bytes)))));
             return worker.Invoke(b => b.UnifiedQuery(action)["prepared"] is {} v?new Prepared(new Bytes(V.Utf8.GetBytes(V.String(v)))):null,cancellation);
         }
         public Task<Prepared> PrepareControlAsync(Control control,ulong ns,CancellationToken cancellation=default) {
-            var action=V.Obj(("prepare",V.Obj((Name(control),Turn.Decimal(Positive(ns))))));
+            var action=V.Obj(("prepare",V.Obj((Name(control),Catalog.Decimal(Positive(ns))))));
             return worker.Invoke(b => new Prepared(new Bytes(V.Utf8.GetBytes(V.String(b.UnifiedQuery(action)["prepared"])))),cancellation);
         }
         public Task<AdmissionReceipt> SubmitAsync(Prepared prepared,CancellationToken cancellation=default) {
@@ -362,11 +362,11 @@ public static class UnifiedQuery
             return worker.Invoke(b => { var v=V.Object(b.UnifiedQuery(action)["observation"]); if(v.ContainsKey("pending")) return new Observation(Observed.Pending,null); if(v.ContainsKey("committed")) return new Observation(Observed.Committed,null); return new Observation(Observed.Rejected,Encoded(v["rejected"],256)); },cancellation);
         }
         public Task<Status?> StatusAsync(ulong ns,CancellationToken cancellation=default) {
-            var action=V.Obj(("status",Turn.Decimal(Positive(ns))));
+            var action=V.Obj(("status",Catalog.Decimal(Positive(ns))));
             return worker.Invoke(b => { var v=b.UnifiedQuery(action)["status"]; return v is null?null:new Status(Variant<Phase>(v["phase"]),NativeValues.Wide(v["correlation"]),Fixed(v["reference"],72),v["manifest"] is null?null:Fixed(v["manifest"],72),V.Boolean(v["collected"]),ReadFailure(v["failure"]),v["diagnostic"] is null?null:V.Object(v["diagnostic"]).DeepClone().AsObject()); },cancellation);
         }
         public Task<Page> PageAsync(ulong ns,Cursor? cursor=null,CancellationToken cancellation=default) {
-            var action=V.Obj(("page",V.Obj(("namespace",Turn.Decimal(Positive(ns))),("cursor",cursor?.Opaque))));
+            var action=V.Obj(("page",V.Obj(("namespace",Catalog.Decimal(Positive(ns))),("cursor",cursor?.Opaque))));
             return worker.Invoke(b => { var v=V.Object(b.UnifiedQuery(action)["page"]); return new Page(ParseManifest(v["manifest"],connection.Source.Realm),Array(v["columns"],128).Select(Column.Parse).ToArray(),NativeValues.Wide(v["ordinal"]),checked((byte)V.Number(v["rows"])),Encoded(v["ipc"],65536),v["next"] is null?null:new Cursor(V.String(v["next"]))); },cancellation);
         }
         public async ValueTask DisposeAsync() { try { await worker.CloseAsync().ConfigureAwait(false); }finally { worker.CloseSnapshot(); } }

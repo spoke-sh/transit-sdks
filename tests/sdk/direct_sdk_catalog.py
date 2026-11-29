@@ -238,9 +238,8 @@ def exercise_java(packages, root, authority, service, profile, restart, policy):
     schedule(target, ('java',), connect, restart, policy, retained_sql=False)
 
 
-def exercise_dotnet(packages, root, authority, service, profile, restart, policy):
+def install_dotnet(packages, target, sources_to_build):
     import xml.etree.ElementTree as ET
-    target = root / 'installed-dotnet'
     target.mkdir()
     source, feed = target / 'source', target / 'feed'
     source.mkdir(); feed.mkdir()
@@ -263,12 +262,18 @@ def exercise_dotnet(packages, root, authority, service, profile, restart, policy
     ET.SubElement(sources, 'clear')
     ET.SubElement(sources, 'add', key='local-built', value=str(feed))
     ET.ElementTree(configuration).write(source / 'NuGet.Config', encoding='utf-8', xml_declaration=True)
-    for name in ('DotnetCatalogSdk.cs', 'DotnetCatalogValues.cs', 'DotnetLogicalValues.cs', 'DotnetSchemaValues.cs'):
+    for name in sources_to_build:
         shutil.copy2(ROOT / 'tests/sdk/consumers/dotnet' / name, source / name)
     subprocess.run(['dotnet', 'restore', project.name, '--configfile', 'NuGet.Config'], cwd=source, env=env, check=True)
     app = target / 'app'
     subprocess.run(['dotnet', 'build', project.name, '--no-restore', '-c', 'Release', '-o', str(app)], cwd=source, env=env, check=True)
     shutil.rmtree(source); shutil.rmtree(target / 'packages')
+    return env, app
+
+
+def exercise_dotnet(packages, root, authority, service, profile, restart, policy):
+    target = root / 'installed-dotnet'
+    env, app = install_dotnet(packages, target, ('DotnetCatalogSdk.cs', 'DotnetCatalogValues.cs', 'DotnetLogicalValues.cs', 'DotnetSchemaValues.cs'))
     subprocess.run(['dotnet', str(app / 'Consumer.dll'), 'values', str(target)], cwd=target, env=env, check=True, timeout=45)
     seed = target / 'caller.seed'
     seed.write_text('7b'*32); seed.chmod(0o600)

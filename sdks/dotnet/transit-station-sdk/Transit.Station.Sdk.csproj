@@ -18,5 +18,8 @@
     <None Update="docs/TABLES.md" Pack="true" PackagePath="docs" />
     <None Update="docs/LOGICAL.md" Pack="true" PackagePath="docs" />
     <None Update="docs/CATALOG.md" Pack="true" PackagePath="docs" />
+    <None Update="docs/HTTP.md" Pack="true" PackagePath="docs" />
+    <None Update="docs/GRPC.md" Pack="true" PackagePath="docs" />
+    <None Update="docs/UNIFIED_QUERY.md" Pack="true" PackagePath="docs" />
   </ItemGroup>
 </Project>

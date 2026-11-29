@@ -9,6 +9,8 @@ public static partial class Catalog
 {
     public static string ContractDefinition => NativeApi.Definition;
     internal static readonly JsonObject Contract = V.ReadContract(typeof(Catalog).Assembly, "transit.station.contract.json");
+    internal static string Decimal(ulong value) => value.ToString(System.Globalization.CultureInfo.InvariantCulture);
+    internal static string Decimal(long value) => value.ToString(System.Globalization.CultureInfo.InvariantCulture);
     internal static int Limit(string name) => checked((int)V.Number(V.Object(Contract["limits"])[name], 1));
     internal static ulong Positive(ulong value) => value == 0 ? throw new ArgumentException("Expected positive Table identity") : value;
     internal static uint Positive(uint value) => value == 0 ? throw new ArgumentException("Expected positive Table bound") : value;
@@ -30,7 +32,7 @@ public static partial class Catalog
         public ResourceRef Resource { get; }
         public ulong CatalogId { get; }
         public Scope(ResourceRef resource, ulong catalogId) { ArgumentNullException.ThrowIfNull(resource); Resource = resource; CatalogId = Positive(catalogId); }
-        internal JsonObject Wire() => V.Obj(("realm", Resource.Realm), ("resource", Resource.Resource), ("catalog", Turn.Decimal(CatalogId)));
+        internal JsonObject Wire() => V.Obj(("realm", Resource.Realm), ("resource", Resource.Resource), ("catalog", Catalog.Decimal(CatalogId)));
     }
     public sealed record Connection {
         public Scope Scope { get; }
@@ -40,7 +42,7 @@ public static partial class Catalog
         public Connection(Scope scope, ulong audience, ulong branch = 1, ulong? role = null) {
             ArgumentNullException.ThrowIfNull(scope); Scope = scope; Audience = V.Counter(audience); Branch = Positive(branch); Role = role.HasValue ? V.Counter(role.Value, 0) : null;
         }
-        internal JsonObject Wire(ulong principal) => V.Obj(("scope", Scope.Wire()), ("audience", Audience), ("branch", Turn.Decimal(Branch)), ("role", Role), ("principal", V.Counter(principal, 0)));
+        internal JsonObject Wire(ulong principal) => V.Obj(("scope", Scope.Wire()), ("audience", Audience), ("branch", Catalog.Decimal(Branch)), ("role", Role), ("principal", V.Counter(principal, 0)));
         internal JsonObject Wire(Credential identity) {
             if (identity.Realm != Scope.Resource.Realm) throw new ArgumentException("Different credential realm"); return Wire(identity.Principal);
         }
@@ -50,7 +52,7 @@ public static partial class Catalog
         public ulong StagingBytes { get; }
         public uint StagingRecords { get; }
         public TableLimits(uint recordBytes, ulong stagingBytes, uint stagingRecords) { RecordBytes = Positive(recordBytes); StagingBytes = Positive(stagingBytes); StagingRecords = Positive(stagingRecords); if (stagingBytes < recordBytes) throw new ArgumentException("Staging quota cannot hold one record"); }
-        internal JsonObject Wire() => V.Obj(("record_bytes", (ulong)RecordBytes), ("staging_bytes", Turn.Decimal(StagingBytes)), ("staging_records", (ulong)StagingRecords));
+        internal JsonObject Wire() => V.Obj(("record_bytes", (ulong)RecordBytes), ("staging_bytes", Catalog.Decimal(StagingBytes)), ("staging_records", (ulong)StagingRecords));
     }
     /// <summary>Stable bindings allocated by explicit native provisioning.</summary>
     public sealed record AuthorityProfile {
@@ -102,7 +104,7 @@ public static partial class Catalog
         public Column(ulong id, string name, Logical.Descriptor type, bool nullable = true, Logical.Cell? defaultValue = null, uint? maxCharacters = null, Encoding encoding = Encoding.Plain, Collation collation = Collation.None) {
             Id = Positive(id); Name = Identifier(name); ArgumentNullException.ThrowIfNull(type); if (maxCharacters.HasValue) Positive(maxCharacters.Value); Type = type; Nullable = nullable; DefaultValue = defaultValue; MaxCharacters = maxCharacters; Logical.EnumName(encoding); Logical.EnumName(collation); Encoding = encoding; Collation = collation;
         }
-        internal JsonObject Wire() { var value = ColumnWire(Name, Type, Nullable, DefaultValue, MaxCharacters, Encoding, Collation); value.Add("id", Turn.Decimal(Id)); return value; }
+        internal JsonObject Wire() { var value = ColumnWire(Name, Type, Nullable, DefaultValue, MaxCharacters, Encoding, Collation); value.Add("id", Catalog.Decimal(Id)); return value; }
     }
     private sealed class WireBudget(int limit) {
         private int remaining = limit;
@@ -125,8 +127,8 @@ public static partial class Catalog
         }
         internal JsonObject Wire() {
             var budget = new WireBudget(2 * 1024 * 1024);
-            var value = V.Obj(("definition", ContractDefinition), ("object", Turn.Decimal(ObjectId)), ("revision", Turn.Decimal(Revision)), ("next_column", Turn.Decimal(NextColumn)),
-                ("columns", new JsonArray(Columns.Select(c => (JsonNode?)budget.Take(c.Wire())).ToArray())), ("primary_key", new JsonArray(PrimaryKey.Select(k => (JsonNode?)JsonValue.Create(Turn.Decimal(k))).ToArray())),
+            var value = V.Obj(("definition", ContractDefinition), ("object", Catalog.Decimal(ObjectId)), ("revision", Catalog.Decimal(Revision)), ("next_column", Catalog.Decimal(NextColumn)),
+                ("columns", new JsonArray(Columns.Select(c => (JsonNode?)budget.Take(c.Wire())).ToArray())), ("primary_key", new JsonArray(PrimaryKey.Select(k => (JsonNode?)JsonValue.Create(Catalog.Decimal(k))).ToArray())),
                 ("integrity", V.Obj(("next_id", 1u), ("checks", new JsonArray()), ("foreign_keys", new JsonArray()))));
             V.Text(value.ToJsonString(CatalogJson), 2 * 1024 * 1024); return value;
         }
@@ -149,7 +151,7 @@ public static partial class Catalog
         public AssignmentValue Value { get; }
         public Assignment(ulong column, AssignmentValue value) { Column = Positive(column); if (value is not (Default or CellValue)) throw new ArgumentException("Expected assignment value"); Value = value; }
         public Assignment(ulong column, Logical.Cell cell) : this(column, new CellValue(cell)) { }
-        internal JsonObject Wire() => V.Obj(("column", Turn.Decimal(Column)), ("value", Value is CellValue cell ? V.Obj(("cell", Logical.CellWire(cell.Cell))) : V.Obj(("default", V.Obj()))));
+        internal JsonObject Wire() => V.Obj(("column", Catalog.Decimal(Column)), ("value", Value is CellValue cell ? V.Obj(("cell", Logical.CellWire(cell.Cell))) : V.Obj(("default", V.Obj()))));
     }
     public abstract record Predicate { internal abstract JsonObject Wire(); }
     public enum BooleanOperator { All, Negate, Conjunction, Disjunction }
@@ -164,14 +166,14 @@ public static partial class Catalog
         public ulong Column { get; }
         public CellState State { get; }
         public StatePredicate(ulong column, CellState state) { Column = Positive(column); Logical.EnumName(state); State = state; }
-        internal override JsonObject Wire() => V.Obj(("atom", V.Obj(("state", V.Obj(("column", Turn.Decimal(Column)), ("value", Logical.EnumName(State)))))));
+        internal override JsonObject Wire() => V.Obj(("atom", V.Obj(("state", V.Obj(("column", Catalog.Decimal(Column)), ("value", Logical.EnumName(State)))))));
     }
     public sealed record Comparison : Predicate {
         public ulong Column { get; }
         public CompareOperator Operator { get; }
         public Logical.Atom Value { get; }
         public Comparison(ulong column, CompareOperator op, Logical.Atom value) { Column = Positive(column); Logical.EnumName(op); ArgumentNullException.ThrowIfNull(value); Operator = op; Value = value; }
-        internal override JsonObject Wire() => V.Obj(("atom", V.Obj(("compare", V.Obj(("column", Turn.Decimal(Column)), ("op", Logical.EnumName(Operator)), ("value", Logical.AtomWire(Value)))))));
+        internal override JsonObject Wire() => V.Obj(("atom", V.Obj(("compare", V.Obj(("column", Catalog.Decimal(Column)), ("op", Logical.EnumName(Operator)), ("value", Logical.AtomWire(Value)))))));
     }
     private static IReadOnlyList<Predicate>? Predicates(IReadOnlyList<Predicate>? values) => values is null ? null : Logical.Own(values, 64);
     private static JsonArray? PredicateWire(IReadOnlyList<Predicate>? values, WireBudget budget) => values is null ? null : new(values.Select(v => (JsonNode?)budget.Take(v.Wire())).ToArray());
@@ -214,38 +216,38 @@ public static partial class Catalog
         }
         internal override JsonObject Wire() => V.Obj(("add", ColumnWire(Name, Type, Nullable, DefaultValue, MaxCharacters, Encoding, Collation)));
     }
-    public sealed record DropColumn : Change { public ulong Column { get; } public DropColumn(ulong column) { Column = Positive(column); } internal override JsonObject Wire() => V.Obj(("drop", Turn.Decimal(Column))); }
+    public sealed record DropColumn : Change { public ulong Column { get; } public DropColumn(ulong column) { Column = Positive(column); } internal override JsonObject Wire() => V.Obj(("drop", Catalog.Decimal(Column))); }
     public sealed record RenameColumn : Change {
         public ulong Column { get; }
         public string Name { get; }
         public RenameColumn(ulong column, string name) { Column = Positive(column); Name = Identifier(name); }
-        internal override JsonObject Wire() => V.Obj(("rename", V.Obj(("column", Turn.Decimal(Column)), ("name", Name))));
+        internal override JsonObject Wire() => V.Obj(("rename", V.Obj(("column", Catalog.Decimal(Column)), ("name", Name))));
     }
     public sealed record SetDefault : Change {
         public ulong Column { get; }
         public Logical.Cell? Value { get; }
         public SetDefault(ulong column, Logical.Cell? value) { Column = Positive(column); Value = value; }
-        internal override JsonObject Wire() => V.Obj(("default", V.Obj(("column", Turn.Decimal(Column)), ("value", Value is null ? null : Logical.CellWire(Value)))));
+        internal override JsonObject Wire() => V.Obj(("default", V.Obj(("column", Catalog.Decimal(Column)), ("value", Value is null ? null : Logical.CellWire(Value)))));
     }
     public sealed record SetNullable : Change {
         public ulong Column { get; }
         public bool Nullable { get; }
         public SetNullable(ulong column, bool nullable) { Column = Positive(column); Nullable = nullable; }
-        internal override JsonObject Wire() => V.Obj(("nullable", V.Obj(("column", Turn.Decimal(Column)), ("value", Nullable))));
+        internal override JsonObject Wire() => V.Obj(("nullable", V.Obj(("column", Catalog.Decimal(Column)), ("value", Nullable))));
     }
     public sealed record SetPhysical : Change {
         public ulong Column { get; }
         public Encoding Encoding { get; }
         public Collation Collation { get; }
         public SetPhysical(ulong column, Encoding encoding, Collation collation) { Column = Positive(column); Logical.EnumName(encoding); Logical.EnumName(collation); Encoding = encoding; Collation = collation; }
-        internal override JsonObject Wire() => V.Obj(("physical", V.Obj(("column", Turn.Decimal(Column)), ("encoding", Logical.EnumName(Encoding)), ("collation", Logical.EnumName(Collation)), ("semantics", null))));
+        internal override JsonObject Wire() => V.Obj(("physical", V.Obj(("column", Catalog.Decimal(Column)), ("encoding", Logical.EnumName(Encoding)), ("collation", Logical.EnumName(Collation)), ("semantics", null))));
     }
     public sealed record SetType : Change {
         public ulong Column { get; }
         public Logical.Descriptor Type { get; }
         public uint? MaxCharacters { get; }
         public SetType(ulong column, Logical.Descriptor type, uint? maxCharacters = null) { Column = Positive(column); ArgumentNullException.ThrowIfNull(type); if (maxCharacters.HasValue) Positive(maxCharacters.Value); Type = type; MaxCharacters = maxCharacters; }
-        internal override JsonObject Wire() => V.Obj(("type", V.Obj(("column", Turn.Decimal(Column)), ("type", Logical.TypeWire(Type)), ("max_characters", MaxCharacters.HasValue ? (ulong?)MaxCharacters.Value : null))));
+        internal override JsonObject Wire() => V.Obj(("type", V.Obj(("column", Catalog.Decimal(Column)), ("type", Logical.TypeWire(Type)), ("max_characters", MaxCharacters.HasValue ? (ulong?)MaxCharacters.Value : null))));
     }
     public abstract record Operation { public abstract Kind Kind { get; } public abstract ulong ObjectId { get; } internal abstract JsonObject Wire(); }
     public sealed record Create : Operation {
@@ -288,14 +290,14 @@ public static partial class Catalog
         public ulong Partition { get; }
         public ulong NextLsn { get; }
         public Position(ulong partition, ulong nextLsn) { Partition = Positive(partition); NextLsn = nextLsn; }
-        internal JsonObject Wire() => V.Obj(("partition", Turn.Decimal(Partition)), ("next_lsn", Turn.Decimal(NextLsn)));
+        internal JsonObject Wire() => V.Obj(("partition", Catalog.Decimal(Partition)), ("next_lsn", Catalog.Decimal(NextLsn)));
     }
     public sealed record ObjectIdentity {
         public Scope Scope { get; }
         public ulong Branch { get; }
         public ulong ObjectId { get; }
         public ObjectIdentity(Scope scope, ulong branch, ulong objectId) { ArgumentNullException.ThrowIfNull(scope); Scope = scope; Branch = Positive(branch); ObjectId = Positive(objectId); }
-        internal JsonObject Wire() => V.Obj(("scope", Scope.Wire()), ("branch", Turn.Decimal(Branch)), ("object", Turn.Decimal(ObjectId)));
+        internal JsonObject Wire() => V.Obj(("scope", Scope.Wire()), ("branch", Catalog.Decimal(Branch)), ("object", Catalog.Decimal(ObjectId)));
     }
     public sealed record Interpretation(ObjectIdentity Object, ulong Revision, Bytes Digest);
     public sealed record Content(ulong Bytes, Bytes Sha256);

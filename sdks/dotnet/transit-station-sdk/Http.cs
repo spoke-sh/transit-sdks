@@ -77,7 +77,7 @@ public static class Http
         foreach (Piece piece in pieces) result.Add(piece switch {
             Literal literal => Value.Obj(("literal", literal.Value)),
             Variable variable => Value.Obj(("variable", Value.Obj(("name", variable.Name), ("value", variable.Value)))),
-            SecretRef secret => Value.Obj(("secret", Value.Obj(("binding", secret.Binding), ("version", Turn.Decimal(secret.Version))))),
+            SecretRef secret => Value.Obj(("secret", Value.Obj(("binding", secret.Binding), ("version", Catalog.Decimal(secret.Version))))),
             _ => throw new ArgumentException("Unknown HTTP piece")
         });
         return result;
@@ -96,7 +96,6 @@ public static class Http
     {
         var worker = await Worker<StationBridge, object?>.OpenAsync(() => new StationBridge(nativeDirectory), StationApi.MinimumStackBytes).ConfigureAwait(false);
         try { return await worker.Invoke(bridge => {
-            if (release) bridge.HttpCapability("http_release");
             return bridge.HttpCodec(action);
         }).ConfigureAwait(false); }
         finally { await worker.CloseAsync().ConfigureAwait(false); }
@@ -106,9 +105,9 @@ public static class Http
         ArgumentNullException.ThrowIfNull(resource); Positive(namespaceId); ArgumentNullException.ThrowIfNull(request); ArgumentNullException.ThrowIfNull(options);
         Bytes owned = new(Value.Bytes(body, 65536)); JsonArray headers = new();
         foreach (Header header in request.Headers) headers.Add(Value.Obj(("name", header.Name), ("value", Wire(header.Pieces))));
-        JsonObject result = await LocalAsync(Value.Obj(("prepare", Value.Obj(("resource", resource.Resource), ("namespace", Turn.Decimal(namespaceId)),
+        JsonObject result = await LocalAsync(Value.Obj(("prepare", Value.Obj(("resource", resource.Resource), ("namespace", Catalog.Decimal(namespaceId)),
             ("request", Value.Obj(("method", request.Method.ToString().ToUpperInvariant()), ("target", Wire(request.Target)), ("headers", headers))), ("body", Hex(owned)),
-            ("endpoint_revision", Turn.Decimal(options.EndpointRevision)), ("reconcile_before_ms", options.ReconcileBeforeMillis), ("max_attempts", options.MaxAttempts)))), nativeDirectory).ConfigureAwait(false);
+            ("endpoint_revision", Catalog.Decimal(options.EndpointRevision)), ("reconcile_before_ms", options.ReconcileBeforeMillis), ("max_attempts", options.MaxAttempts)))), nativeDirectory).ConfigureAwait(false);
         JsonObject prepared = Value.Object(result["prepared"]);
         return new(resource, namespaceId, new Bytes(Value.Unhex(prepared["reference"], 112)), new Bytes(Value.Unhex(prepared["metadata"], 8192)), owned);
     }
@@ -187,42 +186,4 @@ public static class Http
         }
     }
     public enum ReplayPolicy { Captured, RequireUnredacted }
-    public enum PartKind { RequestTemplate, RequestHead, RequestBody, ResponseHead, ResponseBody, ResponseTrailers, Timing, Omission, Completion }
-    public sealed record Part(PartKind Kind, Bytes Data, bool Complete);
-    public sealed class Reader : IDisposable, IAsyncDisposable
-    {
-        private readonly IHttpOwner owner;
-        private readonly ulong identity;
-        private int failed;
-        private volatile bool complete, closed;
-        internal Reader(IHttpOwner owner, ulong identity) { this.owner = owner; this.identity = identity; }
-        public bool Complete => complete;
-        public async Task<Part?> ReadAsync(CancellationToken cancellation = default)
-        {
-            try {
-                return await owner.HttpAccess(bridge => {
-                    if (closed) throw new TransitException(ErrorKind.Closed, "http-reader");
-                    if (Volatile.Read(ref failed) != 0) throw new TransitException(ErrorKind.ReadFailed, "http-reader", code: "HttpReplayFailed");
-                    try {
-                        JsonNode? part = bridge.HttpRead(Value.Obj(("next", identity)))["part"];
-                        if (part is null) { if (!complete) throw Value.Incompatible("http-incomplete"); return (Part?)null; }
-                        JsonObject value = Value.Object(part);
-                        PartKind kind = Value.String(value["kind"]) switch {
-                            "request_template" => PartKind.RequestTemplate, "request_head" => PartKind.RequestHead, "request_body" => PartKind.RequestBody,
-                            "response_head" => PartKind.ResponseHead, "response_body" => PartKind.ResponseBody, "response_trailers" => PartKind.ResponseTrailers,
-                            "timing" => PartKind.Timing, "omission" => PartKind.Omission, "completion" => PartKind.Completion, _ => throw Value.Incompatible("http-part-kind")
-                        };
-                        Part result = new(kind, new Bytes(Value.Unhex(value["bytes"], 256)), Value.Boolean(value["complete"]));
-                        complete = result.Complete; return result;
-                    } catch { Volatile.Write(ref failed, 1); throw; }
-                }, cancellation).ConfigureAwait(false);
-            } catch (OperationCanceledException) { Volatile.Write(ref failed, 1); throw; }
-        }
-        public Task CloseAsync() => owner.HttpAccess(bridge => {
-            if (!closed) { if (!Value.Boolean(bridge.HttpRead(Value.Obj(("close", identity)))["closed"])) throw Value.Incompatible("http-close"); closed = true; }
-            return true;
-        });
-        public void Dispose() { owner.CheckClose(); CloseAsync().GetAwaiter().GetResult(); }
-        public async ValueTask DisposeAsync() { await CloseAsync().ConfigureAwait(false); }
-    }
 }

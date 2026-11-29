@@ -61,11 +61,11 @@ public static partial class Catalog
         },cancellation,"compiled");
         public Task<Compiled> CompileSqlAsync(string sql, Identity identity, ulong? createObject = null, Dialect dialect = Dialect.Transit, Ingestion ingestion = Ingestion.Point, CancellationToken cancellation = default) {
             if (V.Text(sql,1048576).Length == 0) throw new ArgumentException("Empty SQL");
-            return Compiled(V.Obj(("compile",V.Obj(("sql",sql),("namespace",identity.Namespace),("operation",Turn.Decimal(identity.Operation)),
-                ("create_object",createObject is {} id ? Turn.Decimal(Positive(id)) : null),("dialect",Logical.EnumName(dialect)),("ingestion",Logical.EnumName(ingestion))))),identity,cancellation);
+            return Compiled(V.Obj(("compile",V.Obj(("sql",sql),("namespace",identity.Namespace),("operation",Catalog.Decimal(identity.Operation)),
+                ("create_object",createObject is {} id ? Catalog.Decimal(Positive(id)) : null),("dialect",Logical.EnumName(dialect)),("ingestion",Logical.EnumName(ingestion))))),identity,cancellation);
         }
         public Task<Compiled> PrepareAsync(string name, Identity identity, Operation operation, CancellationToken cancellation = default) => Compiled(
-            V.Obj(("prepare",V.Obj(("definition",ContractDefinition),("namespace",identity.Namespace),("operation",Turn.Decimal(identity.Operation)),("name",Identifier(name)),("action",operation.Wire())))),identity,cancellation);
+            V.Obj(("prepare",V.Obj(("definition",ContractDefinition),("namespace",identity.Namespace),("operation",Catalog.Decimal(identity.Operation)),("name",Identifier(name)),("action",operation.Wire())))),identity,cancellation);
         public Task<Intent> LoadAsync(SavedIntent saved, CancellationToken cancellation = default) => Read(V.Obj(("load",saved.Wire())),null,v => ParseSummary(v,saved,Connection,principal,null),cancellation,"loaded");
         public async Task ForgetAsync(Intent intent, CancellationToken cancellation = default) { await Read<object?>(V.Obj(("forget",intent.Id())),null,_ => null,cancellation,"forgotten").ConfigureAwait(false); }
         public Task<Preview> PreviewAsync(Intent intent, CancellationToken cancellation = default) => Read(V.Obj(("preview",intent.Id())),null,v => ParsePreview(v,intent),cancellation,"preview");
@@ -86,7 +86,7 @@ public static partial class Catalog
         public SnapshotAcquisition PrepareSnapshot(Metadata metadata, ulong operation) {
             var basis = metadata.Basis; Owner(basis.Connection,basis.Principal);
             return SnapshotAcquisition.Restore(V.Obj(("owner",V.Obj(("definition",ContractDefinition),("connection",Connection.Wire(principal)),
-                ("object",basis.Interpretation.Interpretation.Object.Wire()),("operation",Turn.Decimal(Positive(operation))))),("expected",metadata.Position.Wire())).ToJsonString(CatalogJson));
+                ("object",basis.Interpretation.Interpretation.Object.Wire()),("operation",Catalog.Decimal(Positive(operation))))),("expected",metadata.Position.Wire())).ToJsonString(CatalogJson));
         }
         public Task<Snapshot> AcquireSnapshotAsync(SnapshotAcquisition acquisition, CancellationToken cancellation = default) {
             var owner = acquisition.Owner; Owner(owner.Connection,owner.Principal);

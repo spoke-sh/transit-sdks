@@ -13,9 +13,9 @@ public static class Station
         var worker = await Worker<StationBridge, object?>.OpenAsync(() => new StationBridge(nativeDirectory), StationApi.MinimumStackBytes).ConfigureAwait(false);
         try {
             return await worker.Invoke(bridge => {
-                byte[] bytes = NativeValues.Encode(codec, value, bridge.Limit("message_bytes"));
+                byte[] bytes = NativeValues.Encode(codec, value, Catalog.Limit("frame_payload_bytes"));
                 uint status = bridge.Api.station_frame_encode(1, 0, bytes, (nuint)bytes.Length, out var buffer);
-                return Value.Unhex(Value.Parse(bridge.Buffer(status, buffer, "encode-cast")), bridge.Limit("message_bytes") + 13);
+                return Value.Unhex(Value.Parse(bridge.Buffer(status, buffer, "encode-cast")), Catalog.Limit("frame_bytes"));
             }).ConfigureAwait(false);
         } finally { await worker.CloseAsync().ConfigureAwait(false); }
     }

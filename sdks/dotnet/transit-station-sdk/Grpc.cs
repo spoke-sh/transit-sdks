@@ -79,7 +79,7 @@ public static class Grpc
         JsonArray result = new();
         foreach (Metadata field in fields) result.Add(Value.Obj(("name",field.Name),("value",field.Value switch {
             Literal literal => Value.Obj(("literal",Hex(literal.Bytes))),
-            SecretRef secret => Value.Obj(("secret",Value.Obj(("binding",secret.Binding),("version",Turn.Decimal(secret.Version))))),
+            SecretRef secret => Value.Obj(("secret",Value.Obj(("binding",secret.Binding),("version",Catalog.Decimal(secret.Version))))),
             _ => throw new ArgumentException("Unknown RPC metadata")
         })));
         return result;
@@ -98,7 +98,6 @@ public static class Grpc
     {
         var worker = await Worker<StationBridge, object?>.OpenAsync(() => new StationBridge(nativeDirectory), StationApi.MinimumStackBytes).ConfigureAwait(false);
         try { return await worker.Invoke(bridge => {
-            if (release) bridge.GrpcCapability("grpc_release");
             return bridge.GrpcCodec(action);
         }).ConfigureAwait(false); }
         finally { await worker.CloseAsync().ConfigureAwait(false); }
@@ -120,9 +119,9 @@ public static class Grpc
         JsonArray batch=new();
         foreach(Bytes message in Copy(messages,64)) { if(message.Length>16384) throw new ArgumentException("Oversized message"); batch.Add(Hex(message)); }
         Method method=request.Method;
-        JsonObject result=await LocalAsync(Value.Obj(("prepare",Value.Obj(("resource",resource.Resource),("namespace",Turn.Decimal(namespaceId)),
+        JsonObject result=await LocalAsync(Value.Obj(("prepare",Value.Obj(("resource",resource.Resource),("namespace",Catalog.Decimal(namespaceId)),
             ("request",Value.Obj(("method",Value.Obj(("path",method.Path),("shape",ShapeName(method.Shape)),("descriptor_digest",Hex(method.DescriptorDigest)))),("metadata",Wire(request.Metadata)))),("messages",batch),
-            ("endpoint_revision",Turn.Decimal(options.EndpointRevision)),("reconcile_before_ms",options.ReconcileBeforeMillis),("max_attempts",options.MaxAttempts)))),nativeDirectory).ConfigureAwait(false);
+            ("endpoint_revision",Catalog.Decimal(options.EndpointRevision)),("reconcile_before_ms",options.ReconcileBeforeMillis),("max_attempts",options.MaxAttempts)))),nativeDirectory).ConfigureAwait(false);
         JsonObject prepared=Value.Object(result["prepared"]);
         return new(resource,namespaceId,new Bytes(Value.Unhex(prepared["reference"],145)),new Bytes(Value.Unhex(prepared["metadata"],8192)),new Bytes(Value.Unhex(prepared["batch"],65544)));
     }
@@ -200,43 +199,4 @@ public static class Grpc
         }
     }
     public enum ReplayPolicy { Captured, RequireUnredacted }
-    public enum PartKind { RequestMetadata, RequestBatch, EndpointPolicy, InitialMetadata, ResponseMessage, ResponseBody, HalfClose, Trailers, Timing, Omission, Completion }
-    public sealed record Part(PartKind Kind, Bytes Data, bool Complete);
-    public sealed class Reader : IDisposable, IAsyncDisposable
-    {
-        private readonly IGrpcOwner owner;
-        private readonly ulong identity;
-        private int failed;
-        private volatile bool complete, closed;
-        internal Reader(IGrpcOwner owner, ulong identity) { this.owner = owner; this.identity = identity; }
-        public bool Complete => complete;
-        public async Task<Part?> ReadAsync(CancellationToken cancellation = default)
-        {
-            try {
-                return await owner.GrpcAccess(bridge => {
-                    if (closed) throw new TransitException(ErrorKind.Closed, "grpc-reader");
-                    if (Volatile.Read(ref failed) != 0) throw new TransitException(ErrorKind.ReadFailed, "grpc-reader", code: "GrpcReplayFailed");
-                    try {
-                        JsonNode? part = bridge.GrpcRead(Value.Obj(("next", identity)))["part"];
-                        if (part is null) { if (!complete) throw Value.Incompatible("grpc-incomplete"); return (Part?)null; }
-                        JsonObject value = Value.Object(part);
-                        PartKind kind = Value.String(value["kind"]) switch {
-                            "request_metadata"=>PartKind.RequestMetadata,"request_batch"=>PartKind.RequestBatch,"endpoint_policy"=>PartKind.EndpointPolicy,
-                            "initial_metadata"=>PartKind.InitialMetadata,"response_message"=>PartKind.ResponseMessage,"response_body"=>PartKind.ResponseBody,
-                            "half_close"=>PartKind.HalfClose,"trailers"=>PartKind.Trailers,
-                            "timing" => PartKind.Timing, "omission" => PartKind.Omission, "completion" => PartKind.Completion, _ => throw Value.Incompatible("grpc-part-kind")
-                        };
-                        Part result = new(kind, new Bytes(Value.Unhex(value["bytes"], 256)), Value.Boolean(value["complete"]));
-                        complete = result.Complete; return result;
-                    } catch { Volatile.Write(ref failed, 1); throw; }
-                }, cancellation).ConfigureAwait(false);
-            } catch (OperationCanceledException) { Volatile.Write(ref failed, 1); throw; }
-        }
-        public Task CloseAsync() => owner.GrpcAccess(bridge => {
-            if (!closed) { if (!Value.Boolean(bridge.GrpcRead(Value.Obj(("close", identity)))["closed"])) throw Value.Incompatible("grpc-close"); closed = true; }
-            return true;
-        });
-        public void Dispose() { owner.CheckClose(); CloseAsync().GetAwaiter().GetResult(); }
-        public async ValueTask DisposeAsync() { await CloseAsync().ConfigureAwait(false); }
-    }
 }

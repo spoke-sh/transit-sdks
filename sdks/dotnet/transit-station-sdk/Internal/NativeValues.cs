@@ -50,24 +50,10 @@ internal static class NativeValues
         if (value is not JsonArray array || array.Count != 32) throw Value.Incompatible("native-digest");
         return new Bytes(array.Select(item => checked((byte)Value.Number(item))).ToArray());
     }
-    internal static Basis Basis(JsonNode? value, ulong realm)
-    {
-        JsonObject item = Value.Object(value);
-        return new(new ResourceRef(realm, Value.Number(item["resource"], 1)), Value.Number(item["revision"]), Digest(item["schema"]));
-    }
     internal static ReadVersion ReadVersion(JsonNode? value)
     {
         JsonObject item = Value.Object(value);
         return new(Value.Number(item["pid"], 1), Value.Number(item["input"], 1), checked((byte)Value.Number(item["index"])));
     }
     internal static JsonObject Wire(ReadVersion version) => Value.Obj(("pid", version.Pid), ("input", version.Input), ("index", (uint)version.Index));
-    internal static Cursor? Cursor(JsonNode? value) => value is null ? null : new(Value.String(value));
-    internal static Origin Origin(JsonNode? value, ulong realm)
-    {
-        JsonObject origin = Value.Object(value);
-        if (origin["external"] is JsonObject external) return new ExternalOrigin(Value.Number(external["principal"]), Value.Number(external["policy_revision"]));
-        if (origin["process"] is JsonObject process) return new ProcessOrigin(new ProcessRef(realm, Value.Number(process["pid"], 1)), Value.Number(process["turn"], 1), Value.Number(process["output"]));
-        if (origin["effect"] is JsonObject effect) return new EffectOrigin(Value.Number(effect["id"], 1), Value.Number(effect["attempt"], 1), Value.Number(effect["executor"]));
-        throw Value.Incompatible("native-origin");
-    }
 }

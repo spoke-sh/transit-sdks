@@ -17,7 +17,7 @@ public static partial class Catalog
         internal JsonObject Wire() {
             if (Partitions == 0 || FrequentPathThreshold is 0 or > 4096 || MaxShreddedColumns is 0 or > 256)
                 throw new ArgumentException("Invalid Document partition or shredding budget");
-            static string? Number(ulong? n) => n is {} value ? Turn.Decimal(Positive(value)) : null;
+            static string? Number(ulong? n) => n is {} value ? Catalog.Decimal(Positive(value)) : null;
             return V.Obj(("partitioning", V.Obj(("count", Partitions), ("key_column", Number(KeyColumn)), ("hash", "sha256_64"))),
                 ("representation", Logical.EnumName(Representation)), ("profile", Logical.EnumName(Profile)), ("shredding", V.Obj(("frequent_path_threshold", FrequentPathThreshold),
                 ("max_shredded_columns", MaxShreddedColumns), ("default_collation", Logical.EnumName(DefaultCollation)))),
@@ -49,7 +49,7 @@ public static partial class Catalog
                 Small(v["read_steps"], 1), Small(v["read_bytes"], 1), checked((ushort)Small(v["unresolved_conflicts"], 1)));
         }
     }
-    private static JsonObject DocumentBasis(Interpretation value) => V.Obj(("object", value.Object.Wire()), ("revision", Turn.Decimal(Positive(value.Revision))),
+    private static JsonObject DocumentBasis(Interpretation value) => V.Obj(("object", value.Object.Wire()), ("revision", Catalog.Decimal(Positive(value.Revision))),
         ("digest", Convert.ToHexString(Digest(value.Digest).Copy()).ToLowerInvariant()));
 
     public abstract record DocumentChange {
@@ -148,7 +148,7 @@ public static partial class Catalog
             var action = change.Wire();
             string tag = Tag(action);
             var body = V.Object(action[tag]);
-            var selected = V.Obj(("definition", ContractDefinition), ("namespace", identity.Namespace), ("operation", Turn.Decimal(identity.Operation)),
+            var selected = V.Obj(("definition", ContractDefinition), ("namespace", identity.Namespace), ("operation", Catalog.Decimal(identity.Operation)),
                 ("name", Identifier(name)), ("action", action));
             return Read(V.Obj(("documents", V.Obj(("prepare", selected)))), null, v => {
                 var original = DocumentOriginal.Restore(V.Object(v).ToJsonString(CatalogJson));
