@@ -146,6 +146,8 @@ Schema decode_schema(const Json &input, Arena &a) {
     const auto &keys = v.at("primary_key").array(out.column_count); auto *owned_keys = a.array<uint64_t>(keys.size()); out.primary_key = owned_keys; out.primary_key_count = keys.size();
     for (size_t i = 0; i < keys.size(); ++i) owned_keys[i] = full(keys[i]); return out;
 }} // namespace
+Scope decode_scope(const Json &value) { return scope(value); }
+Interpretation decode_interpretation(const Json &value) { return interpretation(value); }
 Connection decode_connection(const Json &value) { return connection(value); }
 bool equal(const Json &a, const Json &b) {
     if (a.kind != b.kind || a.flag != b.flag || a.text != b.text || a.items.size() != b.items.size() || a.members.size() != b.members.size()) return false;

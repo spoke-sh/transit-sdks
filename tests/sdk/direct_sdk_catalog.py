@@ -396,8 +396,7 @@ class DirectCConsumer(Consumer):
         self.child.stdin.write(name + '\n'); self.child.stdin.flush()
 
 
-def exercise_c(packages, root, authority, service, profile, restart, policy):
-    target = root / 'installed-c'
+def install_c(packages, target):
     target.mkdir()
     prefix = target / 'installed'
     artifacts = {}
@@ -409,17 +408,33 @@ def exercise_c(packages, root, authority, service, profile, restart, policy):
         with tarfile.open(artifact) as archive: archive.extractall(prefix, filter='data')
     assert len(artifacts) == 6
     (target / 'artifacts.json').write_text(json.dumps(artifacts))
-    for path in ('sdks/c/transit-station/include/transit/catalog.h', 'sdks/c/transit-station/include/transit/definition_station.h',
+    for path in ('sdks/c/transit-station/include/transit/catalog.h', 'sdks/c/transit-station/include/transit/behavior.h',
+                 'sdks/c/transit-station/include/transit/capture.h', 'sdks/c/transit-station/include/transit/document_change.h', 'sdks/c/transit-station/include/transit/definition_station.h',
                  'sdks/cpp/transit-station-sdk/include/transit/catalog.hpp', 'sdks/cpp/transit-station-sdk/include/transit/catalog_values.hpp'):
         assert (prefix / 'include/transit' / Path(path).name).read_bytes() == (ROOT / path).read_bytes(), 'Rebuild matching C/C++ artifacts'
     env = {k: v for k, v in os.environ.items() if k not in ('TRANSIT_LIBRARY_DIR', 'LD_LIBRARY_PATH', 'LIBRARY_PATH', 'CPATH', 'CPLUS_INCLUDE_PATH', 'C_INCLUDE_PATH')}
     env['PKG_CONFIG_PATH'] = str(prefix / 'lib/pkgconfig')
+    return env, prefix
+
+
+def c_application(target, prefix_env, language, source):
+    env, _ = prefix_env
+    compiler, standard = ('cc', 'c11') if language == 'c' else ('c++', 'c++17')
+    flags = shlex.split(subprocess.check_output(['pkg-config', '--cflags', '--libs', 'transit-station-' + language], text=True, env=env))
+    shutil.copy2(ROOT / 'tests/sdk/consumers' / language / source, target / source)
+    output = target / Path(source).stem
+    subprocess.run(['zig', compiler, '-std=' + standard, '-Wall', '-Wextra', '-Werror', source, *flags, '-lpthread', '-o', output],
+                   cwd=target, env=env, check=True)
+    (target / source).unlink()
+    return output
+
+
+def exercise_c(packages, root, authority, service, profile, restart, policy):
+    target = root / 'installed-c'
+    env, prefix = install_c(packages, target)
     for language, source in (('c', 'c_catalog_sdk.c'), ('cpp', 'cpp_catalog_sdk.cpp')):
-        flags = shlex.split(subprocess.check_output(['pkg-config', '--cflags', '--libs', 'transit-station-' + language], text=True, env=env))
-        shutil.copy2(ROOT / 'tests/sdk/consumers' / language / source, target / source)
         shutil.copy2(ROOT / 'tests/sdk/catalog_sdk_io.h', target / 'catalog_sdk_io.h')
-        subprocess.run(['zig', 'cc' if language == 'c' else 'c++', '-std=c11' if language == 'c' else '-std=c++17', '-Wall', '-Wextra', '-Werror', str(target / source), *flags, '-lpthread', '-o', str(target / language)], cwd=target, env=env, check=True)
-        (target / source).unlink()
+        c_application(target, (env, prefix), language, source).rename(target / language)
         if language == 'cpp':
             for name in ('Client', 'Compiled', 'SavedIntent', 'Reference', 'SnapshotAcquisition', 'Snapshot', 'DocumentOriginal'):
                 probe = target / 'copy.cpp'

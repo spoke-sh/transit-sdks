@@ -11,7 +11,7 @@ pub fn build(b: *std.Build) void {
     module.addIncludePath(b.dependency("transit_station_bindings", settings).path("include"));
     module.linkLibrary(client.artifact("transit_sdk_client"));
     module.addRPathSpecial("$ORIGIN");
-    for ([_][]const u8{ "src/bridge.cpp", "src/behavior.cpp", "src/document_change.cpp", "src/http.cpp", "src/grpc.cpp", "src/unified.cpp", "src/catalog.cpp", "src/catalog_values.cpp", "src/catalog_decode.cpp", "src/logical.cpp" }) |source| {
+    for ([_][]const u8{ "src/bridge.cpp", "src/behavior.cpp", "src/capture.cpp", "src/document_change.cpp", "src/http.cpp", "src/grpc.cpp", "src/unified.cpp", "src/catalog.cpp", "src/catalog_values.cpp", "src/catalog_decode.cpp", "src/logical.cpp" }) |source| {
         module.addCSourceFile(.{ .file = b.path(source), .flags = &.{ "-std=c++17", "-Wall", "-Wextra", "-Werror" } });
     }
     module.linkSystemLibrary("dl", .{});

@@ -16,10 +16,33 @@ typedef enum transit_station_failure { TRANSIT_STATION_BLOCK_INPUT, TRANSIT_STAT
 typedef enum transit_station_input_kind {
     TRANSIT_STATION_CAST, TRANSIT_STATION_CALL, TRANSIT_STATION_REPLY, TRANSIT_STATION_CANCEL, TRANSIT_STATION_TIMEOUT
 } transit_station_input_kind;
+typedef struct transit_station_operation {
+    transit_station_catalog_scope scope;
+    uint64_t principal, operation;
+} transit_station_operation;
+typedef struct transit_station_partition {
+    transit_station_catalog_interpretation interpretation;
+    uint32_t partition;
+} transit_station_partition;
+typedef enum transit_station_origin_kind {
+    TRANSIT_ORIGIN_NONE, TRANSIT_ORIGIN_EXTERNAL, TRANSIT_ORIGIN_OBSERVER, TRANSIT_ORIGIN_ACTOR
+} transit_station_origin_kind;
+typedef struct transit_station_message_origin {
+    transit_station_origin_kind kind;
+    uint64_t principal, realm, pid, generation;
+    uint32_t code;
+    bool has_workload;
+    uint8_t workload[32];
+    transit_station_operation transaction;
+} transit_station_message_origin;
 typedef struct transit_station_input {
     transit_station_input_kind kind;
     uint64_t turn, claim_turn, correlation;
     transit_sdk_bytes body;
+    transit_station_partition queue;
+    transit_station_operation operation;
+    uint32_t ordinal;
+    transit_station_message_origin origin;
 } transit_station_input;
 typedef struct transit_station_progress {
     uint64_t next_turn, completed;
@@ -80,6 +103,14 @@ transit_sdk_error transit_station_turn_cast(transit_station_turn *, const transi
 transit_sdk_error transit_station_turn_call(transit_station_turn *, const transit_station_binding *peer, transit_sdk_bytes payload,
     const uint64_t *deadline_ms, const uint64_t *observer, uint64_t *correlation);
 transit_sdk_error transit_station_turn_reply(transit_station_turn *, const transit_station_binding *peer, transit_sdk_bytes payload);
+typedef enum transit_station_wait_phase { TRANSIT_WAIT_WAITING, TRANSIT_WAIT_REPLIED, TRANSIT_WAIT_TIMED_OUT, TRANSIT_WAIT_CANCELLED } transit_station_wait_phase;
+typedef struct transit_station_wait {
+    transit_station_wait_phase phase;
+    uint64_t target_pid;
+    transit_station_partition target_inbox;
+    uint64_t deadline_ms, observer, created_turn, resolution_turn;
+} transit_station_wait;
+transit_sdk_error transit_station_turn_waiting(transit_station_turn *, uint64_t correlation, bool *found, transit_station_wait *);
 transit_sdk_error transit_station_turn_cancel_wait(transit_station_turn *, uint64_t correlation);
 
 #ifdef __cplusplus

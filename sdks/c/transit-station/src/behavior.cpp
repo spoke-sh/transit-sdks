@@ -9,8 +9,8 @@ namespace station_detail = transit::sdk::station_detail;
 namespace {
 constexpr size_t binary_limit = 65536;
 constexpr std::string_view alphabet = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
-Json binary(transit_sdk_bytes input) {
-    require(input.size <= binary_limit && (input.data || input.size == 0), "station-bytes");
+Json binary(transit_sdk_bytes input, size_t limit=binary_limit) {
+    require(input.size <= limit && (input.data || input.size == 0), "station-bytes");
     std::string output;
     output.reserve((input.size + 2) / 3 * 4);
     for (size_t i = 0; i < input.size; i += 3) {
@@ -62,6 +62,33 @@ transit_station_input_kind input_kind(const Json &value) {
     if (kind == "timeout") return TRANSIT_STATION_TIMEOUT;
     fail(TRANSIT_SDK_INCOMPATIBLE_NATIVE, "station-input-kind");
 }
+
+transit_station_operation operation(const Json &v) {
+    return {decode_scope(v.at("scope")),v.at("principal").number(TRANSIT_CLIENT_MAX_COUNTER),ld::wide(v.at("operation"),false)};
+}
+transit_station_partition partition(const Json &v) {
+    current(v.at("definition").string().c_str());
+    return {decode_interpretation(v.at("interpretation")),static_cast<uint32_t>(v.at("partition").number(UINT32_MAX))};
+}
+transit_station_message_origin origin(const Json &v) {
+    transit_station_message_origin result{};
+    if (v.is_null()) return result;
+    const auto &[kind,data]=v.variant();
+    if (kind=="external" || kind=="observer") {
+        result.kind=kind=="external" ? TRANSIT_ORIGIN_EXTERNAL : TRANSIT_ORIGIN_OBSERVER;
+        result.principal=ld::wide(data); return result;
+    }
+    require(kind=="actor","station-origin");
+    result.kind=TRANSIT_ORIGIN_ACTOR;result.principal=ld::wide(data.at("principal"));
+    result.realm=ld::wide(data.at("realm"),false);result.pid=ld::wide(data.at("pid"),false);
+    result.generation=ld::wide(data.at("generation"),false);result.code=static_cast<uint32_t>(data.at("code").number(UINT32_MAX,false));
+    result.has_workload=!data.at("workload").is_null();
+    if (result.has_workload) {
+        const auto &s=data.at("workload").string();const auto raw=unhex(s,32);
+        require(raw.size()==32 && hex(raw)==s,"station-origin-workload");std::copy(raw.begin(),raw.end(),result.workload);
+    }
+    result.transaction=operation(data.at("transaction"));return result;
+}
 void done(const Json &result) {
     result.fields({"done"});
 }
@@ -81,7 +108,8 @@ struct Active {
     ~Active() { session.busy.store(false); }
 };
 }
-Json station_detail::binary_value(transit_sdk_bytes value) { return binary(value); }
+Json station_detail::binary_value(transit_sdk_bytes value, size_t limit) { return binary(value,limit); }
+Bytes station_detail::read_binary_value(const Json &value) { return bytes(value); }
 
 struct transit_station_row { ld::Arena arena; std::vector<transit_station_row_cell> cells; };
 struct transit_station_document_head { Json cut; transit_station_document_version version; };
@@ -100,6 +128,10 @@ struct transit_station_turn {
         return session->invoke(tag("apply", Json::object({{"scope",scope},{"work",std::move(action)}})), false);
     }
 };
+
+Json station_detail::apply_work(transit_station_turn *turn,Json action) {
+    require(turn,"station-turn"); return turn->work(std::move(action));
+}
 
 extern "C" {
 transit_sdk_error transit_station_binding_restore(transit_sdk_bytes saved, transit_station_binding **out) {
@@ -223,8 +255,12 @@ transit_sdk_error transit_station_behavior_step(transit_station_behavior *handle
             require(ld::wide(scope.at("principal"), true) == actor.at("connection").at("principal").number(TRANSIT_CLIENT_MAX_COUNTER) &&
                     scope.at("generation").string() == session->original.at("activation").at("generation").string(), "station-activation");
             payload = bytes(event.at("input"));
-            input = {input_kind(event.at("kind")),ld::wide(scope.at("turn")),ld::wide(event.at("claim_turn")),ld::wide(event.at("correlation"),true),view(payload)};
-            require(input.claim_turn <= input.turn, "station-claim-turn");
+            const auto &source=event.at("source");
+            input.kind=input_kind(event.at("kind")); input.turn=ld::wide(scope.at("turn"),false);
+            input.claim_turn=ld::wide(event.at("claim_turn"),false); input.correlation=ld::wide(event.at("correlation"));
+            input.body=view(payload);input.origin=origin(event.at("origin"));input.queue=partition(source.at("target"));
+            input.operation=operation(source.at("operation"));input.ordinal=static_cast<uint32_t>(source.at("ordinal").number(UINT32_MAX));
+            require(input.claim_turn <= input.turn && same_scope(input.operation.scope,input.queue.interpretation.object.scope),"station-claim-turn");
             turn.reset(new transit_station_turn(session,scope));
         } catch (...) { fail(TRANSIT_SDK_UNKNOWN_OUTCOME, "station-open-receipt"); }
         const auto handled = boundary([&] {
@@ -361,6 +397,27 @@ transit_sdk_error transit_station_turn_call(transit_station_turn *turn, const tr
 transit_sdk_error transit_station_turn_reply(transit_station_turn *turn, const transit_station_binding *peer, transit_sdk_bytes payload) {
     return boundary([&] { require(turn && peer,"station-reply");
         done(turn->work(tag("reply",Json::object({{"inbox",peer->original.at("actor").at("inbox")},{"payload",binary(payload)}}))));
+    });
+}
+transit_sdk_error transit_station_turn_waiting(transit_station_turn *turn,uint64_t correlation,bool *found,transit_station_wait *out) {
+    if (found) *found=false;
+    if (out) *out={};
+    return boundary([&] {
+        require(turn && found && out,"station-wait");
+        const auto result=turn->work(tag("waiting",wide(correlation)));
+        const auto &v=result.at("waiting");if (v.is_null()) return;
+        current(v.at("definition").string().c_str());require(v.at("version").number(1,false)==1,"station-wait-version");
+        transit_station_wait value{};const auto &phase=v.at("phase").string();
+        if (phase=="waiting") value.phase=TRANSIT_WAIT_WAITING;
+        else if (phase=="replied") value.phase=TRANSIT_WAIT_REPLIED;
+        else if (phase=="timed_out") value.phase=TRANSIT_WAIT_TIMED_OUT;
+        else if (phase=="cancelled") value.phase=TRANSIT_WAIT_CANCELLED;
+        else fail(TRANSIT_SDK_INCOMPATIBLE_NATIVE,"station-wait-phase");
+        value.target_pid=ld::wide(v.at("target_pid"),false);value.target_inbox=partition(v.at("target_inbox"));
+        value.created_turn=ld::wide(v.at("created_turn"),false);value.resolution_turn=ld::wide(v.at("resolution_turn"));
+        if (!v.at("deadline_ms").is_null()) value.deadline_ms=ld::wide(v.at("deadline_ms"),false);
+        if (!v.at("observer").is_null()) value.observer=ld::wide(v.at("observer"),false);
+        *found=true;*out=value;
     });
 }
 transit_sdk_error transit_station_turn_cancel_wait(transit_station_turn *turn, uint64_t correlation) {
