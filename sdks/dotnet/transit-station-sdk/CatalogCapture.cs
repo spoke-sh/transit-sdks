@@ -56,6 +56,9 @@ public static partial class Catalog
                 ("trust_digest", trust), ("request", ParseSaved(request)))));
         }
     }
+    public enum CaptureReason { Retry, Redirect, Reconcile, Cancel }
+    public sealed record CaptureLineage(ulong Root, ulong Parent, ulong Child, uint Ordinal, CaptureReason Reason,
+        ulong Policy, ulong PolicyRevision, Bytes RootDigest, Bytes ParentDigest, Bytes ChildDigest, Bytes RequestDigest, string RootInput);
     public sealed record CaptureReceipt(Bytes Declaration, uint Ordinal, bool Last);
     public sealed record CaptureTerminal(uint Ordinal, uint Kind, uint Code);
     public sealed record CaptureFailure(string Reason, Coverage Prefix);
@@ -111,6 +114,36 @@ public static partial class Catalog
             CaptureControl("abandon", declaration, cancellation);
         public Task RetireCaptureAsync(CaptureDeclaration declaration, CancellationToken cancellation = default) =>
             CaptureControl("retire", declaration, cancellation);
+        public Task ConfigureCaptureAttemptsAsync(CaptureDeclaration original, uint limit, CancellationToken cancellation = default)
+        {
+            if (limit == 0) throw new ArgumentOutOfRangeException(nameof(limit));
+            return CaptureWork(V.Obj(("attempts", V.Obj(("capture", original.Wire()), ("limit", limit)))), reply => {
+                if (V.Object(Result(reply, "done")).Count != 0) throw V.Incompatible("capture-attempts");
+                return true;
+            }, cancellation);
+        }
+        public Task<CaptureLineage> FollowupCaptureAsync(CaptureRequest parent, CaptureReason reason, CaptureRequest child,
+                                                          CancellationToken cancellation = default)
+        {
+            var previous = V.Object(parent.Action(0)["prepare"]);
+            var first = V.Object(child.Action(0)["prepare"]).DeepClone();
+            var routes = V.Object(previous["request"]);
+            if (!Enum.IsDefined(reason) || !V.Object(first["request"]).ContainsKey(Tag(routes)) ||
+                (routes.ContainsKey("grpc") && reason != CaptureReason.Retry)) throw new ArgumentException("Invalid Exchange followup");
+            var label = reason.ToString().ToLowerInvariant();
+            var action = V.Obj(("followup", V.Obj(("parent", previous["capture"]!.DeepClone()), ("reason", label),
+                ("parent_http_route", routes["http"]?["route"]?.DeepClone()), ("first", first))));
+            return CaptureWork(action, reply => {
+                var link = V.Object(Result(reply, "lineage"));
+                var decision = V.Object(link["decision"]);
+                if (!JsonNode.DeepEquals(link["parent"], previous["capture"]!["id"]) ||
+                    !JsonNode.DeepEquals(link["child"], first["capture"]!["id"]) || V.String(decision["reason"]) != label)
+                    throw V.Incompatible("capture-lineage");
+                return new CaptureLineage(Wide(link["root"]), Wide(link["parent"]), Wide(link["child"]), Small(link["ordinal"], 2), reason,
+                    Wide(decision["policy"]), Wide(decision["revision"]), DigestHex(link["root_digest"]), DigestHex(link["parent_digest"]),
+                    DigestHex(link["child_digest"]), DigestHex(decision["context"]), V.Object(link["root_input"]).ToJsonString(CatalogJson));
+            }, cancellation);
+        }
         public Task<CaptureReceipt> PrepareCaptureMemberAsync(CaptureRequest request, uint ordinal, CancellationToken cancellation = default) =>
             CaptureWork(request.Action(ordinal), reply => {
                 var receipt = V.Object(Result(reply, "prepared"));

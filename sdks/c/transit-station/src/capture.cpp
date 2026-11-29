@@ -130,6 +130,55 @@ void transit_station_capture_destroy(transit_station_capture *capture) { delete 
 transit_sdk_error transit_station_capture_create(transit_station_catalog_client *c, const transit_station_capture *v) {
     return boundary([&] { control(c, v, "create"); });
 }
+transit_sdk_error transit_station_capture_attempts(transit_station_catalog_client *client, const transit_station_capture *capture, uint32_t limit) {
+    return boundary([&] {
+        require(capture && limit, "capture-attempts");
+        const auto result = station_action(client, StationSurface::capture,
+            tag("attempts", Json::object({{"capture", capture->declaration}, {"limit", Json::integer(limit)}})), true);
+        if (result.variant().first != "done") fail(TRANSIT_SDK_UNKNOWN_OUTCOME, "capture-budget-receipt");
+    });
+}
+transit_sdk_error transit_station_capture_followup(transit_station_catalog_client *client, const transit_station_capture_request *parent,
+                                                   transit_capture_reason reason, const transit_station_capture_request *child,
+                                                   transit_capture_lineage *out, transit_sdk_buffer *root_input) {
+    if (out) *out = {};
+    if (root_input) *root_input = {};
+    return boundary([&] {
+        require(parent && child && out && root_input, "capture-followup");
+        const auto &before = parent->original.at("capture");
+        const auto &after = child->original.at("capture");
+        const auto kind = protocol(before);
+        const char *label;
+        switch (reason) {
+        case TRANSIT_CAPTURE_RETRY: label = "retry"; break;
+        case TRANSIT_CAPTURE_REDIRECT: label = "redirect"; break;
+        case TRANSIT_CAPTURE_RECONCILE: label = "reconcile"; break;
+        case TRANSIT_CAPTURE_CANCEL: label = "cancel"; break;
+        default: fail(TRANSIT_SDK_INVALID_ARGUMENT, "capture-reason");
+        }
+        require(protocol(after) == kind && (kind == TRANSIT_CAPTURE_HTTP || reason == TRANSIT_CAPTURE_RETRY), "capture-followup");
+        Json route{};
+        if (kind == TRANSIT_CAPTURE_HTTP) route = parent->original.at("request").at("http").at("route");
+        const auto action = tag("followup", Json::object({{"parent", before}, {"reason", Json::string(label)},
+                                                         {"parent_http_route", route}, {"first", child->original}}));
+        const auto result = station_action(client, StationSurface::capture, action, true);
+        try {
+            const auto &link = result.at("lineage");
+            const auto &decision = link.at("decision");
+            const auto ordinal = link.at("ordinal").number(UINT32_MAX);
+            require(ordinal >= 2 && link.at("parent").string() == before.at("id").string() &&
+                    link.at("child").string() == after.at("id").string() && decision.at("reason").string() == label, "capture-lineage");
+            const transit_capture_lineage receipt{ld::wide(link.at("root"), false), ld::wide(link.at("parent"), false),
+                ld::wide(link.at("child"), false), ld::wide(decision.at("policy"), false), ld::wide(decision.at("revision"), false),
+                static_cast<uint32_t>(ordinal), reason, digest(link.at("root_digest")), digest(link.at("parent_digest")),
+                digest(link.at("child_digest")), digest(decision.at("context"))};
+            export_value(link.at("root_input"), 8192, root_input);
+            *out = receipt;
+        } catch (...) {
+            fail(TRANSIT_SDK_UNKNOWN_OUTCOME, "capture-lineage-receipt");
+        }
+    });
+}
 transit_sdk_error transit_station_capture_abandon(transit_station_catalog_client *c, const transit_station_capture *v) {
     return boundary([&] { control(c, v, "abandon"); });
 }

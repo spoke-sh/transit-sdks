@@ -1953,6 +1953,12 @@ export class Client {
   createCapture(original: capture.Declaration): Promise<void> {
     return capture.control((action) => this.#bridge.capture(action), "create", original);
   }
+  configureCaptureAttempts(original: capture.Declaration, limit: number) {
+    return capture.configureAttempts((action) => this.#bridge.capture(action), original, limit);
+  }
+  followupCapture(parent: capture.Request, reason: capture.Reason, child: capture.Request) {
+    return capture.followup((action) => this.#bridge.capture(action), parent, reason, child);
+  }
   prepareCaptureMember(request: capture.Request, ordinal: number) {
     return capture.prepareMember((action) => this.#bridge.capture(action), request, ordinal);
   }

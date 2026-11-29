@@ -25,6 +25,13 @@ defmodule Transit.Station.Sdk.Capture do
   end
 
   def create(client, declaration), do: result(:transit_capture.create(client, declaration))
+
+  def configure_attempts(client, original, limit),
+    do: result(:transit_capture.configure_attempts(client, original, limit))
+
+  def followup(client, parent, reason, child),
+    do: result(:transit_capture.followup(client, parent, reason, child))
+
   def abandon(client, declaration), do: result(:transit_capture.abandon(client, declaration))
   def retire(client, declaration), do: result(:transit_capture.retire(client, declaration))
 

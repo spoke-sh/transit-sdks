@@ -2,7 +2,7 @@
 -module(transit_capture).
 -include("transit_catalog.hrl").
 -export([restore/1,save/1,wire/1,protocol/1,max_members/1,request/4,
-         create/2,prepare_member/3,retire/2,abandon/2,outcome/1,execute/2]).
+         create/2,configure_attempts/3,followup/4,prepare_member/3,retire/2,abandon/2,outcome/1,execute/2]).
 -export([reference/2,save_reference/1,restore_reference/1,open/3,read/1,close/1,coverage/1,replay/3]).
 -record(declaration,{saved,wire,protocol,max}).
 -record(request,{declaration,route,trust,metadata,data}).
@@ -52,10 +52,23 @@ create(C,D) -> control(C,create,D).
 retire(C,D) -> control(C,retire,D).
 abandon(C,D) -> control(C,abandon,D).
 control(C,K,#declaration{}=D) -> action(C,#{atom_to_binary(K)=>wire(D)},done).
-prepare_member(C,#request{declaration=D,route=R,trust=Trust,metadata=M,data=Body},Ordinal) when is_integer(Ordinal),Ordinal>=0,Ordinal<D#declaration.max ->
+configure_attempts(C,#declaration{}=D,Limit) when is_integer(Limit),Limit>=1,Limit=<16#ffffffff ->
+    action(C,#{<<"attempts">>=>#{<<"capture">>=>wire(D),<<"limit">>=>Limit}},done);
+configure_attempts(_,_,_) -> {error,transit_sdk_value:error(invalid_argument,capture_budget)}.
+followup(C,#request{declaration=#declaration{protocol=P}=Parent,route=Route},Reason,
+         #request{declaration=#declaration{protocol=P}=Child}=Next)
+        when Reason=:=retry; P=:=http andalso (Reason=:=redirect orelse Reason=:=reconcile orelse Reason=:=cancel) ->
+    Before = wire(Parent), After = wire(Child),
+    Action = #{<<"parent">>=>Before, <<"reason">>=>atom_to_binary(Reason),
+               <<"parent_http_route">>=>case P of http->Route; grpc->null end, <<"first">>=>member(Next,0)},
+    action(C,#{<<"followup">>=>Action},{lineage,maps:get(<<"id">>,Before),maps:get(<<"id">>,After),Reason});
+followup(_,_,_,_) -> {error,transit_sdk_value:error(invalid_argument,capture_followup)}.
+member(#request{declaration=D,route=R,trust=Trust,metadata=M,data=Body},Ordinal) ->
     Protocol = D#declaration.protocol, Key = case Protocol of grpc -> <<"batch">>; http -> <<"body">> end,
     Req = #{atom_to_binary(Protocol)=>#{<<"route">>=>R,<<"metadata">>=>M,Key=>Body}},
-    action(C,#{<<"prepare">>=>#{<<"capture">>=>wire(D),<<"ordinal">>=>Ordinal,<<"trust_digest">>=>Trust,<<"request">>=>Req}},Ordinal);
+    #{<<"capture">>=>wire(D),<<"ordinal">>=>Ordinal,<<"trust_digest">>=>Trust,<<"request">>=>Req}.
+prepare_member(C,#request{declaration=D}=Req,Ordinal) when is_integer(Ordinal),Ordinal>=0,Ordinal<D#declaration.max ->
+    action(C,#{<<"prepare">>=>member(Req,Ordinal)},Ordinal);
 prepare_member(_,_,_) -> {error,transit_sdk_value:error(invalid_argument,capture_ordinal)}.
 action({transit_catalog_client,W,Context,_,_},Action,Check) ->
     case checked(fun()->transit_catalog_value:with_context(Context,fun()->
@@ -73,6 +86,14 @@ execute(B,{Action,Check}) ->
     Response = transit_station_bridge:capture(B,Action),
     try case {Check,Response} of
         {done,#{<<"done">> := Empty}} when map_size(Empty)=:=0 -> ok;
+        {{lineage,Parent,Child,Reason},#{<<"lineage">> := #{<<"parent">> := Parent,<<"child">> := Child,<<"ordinal">> := Ord,
+                <<"decision">> := Decision}=Link}} when is_integer(Ord),Ord>=2,Ord=<16#ffffffff ->
+            true = atom_to_binary(Reason) =:= maps:get(<<"reason">>,Decision),
+            #{root=>positive(maps:get(<<"root">>,Link)),parent=>positive(Parent),child=>positive(Child),
+              ordinal=>Ord,reason=>Reason,policy=>positive(maps:get(<<"policy">>,Decision)),policy_revision=>positive(maps:get(<<"revision">>,Decision)),
+              root_digest=>digest(maps:get(<<"root_digest">>,Link)),parent_digest=>digest(maps:get(<<"parent_digest">>,Link)),
+              child_digest=>digest(maps:get(<<"child_digest">>,Link)),request_digest=>digest(maps:get(<<"context">>,Decision)),
+              root_input=>maps:get(<<"root_input">>,Link)};
         {N,#{<<"prepared">> := #{<<"ordinal">> := N,<<"declaration">> := H,<<"last">> := Last}}} ->
             #{declaration=>digest(H),ordinal=>N,last=>transit_sdk_value:boolean(Last)}
     end catch _:_ -> transit_sdk_value:fail(unknown_outcome,capture_receipt) end.

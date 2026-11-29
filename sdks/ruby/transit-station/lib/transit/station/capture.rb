@@ -77,6 +77,9 @@ module Transit
           end
         end
 
+        Lineage = Data.define(:root, :parent, :child, :ordinal, :reason, :policy, :policy_revision,
+                              :root_digest, :parent_digest, :child_digest, :request_digest, :root_input)
+
         class Uncertain < UnknownOutcome
           attr_reader :saved_action
           def initialize(saved, cause)
@@ -91,6 +94,36 @@ module Transit
         def create_capture(original) = capture_control('create', original)
         def abandon_capture(original) = capture_control('abandon', original)
         def retire_capture(original) = capture_control('retire', original)
+        def configure_capture_attempts(original, limit)
+          raise ArgumentError, 'Expected an Exchange declaration' unless original.is_a?(Capture::Declaration)
+          capture_action({ 'attempts' => { 'capture' => original.wire, 'limit' => Internal.integer(limit, min: 1, max: 0xffffffff) } }) do |reply|
+            raise IncompatibleNative, 'Missing attempt budget receipt' unless reply == { 'done' => {} }
+            nil
+          end
+        end
+        def followup_capture(parent, reason, child)
+          unless parent.is_a?(Capture::Request) && child.is_a?(Capture::Request) && parent.declaration.protocol == child.declaration.protocol &&
+              %i[retry redirect reconcile cancel].include?(reason) && (reason == :retry || child.declaration.protocol == :http)
+            raise ArgumentError, 'Invalid Exchange followup'
+          end
+          first = child.wire(0)
+          before = parent.wire(0)
+          action = { 'followup' => { 'parent' => before.fetch('capture'), 'reason' => reason.to_s,
+                      'parent_http_route' => before.dig('request', 'http', 'route'), 'first' => first } }
+          capture_action(action) do |reply|
+            link = Values.result(reply, 'lineage')
+            decision = link.fetch('decision')
+            unless link.fetch('parent') == before.dig('capture','id') && link.fetch('child') == first.dig('capture','id') && decision.fetch('reason') == reason.to_s
+              raise IncompatibleNative, 'Foreign Exchange lineage'
+            end
+            Capture::Lineage.new(root: Values.decimal(link.fetch('root')), parent: Values.decimal(link.fetch('parent')),
+              child: Values.decimal(link.fetch('child')), ordinal: Internal.integer(link.fetch('ordinal'), min: 2, max: 0xffffffff),
+              reason: reason, policy: Values.decimal(decision.fetch('policy')), policy_revision: Values.decimal(decision.fetch('revision')),
+              root_digest: Values.digest_hex(link.fetch('root_digest')).freeze, parent_digest: Values.digest_hex(link.fetch('parent_digest')).freeze,
+              child_digest: Values.digest_hex(link.fetch('child_digest')).freeze, request_digest: Values.digest_hex(decision.fetch('context')).freeze,
+              root_input: JSON.generate(link.fetch('root_input')).freeze)
+          end
+        end
         def prepare_capture_member(request, ordinal)
           raise ArgumentError, 'Expected an Exchange request' unless request.is_a?(Capture::Request)
           capture_action({ 'prepare' => request.wire(ordinal) }) do |response|

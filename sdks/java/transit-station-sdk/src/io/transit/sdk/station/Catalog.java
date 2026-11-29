@@ -408,6 +408,12 @@ public final class Catalog {
         public CompletableFuture<Void> createCapture(Capture.Declaration capture) { return Capture.control(this, "create", capture); }
         public CompletableFuture<Void> abandonCapture(Capture.Declaration capture) { return Capture.control(this, "abandon", capture); }
         public CompletableFuture<Void> retireCapture(Capture.Declaration capture) { return Capture.control(this, "retire", capture); }
+        public CompletableFuture<Void> configureCaptureAttempts(Capture.Declaration capture, long limit) {
+            return Capture.attempts(this, capture, limit);
+        }
+        public CompletableFuture<Capture.Lineage> followupCapture(Capture.Request parent, Capture.Reason reason, Capture.Request child) {
+            return Capture.followup(this, parent, reason, child);
+        }
         public CompletableFuture<Capture.Receipt> prepareCaptureMember(Capture.Request request, long ordinal) {
             return Capture.prepare(this, request, ordinal);
         }

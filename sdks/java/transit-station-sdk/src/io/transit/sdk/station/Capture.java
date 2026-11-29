@@ -66,6 +66,10 @@ public final class Capture {
                     "trust_digest", trust.map(Catalog::hex).orElse(null), "request", request));
         }
     }
+    public enum Reason { RETRY, REDIRECT, RECONCILE, CANCEL }
+    public record Lineage(BigInteger root, BigInteger parent, BigInteger child, long ordinal, Reason reason,
+                          BigInteger policy, BigInteger policyRevision, Bytes rootDigest, Bytes parentDigest,
+                          Bytes childDigest, Bytes requestDigest, String rootInput) {}
     public record Receipt(Bytes declaration, long ordinal, boolean last) {}
     public record Coverage(long members, BigInteger bytes, Bytes chain) {
         static Coverage decode(JsonElement raw) {
@@ -127,6 +131,31 @@ public final class Capture {
         return change(client, obj(operation, declaration.wire()), v -> {
             if (!v.equals(obj("done", obj()))) throw incompatible("capture-receipt");
             return null;
+        });
+    }
+    static CompletableFuture<Void> attempts(Catalog.Client client, Declaration original, long limit) {
+        if (limit < 1 || limit > 0xffff_ffffL) throw new IllegalArgumentException("Invalid attempt limit");
+        return change(client, obj("attempts", obj("capture", original.wire(), "limit", limit)), v -> {
+            if (!v.equals(obj("done", obj()))) throw incompatible("capture-attempts");
+            return null;
+        });
+    }
+    static CompletableFuture<Lineage> followup(Catalog.Client client, Request parent, Reason reason, Request child) {
+        var protocol = parent.declaration.protocol();
+        if (child.declaration.protocol() != protocol || (protocol == Protocol.GRPC && reason != Reason.RETRY))
+            throw new IllegalArgumentException("Invalid Exchange followup");
+        var action = obj("followup", obj("parent", parent.declaration.wire(), "reason", Logical.tag(reason),
+            "parent_http_route", protocol == Protocol.HTTP ? parent.request.getAsJsonObject("http").get("route") : JsonNull.INSTANCE,
+            "first", child.action(0).get("prepare")));
+        return change(client, action, v -> {
+            var link = object(result(v, "lineage"));
+            var decision = object(link.get("decision"));
+            if (!link.get("parent").equals(parent.declaration.wire().get("id")) || !link.get("child").equals(child.declaration.wire().get("id"))
+                    || !Logical.tag(reason).equals(string(decision.get("reason")))) throw incompatible("capture-lineage");
+            return new Lineage(wide(link.get("root")), wide(link.get("parent")), wide(link.get("child")), number(link.get("ordinal"), 2),
+                reason, wide(decision.get("policy")), wide(decision.get("revision")), digestHex(link.get("root_digest")),
+                digestHex(link.get("parent_digest")), digestHex(link.get("child_digest")), digestHex(decision.get("context")),
+                object(link.get("root_input")).toString());
         });
     }
     static CompletableFuture<Receipt> prepare(Catalog.Client client, Request request, long ordinal) {

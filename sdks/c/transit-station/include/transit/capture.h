@@ -22,6 +22,18 @@ typedef struct transit_capture_receipt {
     uint32_t ordinal;
     bool last;
 } transit_capture_receipt;
+typedef enum transit_capture_reason {
+    TRANSIT_CAPTURE_RETRY = 1,
+    TRANSIT_CAPTURE_REDIRECT,
+    TRANSIT_CAPTURE_RECONCILE,
+    TRANSIT_CAPTURE_CANCEL
+} transit_capture_reason;
+typedef struct transit_capture_lineage {
+    uint64_t root, parent, child, policy, policy_revision;
+    uint32_t ordinal;
+    transit_capture_reason reason;
+    transit_capture_digest root_digest, parent_digest, child_digest, request_digest;
+} transit_capture_lineage;
 typedef enum transit_capture_disposition {
     TRANSIT_CAPTURE_OBSERVED,
     TRANSIT_CAPTURE_CLOSED_UNKNOWN,
@@ -59,6 +71,11 @@ transit_sdk_error transit_station_capture_restore(transit_sdk_bytes saved, trans
 transit_sdk_error transit_station_capture_export(const transit_station_capture *, transit_sdk_buffer *);
 void transit_station_capture_destroy(transit_station_capture *);
 transit_sdk_error transit_station_capture_create(transit_station_catalog_client *, const transit_station_capture *);
+transit_sdk_error transit_station_capture_attempts(transit_station_catalog_client *, const transit_station_capture *, uint32_t limit);
+/* root_input owns the original Queue record identity on success. Release it with transit_sdk_buffer_release. */
+transit_sdk_error transit_station_capture_followup(transit_station_catalog_client *, const transit_station_capture_request *parent,
+                                                   transit_capture_reason, const transit_station_capture_request *child,
+                                                   transit_capture_lineage *out, transit_sdk_buffer *root_input);
 transit_sdk_error transit_station_capture_abandon(transit_station_catalog_client *, const transit_station_capture *);
 transit_sdk_error transit_station_capture_retire(transit_station_catalog_client *, const transit_station_capture *);
 transit_sdk_error transit_station_capture_http(const transit_station_capture *, transit_sdk_bytes saved_route,

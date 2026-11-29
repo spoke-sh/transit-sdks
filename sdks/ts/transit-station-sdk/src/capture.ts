@@ -131,6 +131,60 @@ export async function control(
     throw new Uncertain(JSON.stringify(action), new IncompatibleNative("Missing capture receipt"));
 }
 
+export async function configureAttempts(call: Call, original: Declaration, limit: number) {
+  const action = {
+    attempts: { capture: original.wire(), limit: integer(limit, "attempt limit", 1, 0xffffffff) },
+  };
+  const result = await send(call, action);
+  if (!("done" in result))
+    throw new Uncertain(
+      JSON.stringify(action),
+      new IncompatibleNative("Missing attempt budget receipt"),
+    );
+}
+
+export type Reason = "retry" | "redirect" | "reconcile" | "cancel";
+export async function followup(call: Call, parent: Request, reason: Reason, child: Request) {
+  const { request, capture } = parent.member(0);
+  if (
+    parent.declaration.protocol !== child.declaration.protocol ||
+    ("grpc" in request && reason !== "retry")
+  )
+    throw new TypeError("Invalid Exchange followup");
+  const action = {
+    followup: {
+      parent: capture,
+      reason,
+      first: child.member(0),
+      parent_http_route: "http" in request ? request.http.route : null,
+    },
+  };
+  const result = await send(call, action);
+  if (
+    !("lineage" in result) ||
+    result.lineage.parent !== capture.id ||
+    result.lineage.child !== action.followup.first.capture.id ||
+    result.lineage.decision.reason !== reason ||
+    result.lineage.ordinal < 2
+  )
+    throw new Uncertain(JSON.stringify(action), new IncompatibleNative("Foreign Exchange lineage"));
+  const link = result.lineage;
+  return Object.freeze({
+    root: nativeWide(link.root),
+    parent: nativeWide(link.parent),
+    child: nativeWide(link.child),
+    ordinal: link.ordinal,
+    reason,
+    policy: nativeWide(link.decision.policy),
+    policyRevision: nativeWide(link.decision.revision),
+    rootDigest: link.root_digest,
+    parentDigest: link.parent_digest,
+    childDigest: link.child_digest,
+    requestDigest: link.decision.context,
+    rootInput: JSON.stringify(link.root_input),
+  });
+}
+
 export async function prepareMember(call: Call, request: Request, ordinal: number) {
   const action = { prepare: request.member(ordinal) };
   const result = await send(call, action);

@@ -12,6 +12,7 @@ from .document_changes import _binary
 from .replay import Coverage, Reference
 
 Protocol = Literal['http', 'grpc']
+Reason = Literal['retry', 'redirect', 'reconcile', 'cancel']
 
 
 @dataclass(frozen=True, slots=True)
@@ -71,6 +72,48 @@ class Request:
         request = {'route': json.loads(self.route), 'metadata': _binary(self.metadata),
                    ('body' if protocol == 'http' else 'batch'): _binary(self.data, 65544)}
         return dict(capture=self.declaration._wire(), ordinal=ordinal, trust_digest=self.trust_digest, request={protocol: request})
+
+
+def _followup(parent: Request, reason: Reason, child: Request) -> dict[str, object]:
+    protocol = parent.declaration.protocol
+    if protocol != child.declaration.protocol or reason not in ('retry', 'redirect', 'reconcile', 'cancel'):
+        raise ValueError('Invalid Exchange followup')
+    if protocol == 'grpc' and reason != 'retry':
+        raise ValueError('A gRPC followup requires a retry')
+    return dict(followup=dict(parent=parent.declaration._wire(), reason=reason,
+                parent_http_route=json.loads(parent.route) if protocol == 'http' else None,
+                first=child._wire(0)))
+
+
+@dataclass(frozen=True, slots=True)
+class Lineage:
+    """The immutable admission of a child under its original root budget."""
+    root: int
+    parent: int
+    child: int
+    ordinal: int
+    reason: Reason
+    policy: int
+    policy_revision: int
+    root_digest: str
+    parent_digest: str
+    child_digest: str
+    request_digest: str
+    root_input: str
+
+    @classmethod
+    def _read(cls, value: object, parent: Declaration, child: Declaration, reason: Reason) -> Lineage:
+        row = v._object(v._object(value, 'lineage')['lineage'],
+                        'root root_digest root_input parent parent_digest child child_digest ordinal decision')
+        decision = v._object(row['decision'], 'reason policy revision context')
+        if row['parent'] != parent._wire()['id'] or row['child'] != child._wire()['id'] or decision['reason'] != reason:
+            raise ValueError('Foreign Exchange lineage')
+        source = v._object(row['root_input'], 'target operation ordinal')
+        return cls(v._decimal(row['root']), v._decimal(row['parent']), v._decimal(row['child']),
+                   integer(row['ordinal'], 'ordinal', minimum=2, maximum=0xffffffff),
+                   reason, v._decimal(decision['policy']), v._decimal(decision['revision']),
+                   v._digest(row['root_digest']), v._digest(row['parent_digest']), v._digest(row['child_digest']),
+                   v._digest(decision['context']), json.dumps(source, separators=(',', ':')))
 
 
 @dataclass(frozen=True, slots=True)

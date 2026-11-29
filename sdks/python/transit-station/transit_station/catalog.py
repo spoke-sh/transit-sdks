@@ -459,6 +459,26 @@ class Client:
     def create_capture(self, original: capture.Declaration) -> None:
         self._worker.call(lambda: self._capture_control('create', original))
 
+    def configure_capture_attempts(self, original: capture.Declaration, limit: int) -> None:
+        self._worker.call(lambda: self._configure_capture_attempts(original, limit))
+
+    def _configure_capture_attempts(self, original: capture.Declaration, limit: int) -> None:
+        count = integer(limit, 'attempt limit', minimum=1, maximum=0xffffffff)
+        action = {'attempts': dict(capture=original._wire(), limit=count)}
+        if self._capture_call(dict(action)) != {'done': {}}:
+            raise UncertainOperation(phase='capture_attempts', recovery=encode(action))
+
+    def followup_capture(self, parent: capture.Request, reason: capture.Reason, child: capture.Request) -> capture.Lineage:
+        return self._worker.call(lambda: self._followup_capture(parent, reason, child))
+
+    def _followup_capture(self, parent: capture.Request, reason: capture.Reason, child: capture.Request) -> capture.Lineage:
+        action = capture._followup(parent, reason, child)
+        raw = self._capture_call(action)
+        try:
+            return capture.Lineage._read(raw, parent.declaration, child.declaration, reason)
+        except (KeyError, TypeError, ValueError) as exc:
+            raise UncertainOperation(recovery=encode(action), phase='capture_followup') from exc
+
     def prepare_capture_member(self, request: capture.Request, ordinal: int) -> capture.MemberReceipt:
         return self._worker.call(lambda: self._prepare_capture_member(request, ordinal))
 
@@ -729,6 +749,12 @@ class AsyncClient:
 
     async def create_capture(self, original: capture.Declaration) -> None:
         await owned_await(self._owner._worker.submit(lambda: self._owner._capture_control('create', original)))
+
+    async def configure_capture_attempts(self, original: capture.Declaration, limit: int) -> None:
+        await owned_await(self._owner._worker.submit(lambda: self._owner._configure_capture_attempts(original, limit)))
+
+    async def followup_capture(self, parent: capture.Request, reason: capture.Reason, child: capture.Request) -> capture.Lineage:
+        return await owned_await(self._owner._worker.submit(lambda: self._owner._followup_capture(parent, reason, child)))
 
     async def prepare_capture_member(self, request: capture.Request, ordinal: int) -> capture.MemberReceipt:
         return await owned_await(self._owner._worker.submit(lambda: self._owner._prepare_capture_member(request, ordinal)))

@@ -58,6 +58,16 @@ class CaptureRequest {
         check(transit_station_capture_request_export(request_.get(), &b));
         return Buffer(b).copy();
     }
+    struct Lineage {
+        transit_capture_lineage evidence;
+        Bytes root_input;
+    };
+    Lineage followup(catalog::Client &client, transit_capture_reason reason, const CaptureRequest &child) const {
+        transit_capture_lineage evidence{};
+        transit_sdk_buffer input{};
+        check(transit_station_capture_followup(client.native(), request_.get(), reason, child.request_.get(), &evidence, &input));
+        return {evidence, Buffer(input).copy()};
+    }
     transit_capture_receipt prepare(catalog::Client &client, uint32_t ordinal) const {
         transit_capture_receipt receipt;
         check(transit_station_capture_prepare_member(client.native(), request_.get(), ordinal, &receipt));
@@ -78,6 +88,9 @@ class Capture {
         transit_sdk_buffer b{};
         check(transit_station_capture_export(original_.get(), &b));
         return Buffer(b).copy();
+    }
+    void configure_attempts(catalog::Client &client, uint32_t limit) const {
+        check(transit_station_capture_attempts(client.native(), original_.get(), limit));
     }
     void create(catalog::Client &client) const {
         check(transit_station_capture_create(client.native(), original_.get()));

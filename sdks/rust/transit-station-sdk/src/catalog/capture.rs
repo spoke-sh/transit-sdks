@@ -104,6 +104,38 @@ impl Request {
     }
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Reason {
+    Retry,
+    Redirect,
+    Reconcile,
+    Cancel,
+}
+impl Reason {
+    fn name(self) -> &'static str {
+        match self {
+            Self::Retry => "retry",
+            Self::Redirect => "redirect",
+            Self::Reconcile => "reconcile",
+            Self::Cancel => "cancel",
+        }
+    }
+}
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Lineage {
+    pub root: u64,
+    pub parent: u64,
+    pub child: u64,
+    pub ordinal: u32,
+    pub reason: Reason,
+    pub policy: u64,
+    pub policy_revision: u64,
+    pub root_digest: [u8; 32],
+    pub parent_digest: [u8; 32],
+    pub child_digest: [u8; 32],
+    pub request_digest: [u8; 32],
+    pub root_input: String,
+}
 #[derive(Debug, PartialEq, Eq)]
 pub struct Receipt {
     pub declaration: [u8; 32],
@@ -239,6 +271,61 @@ impl Client {
     }
     pub fn create_capture(&mut self, original: &Declaration) -> Change<()> {
         self.capture_control("create", original)
+    }
+    pub fn configure_capture_attempts(&mut self, original: &Declaration, limit: u32) -> Change<()> {
+        if limit == 0 {
+            return Err(invalid().into());
+        }
+        self.capture_change(
+            json!({"attempts":{"capture":original.wire(),"limit":limit}}),
+            |value| {
+                if value != &json!({"done":{}}) {
+                    return Err(malformed());
+                }
+                Ok(())
+            },
+        )
+    }
+    pub fn followup_capture(
+        &mut self,
+        parent: &Request,
+        reason: Reason,
+        child: &Request,
+    ) -> Change<Lineage> {
+        let parent_route = match (&parent.declaration.protocol, &child.declaration.protocol) {
+            (Protocol::Http, Protocol::Http) => parent.request["http"]["route"].clone(),
+            (Protocol::Grpc, Protocol::Grpc) if reason == Reason::Retry => Value::Null,
+            _ => return Err(invalid().into()),
+        };
+        let first = child.action(0)?;
+        let action = json!({"followup":{"parent":parent.declaration.wire(),"reason":reason.name(),"parent_http_route":parent_route,"first":first["prepare"]}});
+        self.capture_change(action, |value| {
+            require_schema("CaptureResult", value)?;
+            let link = result(value, "lineage")?;
+            let decision = &link["decision"];
+            let ordinal = u32::try_from(n(&link["ordinal"], false)?).map_err(|_| malformed())?;
+            if ordinal < 2
+                || link["parent"] != parent.declaration.value["id"]
+                || link["child"] != child.declaration.value["id"]
+                || decision["reason"] != reason.name()
+            {
+                return Err(malformed());
+            }
+            Ok(Lineage {
+                root: w(&link["root"], false)?,
+                parent: w(&link["parent"], false)?,
+                child: w(&link["child"], false)?,
+                ordinal,
+                reason,
+                policy: w(&decision["policy"], false)?,
+                policy_revision: w(&decision["revision"], false)?,
+                root_digest: digest(&link["root_digest"])?,
+                parent_digest: digest(&link["parent_digest"])?,
+                child_digest: digest(&link["child_digest"])?,
+                request_digest: digest(&decision["context"])?,
+                root_input: link["root_input"].to_string(),
+            })
+        })
     }
     pub fn abandon_capture(&mut self, original: &Declaration) -> Change<()> {
         self.capture_control("abandon", original)
