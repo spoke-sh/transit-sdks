@@ -47,7 +47,7 @@ export interface DocumentDot {
   readonly ordinal: number;
 }
 export type DocumentScalar =
-  | { kind: "map" | "null_value" }
+  | { kind: "map" | "null_value" | "text" | "list" }
   | { kind: "signed" | "unsigned"; value: bigint }
   | { kind: "boolean"; value: boolean }
   | { kind: "float"; value: number }
@@ -55,17 +55,27 @@ export type DocumentScalar =
   | { kind: "binary"; value: Uint8Array };
 type Change = Extract<Action, { document_change: unknown }>["document_change"]["change"];
 type OrderedKind = Extract<Change, { ordered: unknown }>["ordered"]["nodes"][number]["kind"];
+export type DocumentEdit =
+  | {
+      field: string;
+      object?: DocumentDot;
+      observed?: readonly DocumentDot[];
+      value?: DocumentScalar;
+    }
+  | { object: DocumentDot; insert: { anchor?: DocumentDot; offset: number }; value: DocumentScalar }
+  | {
+      object: DocumentDot;
+      set: DocumentDot;
+      observed?: readonly DocumentDot[];
+      value: DocumentScalar;
+    }
+  | { object: DocumentDot; erase: { span: DocumentDot; start: number; end: number } };
 export type DocumentChange =
   | {
       kind: "causal";
       replica: Uint8Array;
       sequence: bigint;
-      edits: readonly {
-        object?: DocumentDot;
-        observed?: readonly DocumentDot[];
-        field: string;
-        value?: DocumentScalar;
-      }[];
+      edits: readonly DocumentEdit[];
     }
   | {
       kind: "ordered";
@@ -95,6 +105,10 @@ function scalar(
   switch (value.kind) {
     case "map":
       return { map: {} };
+    case "list":
+      return { list: {} };
+    case "text":
+      return { text: {} };
     case "null_value":
       return { null_value: {} };
     case "boolean":
@@ -112,18 +126,57 @@ function scalar(
       return { binary: bytes(value.value) };
   }
 }
+function encodeEdit(
+  edit: DocumentEdit,
+): Extract<Change, { causal: unknown }>["causal"]["edits"][number] {
+  const object = dot(edit.object);
+  const observed = "observed" in edit ? (edit.observed ?? []).map((item) => dot(item)) : [];
+  if ("field" in edit)
+    return {
+      object,
+      field: edit.field,
+      sequence: null,
+      observed,
+      value: edit.value === undefined ? null : scalar(edit.value),
+    };
+  if ("insert" in edit)
+    return {
+      object,
+      field: "",
+      sequence: {
+        insert: {
+          span: dot(edit.insert.anchor),
+          offset: integer(edit.insert.offset, "anchor offset", 0, 0xffffffff),
+        },
+      },
+      observed,
+      value: scalar(edit.value),
+    };
+  if ("set" in edit)
+    return {
+      object,
+      field: "",
+      sequence: { set: dot(edit.set) },
+      observed,
+      value: scalar(edit.value),
+    };
+  const start = integer(edit.erase.start, "range start", 0, 0xffffffff);
+  const end = integer(edit.erase.end, "range end", start + 1, 0xffffffff);
+  return {
+    object,
+    field: "",
+    sequence: { erase: { span: dot(edit.erase.span), start, end } },
+    observed,
+    value: null,
+  };
+}
 function encodeChange(change: DocumentChange): Change {
   if (change.kind === "causal")
     return {
       causal: {
         replica: documentId(change.replica),
         sequence: positive(change.sequence).toString(),
-        edits: change.edits.map((e) => ({
-          object: dot(e.object),
-          field: e.field,
-          observed: (e.observed ?? []).map((d) => dot(d)),
-          value: e.value === undefined ? null : scalar(e.value),
-        })),
+        edits: change.edits.map(encodeEdit),
       },
     };
   return {

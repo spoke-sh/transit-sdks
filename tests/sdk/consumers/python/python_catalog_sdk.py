@@ -99,9 +99,20 @@ async def run(mode, config_file):
                 policy = docs.Policy(1, document_schema.columns[0].id, 'versioned', 8, 4, 'utf8_binary')
                 limits = docs.Limits(65536, 32, 16, 4096, 262144, 16)
                 document, replica = bytes([7]) * 16, bytes([255]) * 16
-                causal = changes.CausalChange(replica, 1, (changes.MapEdit('count', changes.DocumentScalar('unsigned', 2**64-1)),))
+                text = changes.DocumentDot(replica, 1, 1)
+                items = changes.DocumentDot(replica, 1, 2)
+                first = changes.DocumentDot(replica, 1, 4)
+                causal = changes.CausalChange(replica, 1, (
+                    changes.MapEdit('count', changes.DocumentScalar('unsigned', 2**64-1)),
+                    changes.MapEdit('text', changes.DocumentScalar('text')),
+                    changes.MapEdit('items', changes.DocumentScalar('list')),
+                    changes.SequenceInsert(text, changes.DocumentScalar('string', 'é猫')),
+                    changes.SequenceInsert(items, changes.DocumentScalar('boolean', False)),
+                    changes.ElementSet(items, first, changes.DocumentScalar('boolean', True), (first,)),
+                    changes.SpanErase(text, changes.DocumentDot(replica, 1, 3), 0, 2),
+                ))
                 tree = await resolve(client.prepare_document_change(document, 1, 0, causal))
-                assert tree.document == document and tree.payload.startswith(b'DCHANGE1') and tree.operations == 1
+                assert tree.document == document and tree.payload.startswith(b'DCHANGE1') and tree.operations == 7
                 assert tree.lineage.replica == changes.DocumentReplica(replica, 1)
                 ordered = changes.OrderedChange((changes.OrderedNode(0, 'string', value=b'hello'),))
                 tree = await resolve(client.prepare_document_change(document, 1, 0, ordered))

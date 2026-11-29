@@ -43,13 +43,13 @@ class DocumentDot:
 
 @dataclass(frozen=True, slots=True)
 class DocumentScalar:
-    kind: Literal['null_value', 'map', 'boolean', 'signed', 'unsigned', 'float', 'string', 'binary']
+    kind: Literal['null_value', 'map', 'list', 'text', 'boolean', 'signed', 'unsigned', 'float', 'string', 'binary']
     value: None | int | bool | float | str | bytes = None
 
     def _wire(self) -> dict[str, object]:
         value = self.value
         encoded: object
-        if self.kind in ('null_value', 'map') and value is None: encoded = {}
+        if self.kind in ('null_value', 'map', 'list', 'text') and value is None: encoded = {}
         elif self.kind == 'boolean' and type(value) is bool: encoded = value
         elif self.kind == 'unsigned': encoded = str(v._wide(value, minimum=0))
         elif self.kind == 'signed': encoded = str(integer(value, 'signed scalar', minimum=-(1 << 63), maximum=(1 << 63)-1))
@@ -73,10 +73,48 @@ class MapEdit:
 
 
 @dataclass(frozen=True, slots=True)
+class SequenceInsert:
+    object: DocumentDot
+    value: DocumentScalar
+    anchor: DocumentDot = DocumentDot()
+    offset: int = 0
+
+    def _wire(self) -> dict[str, builtins.object]:
+        anchor = dict(span=self.anchor._wire(), offset=integer(self.offset, 'anchor offset', minimum=0, maximum=2**32-1))
+        return dict(object=self.object._wire(), field='', sequence=dict(insert=anchor), observed=[], value=self.value._wire())
+
+
+@dataclass(frozen=True, slots=True)
+class ElementSet:
+    object: DocumentDot
+    element: DocumentDot
+    value: DocumentScalar
+    observed: tuple[DocumentDot, ...] = ()
+
+    def _wire(self) -> dict[str, builtins.object]:
+        return dict(object=self.object._wire(), field='', sequence=dict(set=self.element._wire()),
+                    observed=[dot._wire() for dot in self.observed], value=self.value._wire())
+
+
+@dataclass(frozen=True, slots=True)
+class SpanErase:
+    object: DocumentDot
+    span: DocumentDot
+    start: int
+    end: int
+
+    def _wire(self) -> dict[str, builtins.object]:
+        start = integer(self.start, 'range start', minimum=0, maximum=2**32-1)
+        end = integer(self.end, 'range end', minimum=start + 1, maximum=2**32-1)
+        return dict(object=self.object._wire(), field='', sequence=dict(erase=dict(span=self.span._wire(), start=start, end=end)),
+                    observed=[], value=None)
+
+
+@dataclass(frozen=True, slots=True)
 class CausalChange:
     replica: bytes
     sequence: int
-    edits: tuple[MapEdit, ...]
+    edits: tuple[MapEdit | SequenceInsert | ElementSet | SpanErase, ...]
 
     def _wire(self) -> dict[str, object]:
         return dict(causal=dict(replica=documents._nonzero(owned_bytes(self.replica, 16).hex(), 16).hex(),

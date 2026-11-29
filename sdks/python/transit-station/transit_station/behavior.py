@@ -16,7 +16,8 @@ from . import document_changes as changes
 from .document_changes import (
     CausalChange as CausalChange, DocumentDot as DocumentDot, DocumentLineage as DocumentLineage,
     DocumentReplica as DocumentReplica, DocumentScalar as DocumentScalar, MapEdit as MapEdit,
-    OrderedChange as OrderedChange, OrderedNode as OrderedNode, _binary, _bytes, _wide,
+    OrderedChange as OrderedChange, OrderedNode as OrderedNode, SequenceInsert as SequenceInsert,
+    ElementSet as ElementSet, SpanErase as SpanErase, _binary, _bytes, _wide,
 )
 
 

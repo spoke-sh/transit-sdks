@@ -1,5 +1,12 @@
 # Documents and collaborative text
 
+The direct catalog client accepts `document_changes.CausalChange` in
+`prepare_document_change`. Use a `MapEdit` with kind `list` or `text` to
+create the container. A `SequenceInsert` addresses an insertion dot and
+UTF-8 byte offset. `ElementSet` replaces observed element assignments and
+`SpanErase` removes a half-open interval of original content. The same edit
+values can be passed to a transactional behavior callback.
+
 `DocumentChange` and its operations describe tentative edits. `prepare_document`
 uses the shared Zig codec to validate/canonicalize them; it does not grant access
 or accept them. Replica IDs are stable application identities, independent of a

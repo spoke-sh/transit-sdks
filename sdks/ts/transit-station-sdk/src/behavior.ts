@@ -42,6 +42,7 @@ export type {
   DocumentLineage,
   DocumentDot,
   DocumentScalar,
+  DocumentEdit,
   DocumentChange,
 } from "./document-changes.ts";
 import type { BehaviorAction, BehaviorResult } from "./wire.ts";

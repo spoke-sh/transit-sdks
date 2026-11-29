@@ -93,12 +93,21 @@ try {
       const policy = {partitions:1, keyColumn:schema.columns[0].id, profile:'versioned', frequentPathThreshold:8, maxShreddedColumns:4, defaultCollation:'utf8_binary'};
       const limits = {changeBytes:65536, operationsPerChange:32, pathDepth:16, readSteps:4096, readBytes:262144, unresolvedConflicts:16};
       const document = new Uint8Array(16).fill(7), replica = new Uint8Array(16).fill(255);
+      const dot = ordinal => ({replica, sequence:1n, ordinal});
       const causal = await client.prepareDocumentChange(document, 1n, 0n, {
-        kind: 'causal', replica, sequence: 1n, edits: [{field:'count', value:{kind:'unsigned', value:(1n << 64n)-1n}}]
+        kind: 'causal', replica, sequence: 1n, edits: [
+          {field:'count', value:{kind:'unsigned', value:(1n << 64n)-1n}},
+          {field:'text', value:{kind:'text'}},
+          {field:'items', value:{kind:'list'}},
+          {object:dot(1), insert:{offset:0}, value:{kind:'string', value:'é猫'}},
+          {object:dot(2), insert:{offset:0}, value:{kind:'boolean', value:false}},
+          {object:dot(2), set:dot(4), observed:[dot(4)], value:{kind:'boolean', value:true}},
+          {object:dot(1), erase:{span:dot(3), start:0, end:2}},
+        ]
       });
       assert.deepEqual(causal.document, document);
       assert.deepEqual(causal.lineage.replica, {identity:replica, sequence:1n});
-      assert.equal(causal.operations, 1);
+      assert.equal(causal.operations, 7);
       assert.equal(Buffer.from(causal.payload.subarray(0, 8)).toString(), 'DCHANGE1');
       const ordered = await client.prepareDocumentChange(document, 1n, 0n, {
         kind:'ordered', nodes:[{depth:0, kind:'string', value:Buffer.from('hello')}]

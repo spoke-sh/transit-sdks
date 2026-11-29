@@ -1,5 +1,11 @@
 # Documents and collaborative text
 
+The direct catalog client accepts causal edits in `prepareDocumentChange`.
+Create a container with kind `list` or `text`. Use `insert` with its original
+anchor and UTF-8 byte offset, `set` with the stable list element and observed
+assignment dots, or `erase` with a half-open original span range. Transactional
+behavior callbacks accept these same edits.
+
 `prepareDocument` validates tentative typed changes through shared Zig. Use
 `bigint` for Document/replica/counter/revision identities and signed/unsigned
 scalars; resources retain Transit's safe-integer bound. `DocumentValue` distinguishes
