@@ -22,6 +22,8 @@ class Application:
     def consume(self, role, url, seed, binding, peer):
         if self.language in ('java', 'c', 'cpp'):
             args = [url, role, seed, binding, peer, '1']
+            if self.language == 'java':
+                args.append('30000')
         else:
             config = binding.with_suffix(binding.suffix + '.json')
             settings = dict(binding=json.loads(binding.read_bytes()), peer_binding=json.loads(peer.read_bytes()), url=url, seed_file=str(seed))

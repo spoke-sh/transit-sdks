@@ -26,7 +26,7 @@ public final class CounterMain {
     }
 
     public static void main(String[] args) throws IOException {
-        if (args.length != 6) throw new IllegalArgumentException("Expected URL service|requester|table SEED_FILE BINDING PEER_BINDING COMMITS");
+        if (args.length < 6 || args.length > 7) throw new IllegalArgumentException("Expected URL service|requester|table SEED_FILE BINDING PEER_BINDING COMMITS [TIMEOUT_MS]");
         var actor = binding(args[3]);
         var peer = binding(args[4]);
         Consumer<Behavior.Turn> handler = switch (args[1]) {
@@ -37,7 +37,10 @@ public final class CounterMain {
         };
         int remaining = Integer.parseInt(args[5]);
         if (remaining < 1) throw new IllegalArgumentException("Expected a positive commit count");
-        var config = new ClientConfig(URI.create(args[0]), ClientConfig.Profile.NATIVE_V1);
+        var endpoint = URI.create(args[0]);
+        var config = args.length == 7
+            ? new ClientConfig(endpoint, ClientConfig.Profile.NATIVE_V1, Integer.parseInt(args[6]), null)
+            : new ClientConfig(endpoint, ClientConfig.Profile.NATIVE_V1);
         var identity = new Credential(actor.connection().scope().resource().realm(), actor.principal(), Path.of(args[2]));
         try (var client = Catalog.Client.open(config, identity, actor.connection())) {
             var session = client.bindBehavior(actor).join();

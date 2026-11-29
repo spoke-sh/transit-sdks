@@ -9,7 +9,8 @@ messages through one Station transaction. [Application message formats](../READM
 Build the example JAR with `just bindings::java-build`. Place the example,
 client, Station, native host and Gson JARs in `lib/`. Each invocation needs the
 authority URL, actor role, signing seed path, saved actor binding, peer binding
-and number of committed steps to process.
+and number of committed steps to process. An optional final argument sets the
+per-request transport timeout in milliseconds.
 
 ```sh
 java -cp 'lib/*' io.transit.examples.CounterMain "$URL" service service.seed service.binding requester.binding 1
