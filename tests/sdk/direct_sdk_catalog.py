@@ -356,15 +356,23 @@ def install_rust(packages, target, source=None, *, examples=False):
     return env, executable
 
 
+def reject_rust_consumer(target, env, source, diagnostic):
+    """Require the intended borrow or type error in the installed SDK."""
+    (target / 'src/main.rs').write_text(source + '\nfn main() {}\n')
+    rejected = subprocess.run(['cargo', 'check', '--locked', '--offline'],
+                              cwd=target, env=env, capture_output=True, text=True)
+    assert rejected.returncode and diagnostic in rejected.stderr, rejected.stderr[-4096:]
+
+
 def exercise_rust(packages, root, authority, service, profile, restart, policy):
     target = root / 'installed-rust'
     env, executable = install_rust(packages, target, 'rust_catalog_sdk.rs')
-    (target / 'src/main.rs').write_text('fn overlap(client: &mut transit_station_sdk::catalog::Client) { let a = &mut *client; let b = &mut *client; a.describe().unwrap(); b.describe().unwrap(); } fn main() {}')
-    rejected = subprocess.run(['cargo', 'check', '--locked', '--offline'], cwd=target, env=env, capture_output=True, text=True)
-    assert rejected.returncode and 'cannot borrow `*client` as mutable more than once' in rejected.stderr, rejected.stderr[-4096:]
-    (target / 'src/main.rs').write_text('fn reused(client: transit_station_sdk::catalog::Client) { client.close().unwrap(); client.close().unwrap(); } fn main() {}')
-    rejected = subprocess.run(['cargo', 'check', '--locked', '--offline'], cwd=target, env=env, capture_output=True, text=True)
-    assert rejected.returncode and 'use of moved value: `client`' in rejected.stderr, rejected.stderr[-4096:]
+    reject_rust_consumer(target, env,
+        "fn overlap(client: &mut transit_station_sdk::catalog::Client) { let a = &mut *client; let b = &mut *client; a.describe().unwrap(); b.describe().unwrap(); }",
+        'cannot borrow `*client` as mutable more than once')
+    reject_rust_consumer(target, env,
+        "fn reused(client: transit_station_sdk::catalog::Client) { client.close().unwrap(); client.close().unwrap(); }",
+        'use of moved value: `client`')
     shutil.rmtree(target / 'vendor'); shutil.rmtree(target / 'target'); shutil.rmtree(target / 'src')
     seed = target / 'caller.seed'
     seed.write_text('7b'*32); seed.chmod(0o600)

@@ -6,7 +6,7 @@ import sys
 
 from runtime.station.transactional import exercise_http
 from runtime.station.transactional_rpc import METHODS, qualify
-from sdk.direct_sdk_catalog import c_application, install_beam, install_c, install_dotnet, install_java, install_node, install_python, install_ruby, install_rust
+from sdk.direct_sdk_catalog import c_application, install_beam, install_c, install_dotnet, install_java, install_node, install_python, install_ruby, install_rust, reject_rust_consumer
 from sdk.consumers.c.capture_fixture import inputs
 from sdk.paths import ROOT
 from storage.tables.direct_table_service import run
@@ -36,6 +36,13 @@ def exercise(worker, language, packages, caller, profile, url, restart, *, http=
     elif language == 'rust':
         env, executable = install_rust(packages, root, 'capture_host.rs')
         command = [executable]
+        reject_rust_consumer(root, env, """
+use transit_station_sdk::{catalog::Client, replay::{Policy, Reference}};
+fn overlap(client: &mut Client, reference: &Reference) {
+    let mut reader = client.open_replay(reference, Policy::Captured).unwrap();
+    client.describe().unwrap();
+    reader.read().unwrap();
+}""", 'cannot borrow `*client` as mutable more than once')
     elif language == 'ruby':
         env, _ = install_ruby(packages, root)
         host = root / 'capture_host.rb'

@@ -5,7 +5,7 @@ import shutil
 import subprocess
 import sys
 
-from sdk.direct_sdk_catalog import c_application, install_beam, install_c, install_dotnet, install_java, install_node, install_python, install_ruby, install_rust
+from sdk.direct_sdk_catalog import c_application, install_beam, install_c, install_dotnet, install_java, install_node, install_python, install_ruby, install_rust, reject_rust_consumer
 from sdk.paths import ROOT
 from storage.tables.direct_table_service import run
 
@@ -45,9 +45,28 @@ def exercise(language, packages, caller, profile, url, restart):
     elif language == 'rust':
         env, executable = install_rust(packages, root, 'behavior_host.rs')
         command = [executable]
-        (root / 'src/main.rs').write_text("use transit_station_sdk::catalog::behavior::{Session, FailurePolicy};\nfn escape(session: &mut Session<'_>) {\n    let mut escaped = None;\n    let _ = session.step(FailurePolicy::Stop, |turn| { escaped = Some(turn); Ok(()) });\n    drop(escaped);\n}\nfn main() {}")
-        rejected = subprocess.run(['cargo', 'check', '--locked', '--offline'], cwd=root, env=env, capture_output=True, text=True)
-        assert rejected.returncode and 'borrowed data escapes' in rejected.stderr, rejected.stderr
+        reject_rust_consumer(root, env, """
+use transit_station_sdk::behavior::{Session, FailurePolicy};
+fn escape(session: &mut Session<'_>) {
+    let mut escaped = None;
+    let _ = session.step(FailurePolicy::Stop, |turn| { escaped = Some(turn); Ok(()) });
+    drop(escaped);
+}""", 'borrowed data escapes')
+        reject_rust_consumer(root, env, """
+use transit_station_sdk::behavior::Turn;
+fn send<T: Send>() {}
+fn move_turn() { send::<Turn<'static>>(); }""", 'cannot be sent between threads safely')
+        reject_rust_consumer(root, env, """
+use transit_station_sdk::behavior::Turn;
+fn overlap(turn: &mut Turn<'_>) {
+    let input = turn.body();
+    turn.put(b"key", b"value").unwrap();
+    assert!(!input.is_empty());
+}""", 'cannot borrow `*turn` as mutable')
+        reject_rust_consumer(root, env, """
+use transit_station_sdk::behavior::Turn;
+fn escape_input(turn: &Turn<'_>) -> &'static [u8] { turn.body() }""",
+            'lifetime may not live long enough')
     else:
         raise ValueError('Unknown installed Station behavior host: ' + language)
     if language in ('python', 'node', 'ruby'):
