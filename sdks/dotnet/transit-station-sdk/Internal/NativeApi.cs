@@ -3,7 +3,7 @@ using System.Runtime.InteropServices;
 namespace Transit.Station.Sdk.Internal;
 internal sealed class NativeApi {
     internal const uint Version = 1;
-    internal const string Definition = "bd3418c80b7a2be561edb39ca2f540c084feea04005f5fde72da8d607d4e2f09";
+    internal const string Definition = "c7383122280829cd43637c50a25b476f27855dbb01900bab938221c1dd96f1eb";
     internal const int MinimumStackBytes = 8388608;
     [UnmanagedFunctionPointer(CallingConvention.Cdecl)]
     internal delegate uint station_diagnostic_validateDelegate([In] byte[] arg0, nuint arg1);
@@ -36,56 +36,14 @@ internal sealed class NativeApi {
     internal delegate uint station_unified_query_codecDelegate([In] byte[] arg0, nuint arg1, out IntPtr arg2);
     internal readonly station_unified_query_codecDelegate station_unified_query_codec;
     [UnmanagedFunctionPointer(CallingConvention.Cdecl)]
-    internal delegate uint station_growing_document_readDelegate(IntPtr arg0, [In] byte[] arg1, nuint arg2, out IntPtr arg3);
-    internal readonly station_growing_document_readDelegate station_growing_document_read;
-    [UnmanagedFunctionPointer(CallingConvention.Cdecl)]
     internal delegate uint station_document_codecDelegate([In] byte[] arg0, nuint arg1, out IntPtr arg2);
     internal readonly station_document_codecDelegate station_document_codec;
     [UnmanagedFunctionPointer(CallingConvention.Cdecl)]
     internal delegate uint station_grpc_codecDelegate([In] byte[] arg0, nuint arg1, out IntPtr arg2);
     internal readonly station_grpc_codecDelegate station_grpc_codec;
     [UnmanagedFunctionPointer(CallingConvention.Cdecl)]
-    internal delegate uint station_growing_grpc_readDelegate(IntPtr arg0, [In] byte[] arg1, nuint arg2, out IntPtr arg3);
-    internal readonly station_growing_grpc_readDelegate station_growing_grpc_read;
-    [UnmanagedFunctionPointer(CallingConvention.Cdecl)]
     internal delegate uint station_http_codecDelegate([In] byte[] arg0, nuint arg1, out IntPtr arg2);
     internal readonly station_http_codecDelegate station_http_codec;
-    [UnmanagedFunctionPointer(CallingConvention.Cdecl)]
-    internal delegate uint station_growing_http_readDelegate(IntPtr arg0, [In] byte[] arg1, nuint arg2, out IntPtr arg3);
-    internal readonly station_growing_http_readDelegate station_growing_http_read;
-    [UnmanagedFunctionPointer(CallingConvention.Cdecl)]
-    internal delegate uint station_growing_capabilitiesDelegate(out IntPtr arg0);
-    internal readonly station_growing_capabilitiesDelegate station_growing_capabilities;
-    [UnmanagedFunctionPointer(CallingConvention.Cdecl)]
-    internal delegate uint station_growing_createDelegate(uint arg0, [In] byte[] arg1, nuint arg2, [In] byte[] arg3, [In] byte[] arg4, nuint arg5, out IntPtr arg6);
-    internal readonly station_growing_createDelegate station_growing_create;
-    [UnmanagedFunctionPointer(CallingConvention.Cdecl)]
-    internal delegate void station_growing_destroyDelegate(IntPtr arg0);
-    internal readonly station_growing_destroyDelegate station_growing_destroy;
-    [UnmanagedFunctionPointer(CallingConvention.Cdecl)]
-    internal delegate uint station_growing_prepareDelegate(IntPtr arg0, ulong arg1, out IntPtr arg2);
-    internal readonly station_growing_prepareDelegate station_growing_prepare;
-    [UnmanagedFunctionPointer(CallingConvention.Cdecl)]
-    internal delegate uint station_growing_dispatchDelegate(IntPtr arg0, out IntPtr arg1);
-    internal readonly station_growing_dispatchDelegate station_growing_dispatch;
-    [UnmanagedFunctionPointer(CallingConvention.Cdecl)]
-    internal delegate uint station_growing_confirmationDelegate(IntPtr arg0, out IntPtr arg1);
-    internal readonly station_growing_confirmationDelegate station_growing_confirmation;
-    [UnmanagedFunctionPointer(CallingConvention.Cdecl)]
-    internal delegate uint station_growing_applyDelegate(IntPtr arg0, ulong arg1, [In] byte[] arg2, nuint arg3, out IntPtr arg4);
-    internal readonly station_growing_applyDelegate station_growing_apply;
-    [UnmanagedFunctionPointer(CallingConvention.Cdecl)]
-    internal delegate uint station_growing_finishDelegate(IntPtr arg0, ulong arg1, uint arg2);
-    internal readonly station_growing_finishDelegate station_growing_finish;
-    [UnmanagedFunctionPointer(CallingConvention.Cdecl)]
-    internal delegate uint station_growing_finish_resultDelegate(IntPtr arg0, ulong arg1, uint arg2, out IntPtr arg3);
-    internal readonly station_growing_finish_resultDelegate station_growing_finish_result;
-    [UnmanagedFunctionPointer(CallingConvention.Cdecl)]
-    internal delegate uint station_growing_discardDelegate(IntPtr arg0, ulong arg1);
-    internal readonly station_growing_discardDelegate station_growing_discard;
-    [UnmanagedFunctionPointer(CallingConvention.Cdecl)]
-    internal delegate uint station_growing_pendingDelegate(IntPtr arg0, out IntPtr arg1);
-    internal readonly station_growing_pendingDelegate station_growing_pending;
     [UnmanagedFunctionPointer(CallingConvention.Cdecl)]
     internal delegate uint station_abi_definition_matchesDelegate([In] byte[] arg0, nuint arg1);
     internal readonly station_abi_definition_matchesDelegate station_abi_definition_matches;
@@ -102,8 +60,8 @@ internal sealed class NativeApi {
     internal delegate IntPtr station_buffer_dataDelegate(IntPtr arg0);
     internal readonly station_buffer_dataDelegate station_buffer_data;
     [UnmanagedFunctionPointer(CallingConvention.Cdecl)]
-    internal delegate uint station_growing_arrow_cellDelegate([In] byte[] arg0, nuint arg1, uint arg2, uint arg3, out IntPtr arg4);
-    internal readonly station_growing_arrow_cellDelegate station_growing_arrow_cell;
+    internal delegate uint station_arrow_cellDelegate([In] byte[] arg0, nuint arg1, uint arg2, uint arg3, out IntPtr arg4);
+    internal readonly station_arrow_cellDelegate station_arrow_cell;
     [UnmanagedFunctionPointer(CallingConvention.Cdecl)]
     internal delegate nuint station_buffer_sizeDelegate(IntPtr arg0);
     internal readonly station_buffer_sizeDelegate station_buffer_size;
@@ -121,29 +79,15 @@ internal sealed class NativeApi {
         station_unified_query_destroy = Marshal.GetDelegateForFunctionPointer<station_unified_query_destroyDelegate>(NativeLibrary.GetExport(library, "station_unified_query_destroy"));
         station_unified_query_call = Marshal.GetDelegateForFunctionPointer<station_unified_query_callDelegate>(NativeLibrary.GetExport(library, "station_unified_query_call"));
         station_unified_query_codec = Marshal.GetDelegateForFunctionPointer<station_unified_query_codecDelegate>(NativeLibrary.GetExport(library, "station_unified_query_codec"));
-        station_growing_document_read = Marshal.GetDelegateForFunctionPointer<station_growing_document_readDelegate>(NativeLibrary.GetExport(library, "station_growing_document_read"));
         station_document_codec = Marshal.GetDelegateForFunctionPointer<station_document_codecDelegate>(NativeLibrary.GetExport(library, "station_document_codec"));
         station_grpc_codec = Marshal.GetDelegateForFunctionPointer<station_grpc_codecDelegate>(NativeLibrary.GetExport(library, "station_grpc_codec"));
-        station_growing_grpc_read = Marshal.GetDelegateForFunctionPointer<station_growing_grpc_readDelegate>(NativeLibrary.GetExport(library, "station_growing_grpc_read"));
         station_http_codec = Marshal.GetDelegateForFunctionPointer<station_http_codecDelegate>(NativeLibrary.GetExport(library, "station_http_codec"));
-        station_growing_http_read = Marshal.GetDelegateForFunctionPointer<station_growing_http_readDelegate>(NativeLibrary.GetExport(library, "station_growing_http_read"));
-        station_growing_capabilities = Marshal.GetDelegateForFunctionPointer<station_growing_capabilitiesDelegate>(NativeLibrary.GetExport(library, "station_growing_capabilities"));
-        station_growing_create = Marshal.GetDelegateForFunctionPointer<station_growing_createDelegate>(NativeLibrary.GetExport(library, "station_growing_create"));
-        station_growing_destroy = Marshal.GetDelegateForFunctionPointer<station_growing_destroyDelegate>(NativeLibrary.GetExport(library, "station_growing_destroy"));
-        station_growing_prepare = Marshal.GetDelegateForFunctionPointer<station_growing_prepareDelegate>(NativeLibrary.GetExport(library, "station_growing_prepare"));
-        station_growing_dispatch = Marshal.GetDelegateForFunctionPointer<station_growing_dispatchDelegate>(NativeLibrary.GetExport(library, "station_growing_dispatch"));
-        station_growing_confirmation = Marshal.GetDelegateForFunctionPointer<station_growing_confirmationDelegate>(NativeLibrary.GetExport(library, "station_growing_confirmation"));
-        station_growing_apply = Marshal.GetDelegateForFunctionPointer<station_growing_applyDelegate>(NativeLibrary.GetExport(library, "station_growing_apply"));
-        station_growing_finish = Marshal.GetDelegateForFunctionPointer<station_growing_finishDelegate>(NativeLibrary.GetExport(library, "station_growing_finish"));
-        station_growing_finish_result = Marshal.GetDelegateForFunctionPointer<station_growing_finish_resultDelegate>(NativeLibrary.GetExport(library, "station_growing_finish_result"));
-        station_growing_discard = Marshal.GetDelegateForFunctionPointer<station_growing_discardDelegate>(NativeLibrary.GetExport(library, "station_growing_discard"));
-        station_growing_pending = Marshal.GetDelegateForFunctionPointer<station_growing_pendingDelegate>(NativeLibrary.GetExport(library, "station_growing_pending"));
         station_abi_definition_matches = Marshal.GetDelegateForFunctionPointer<station_abi_definition_matchesDelegate>(NativeLibrary.GetExport(library, "station_abi_definition_matches"));
         station_abi_version = Marshal.GetDelegateForFunctionPointer<station_abi_versionDelegate>(NativeLibrary.GetExport(library, "station_abi_version"));
         station_json_extract = Marshal.GetDelegateForFunctionPointer<station_json_extractDelegate>(NativeLibrary.GetExport(library, "station_json_extract"));
         station_frame_encode = Marshal.GetDelegateForFunctionPointer<station_frame_encodeDelegate>(NativeLibrary.GetExport(library, "station_frame_encode"));
         station_buffer_data = Marshal.GetDelegateForFunctionPointer<station_buffer_dataDelegate>(NativeLibrary.GetExport(library, "station_buffer_data"));
-        station_growing_arrow_cell = Marshal.GetDelegateForFunctionPointer<station_growing_arrow_cellDelegate>(NativeLibrary.GetExport(library, "station_growing_arrow_cell"));
+        station_arrow_cell = Marshal.GetDelegateForFunctionPointer<station_arrow_cellDelegate>(NativeLibrary.GetExport(library, "station_arrow_cell"));
         station_buffer_size = Marshal.GetDelegateForFunctionPointer<station_buffer_sizeDelegate>(NativeLibrary.GetExport(library, "station_buffer_size"));
         station_buffer_destroy = Marshal.GetDelegateForFunctionPointer<station_buffer_destroyDelegate>(NativeLibrary.GetExport(library, "station_buffer_destroy"));
     }
