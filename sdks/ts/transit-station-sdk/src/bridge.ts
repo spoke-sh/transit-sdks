@@ -276,8 +276,17 @@ function catalogMutation(action: CatalogAction): boolean {
     return (
       "operation" in action.dependencies && action.dependencies.operation.command !== "inspect"
     );
-  if ("resources" in action)
-    return "operation" in action.resources && action.resources.operation.command !== "inspect";
+  if ("documents" in action) {
+    const document = action.documents;
+    if ("admit" in document) return true;
+    if ("operation" in document) return document.operation.command !== "inspect";
+    if ("data" in document) return "apply" in document.data;
+    if ("source" in document) {
+      // Reading source bytes also charges the original owner's durable budget.
+      const source = document.source;
+      return !("inspect" in source || "list" in source || "attached" in source);
+    }
+  }
   if ("administration" in action)
     return (
       "namespace_operation" in action.administration &&
