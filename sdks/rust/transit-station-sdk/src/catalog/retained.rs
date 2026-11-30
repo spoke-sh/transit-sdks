@@ -1,9 +1,9 @@
 //! Independent signed requester for retained query pages and cancellation.
 use super::{
-    Connection, Content, Interpretation, Scope, definition, digest, invalid, malformed, n, object,
-    parse_saved, positive, result, text, variant, w,
+    Connection, Content, Interpretation, Position, Scope, definition, digest, invalid, malformed,
+    n, object, parse_saved, positive, result, text, variant, w,
 };
-use crate::{abi, bridge::QueryNative};
+use crate::{abi, bridge::QueryNative, logical::Atom};
 use base64::{Engine, engine::general_purpose::STANDARD};
 use serde_json::{Value, json};
 use transit_client::internal::{Worker, hex, settings};
@@ -31,6 +31,12 @@ pub struct Reference {
     kind: SourceKind,
 }
 impl Reference {
+    pub fn saved_slot(&self) -> String {
+        self.slot.to_string()
+    }
+    pub fn authority(&self) -> [u64; 3] {
+        self.authority
+    }
     fn source(&self) -> Value {
         let [database, schema, table] = self.authority.map(|v| v.to_string());
         json!({"authority":{"database":database,"schema":schema,"table":table},"kind":self.kind.tag()})
@@ -149,6 +155,54 @@ impl Prepared {
     }
 }
 
+pub struct RevisionOperations {
+    pub job: u64,
+    pub pin: u64,
+    pub release: u64,
+    pub append: u64,
+}
+impl RevisionOperations {
+    fn wire(&self) -> Result<Value> {
+        let mut ids = [self.job, self.pin, self.release, self.append];
+        ids.sort_unstable();
+        if ids[0] == 0 || ids.windows(2).any(|pair| pair[0] == pair[1]) {
+            return Err(invalid());
+        }
+        Ok(
+            json!({"job":self.job.to_string(),"pin":self.pin.to_string(),
+                  "release":self.release.to_string(),"append":self.append.to_string()}),
+        )
+    }
+}
+pub struct RevisionPublication {
+    saved: String,
+    reference: Reference,
+}
+impl RevisionPublication {
+    pub fn restore(saved: &str, reference: Reference) -> Result<Self> {
+        if !matches!(reference.kind, SourceKind::Document) {
+            return Err(invalid());
+        }
+        Ok(Self {
+            saved: text(saved, 65536)?.to_owned(),
+            reference,
+        })
+    }
+    pub fn save(&self) -> &str {
+        &self.saved
+    }
+    pub fn reference(&self) -> &Reference {
+        &self.reference
+    }
+}
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub struct Enqueued {
+    pub operation: u64,
+    pub first: u64,
+    pub next: u64,
+    pub accepted: Position,
+}
+
 pub struct Page {
     pub commitments: Option<[[u8; 32]; 2]>,
     pub arrow: Vec<u8>,
@@ -193,6 +247,82 @@ impl Client {
     fn prepare(&mut self, action: Value) -> Result<Prepared> {
         let reply = self.call(action, false)?;
         Prepared::restore(result(&reply, "prepared")?.as_str().ok_or_else(malformed)?)
+    }
+    pub fn prepare_revision(
+        &mut self,
+        queue: &str,
+        source: &str,
+        sql: &str,
+        parameters: &[Option<Atom>],
+        operations: RevisionOperations,
+    ) -> Result<RevisionPublication> {
+        let values: Vec<_> = parameters
+            .iter()
+            .map(|p| p.as_ref().map(Atom::wire).transpose())
+            .collect::<Result<_>>()?;
+        let action = json!({"queue":parse_saved(text(queue,65536)?)?,"source":parse_saved(text(source,65536)?)?,
+                        "sql":text(sql,65536)?,"parameters":values,"operations":operations.wire()?});
+        let reply = self.call(json!({"prepare_revision":action}), false)?;
+        let revision = result(&reply, "revision")?;
+        object(revision, &["saved", "slot", "authority"])?;
+        let auth = &revision["authority"];
+        object(auth, &["database", "schema", "table"])?;
+        let reference = Reference::new(
+            &revision["slot"].to_string(),
+            w(&auth["database"], false)?,
+            w(&auth["schema"], false)?,
+            w(&auth["table"], false)?,
+            SourceKind::Document,
+        )?;
+        RevisionPublication::restore(revision["saved"].as_str().ok_or_else(malformed)?, reference)
+    }
+    /// On an uncertain outcome the caller retains the exact signed publication.
+    pub fn publish_revision(&mut self, work: &RevisionPublication) -> Result<Enqueued> {
+        let reply = self.call(json!({"publish_revision":work.save()}), true)?;
+        let decode = || {
+            let receipt = result(&reply, "enqueued")?;
+            object(
+                receipt,
+                &["append", "first", "next", "accepted", "observed_ms"],
+            )?;
+            let append = &receipt["append"];
+            object(
+                append,
+                &[
+                    "target",
+                    "operation",
+                    "kind",
+                    "producer",
+                    "rows",
+                    "payload",
+                    "capture",
+                ],
+            )?;
+            let first = w(&receipt["first"], true)?;
+            let next = w(&receipt["next"], false)?;
+            let accepted = Position::parse(&receipt["accepted"])?;
+            if append["kind"] != "queue"
+                || append["rows"] != "1"
+                || !append["producer"].is_null()
+                || !append["capture"].is_null()
+                || first.checked_add(1) != Some(next)
+                || accepted.next_lsn == 0
+            {
+                return Err(malformed());
+            }
+            Ok(Enqueued {
+                operation: w(&append["operation"]["operation"], false)?,
+                first,
+                next,
+                accepted,
+            })
+        };
+        decode().map_err(|_| {
+            transit_client::Error::new(
+                transit_client::ErrorKind::UnknownOutcome,
+                "publish-revision",
+            )
+        })
     }
     pub fn prepare_read(&mut self, reference: &Reference, cursor: &Cursor) -> Result<Prepared> {
         let mut read = reference.source();

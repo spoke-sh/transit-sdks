@@ -4,7 +4,10 @@ use transit_client::internal::{hex, unhex};
 use transit_client::{ClientConfig, Credential, ResourceRef};
 use transit_station_sdk::{
     catalog::{Connection, Scope},
-    retained::{Client, Cursor, Prepared, Reference, Reply, Source, SourceKind},
+    retained::{
+        Client, Cursor, Prepared, Reference, Reply, RevisionOperations, RevisionPublication,
+        Source, SourceKind,
+    },
 };
 
 fn main() -> Result<(), Box<dyn std::error::Error>> {
@@ -33,7 +36,25 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         connection,
         &string(&config["result"]),
     )?;
-    let out = if let Some(signed) = input["signed"].as_str() {
+    let out = if input["action"] == "prepare_revision" {
+        let ids = &input["operations"];
+        let work = client.prepare_revision(
+            &input["queue"].to_string(),
+            &input["source"].to_string(),
+            input["sql"].as_str().unwrap(),
+            &[Some(transit_station_sdk::logical::Atom::Boolean(true))],
+            RevisionOperations {
+                job: decimal(&ids["job"]),
+                pin: decimal(&ids["pin"]),
+                release: decimal(&ids["release"]),
+                append: decimal(&ids["append"]),
+            },
+        )?;
+        let reference = work.reference();
+        let [database, schema, table] = reference.authority().map(|v| v.to_string());
+        let slot: Value = serde_json::from_str(&reference.saved_slot())?;
+        json!({"saved":work.save(),"reference":{"slot":slot,"kind":"document","authority":{"database":database,"schema":schema,"table":table}}})
+    } else if let Some(signed) = input["signed"].as_str() {
         match client.send(&Prepared::restore(signed)?)? {
             Reply::Running => json!({"phase":"running"}),
             Reply::Rejected => json!({"phase":"rejected"}),
@@ -59,8 +80,22 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             decimal(&a["database"]),
             decimal(&a["schema"]),
             decimal(&a["table"]),
-            SourceKind::Table,
+            if r["kind"] == "document" {
+                SourceKind::Document
+            } else {
+                SourceKind::Table
+            },
         )?;
+        if input["action"] == "publish_revision" {
+            let work = RevisionPublication::restore(input["saved"].as_str().unwrap(), reference)?;
+            let receipt = client.publish_revision(&work)?;
+            println!(
+                "{}",
+                json!({"operation":receipt.operation.to_string(),"first":receipt.first.to_string(),"next":receipt.next.to_string(),
+                "accepted":{"partition":receipt.accepted.partition.to_string(),"next_lsn":receipt.accepted.next_lsn.to_string()}})
+            );
+            return Ok(());
+        }
         let c = &input["cursor"];
         let cursor = if c.is_null() {
             Cursor::default()
