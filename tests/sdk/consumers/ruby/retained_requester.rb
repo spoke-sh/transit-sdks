@@ -18,7 +18,7 @@ begin
                {phase: reply.to_s}
              else
                cursor = reply.cursor
-               {arrow: Base64.strict_encode64(reply.arrow),count: reply.rows,total: reply.total&.to_s,
+               {commitments: reply.commitments.map { |member| member.unpack1('H*') }, arrow: Base64.strict_encode64(reply.arrow),count: reply.rows,total: reply.total&.to_s,
                 cursor: cursor.to_h.merge(index: cursor.index.to_s,rows: cursor.rows.to_s)}
              end
   else
@@ -32,9 +32,9 @@ begin
            elsif (b = ref['secondary'])
              second = r::Reference.new(slot: reference.slot, database: Integer(b.fetch('database')),
                  schema: Integer(b.fetch('schema')), data_object: Integer(b.fetch('table')), kind: :kv)
-             client.prepare_read_pair(reference, second, cursor)
+             input['action'] == 'status' ? client.prepare_status(reference, second) : client.prepare_read_pair(reference, second, cursor)
            else
-             client.prepare_read(reference,cursor)
+             input['action'] == 'status' ? client.prepare_status(reference) : client.prepare_read(reference,cursor)
            end
     output = {signed: work.data}
   end

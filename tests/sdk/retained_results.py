@@ -68,7 +68,7 @@ def exercise(packages, endpoint, profile, seed):
                 args.extend(ref['authority'][key] for key in ('database','schema','table'))
                 if cursor := operation.get('cursor'):
                     args.extend([cursor['index'],cursor['rows'],int(cursor['done']),cursor['previous'],cursor['basis'],cursor['schema']])
-                if action == 'read' and ref.get('secondary'):
+                if action in ('read', 'status') and ref.get('secondary'):
                     args.extend(ref['secondary'][key] for key in ('database','schema','table'))
             output = subprocess.check_output([*command,*map(str,args)],cwd=cwd,env=env,timeout=90)
             if action != 'send':
@@ -88,6 +88,7 @@ def exercise(packages, endpoint, profile, seed):
         ref = json.loads(Path(f'{profile}.result-{scenario}').read_bytes())
         config = dict(connection=ref['connection'], seed=str(seed), url=endpoint,
                       result=Path(f'{profile}.result-url').read_text())
+        commitments = None
         # Every installed signer and foreign reader handles each result shape.
         for rotation in range(len(programs) if scenario in ('original', 'joined') else 1):
             cursor, rows = None, 0
@@ -95,6 +96,15 @@ def exercise(packages, endpoint, profile, seed):
                 signer = (index + rotation) % len(programs)
                 signed = invoke(signer, action='read', reference=ref, cursor=cursor)
                 page = invoke((signer + 1) % len(programs), **signed)
+                members = page['commitments']
+                if scenario == 'joined':
+                    assert len(members) == 2 and members[0] != members[1]
+                    assert all(len(bytes.fromhex(member)) == 32 for member in members)
+                else:
+                    assert members == []
+                if commitments is None:
+                    commitments = members
+                assert members == commitments
                 arrow = base64.b64decode(page['arrow'], validate=True)
                 if scenario == 'original':
                     assert arrow == Path(f'{profile}.retained-{index}.arrow').read_bytes()
@@ -112,7 +122,8 @@ def exercise(packages, endpoint, profile, seed):
             decoded.append((scenario, rows, pages))
         for i in range(len(programs)):
             repeat = invoke((i + 1) % len(programs), **invoke(i, action='read', reference=ref, cursor=cursor))
-            assert repeat == dict(arrow='', count=0, total=str(count), cursor=cursor)
+            assert invoke((i + 1) % len(programs), **invoke(i, action='status', reference=ref)) == dict(phase='complete')
+            assert repeat == dict(commitments=commitments, arrow='', count=0, total=str(count), cursor=cursor)
             terminal_reopens += 1
         cancel = invoke(0, action='cancel', reference=ref)
         for index in range(len(programs)):

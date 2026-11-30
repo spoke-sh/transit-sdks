@@ -22,6 +22,7 @@ try {
       typeof reply === "string"
         ? { phase: reply }
         : {
+            commitments: reply.commitments,
             arrow: Buffer.from(reply.arrow).toString("base64"),
             count: reply.rows,
             total: reply.total?.toString() ?? null,
@@ -56,9 +57,9 @@ try {
         BigInt(b.table),
         "kv",
       );
-      work = await client.prepareReadPair(ref, second, cursor);
+      work = value.action === "status" ? await client.prepareStatus(ref, second) : await client.prepareReadPair(ref, second, cursor);
     } else {
-      work = await client.prepareRead(ref, cursor);
+      work = value.action === "status" ? await client.prepareStatus(ref) : await client.prepareRead(ref, cursor);
     }
     output = { signed: work.data };
   }

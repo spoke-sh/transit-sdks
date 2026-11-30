@@ -29,8 +29,22 @@ static inline transit_retained_cursor cursor_args(int argc, char **argv) {
     }
     return cursor;
 }
-static inline void report_page(transit_retained_cursor c, transit_sdk_bytes arrow, uint8_t rows) {
-    printf("{\"arrowHex\":\"");
+static inline const char *phase_name(transit_retained_outcome phase) {
+    switch (phase) {
+    case TRANSIT_RETAINED_COMPLETE: return "complete";
+    case TRANSIT_RETAINED_CANCELLED: return "cancelled";
+    case TRANSIT_RETAINED_REJECTED: return "rejected";
+    case TRANSIT_RETAINED_RUNNING: return "running";
+    default: abort();
+    }
+}
+static inline void report_page(transit_retained_cursor c, transit_sdk_bytes arrow, uint8_t rows,
+                               const uint8_t *first, const uint8_t *second) {
+    printf("{\"commitments\":[");
+    if (first && second) {
+        putchar('"'); write_hex(first, 32); printf("\",\""); write_hex(second, 32); putchar('"');
+    }
+    printf("],\"arrowHex\":\"");
     write_hex(arrow.data, arrow.size);
     printf("\",\"count\":%u,\"total\":", (unsigned)rows);
     if (c.done)

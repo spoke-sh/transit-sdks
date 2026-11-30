@@ -17,10 +17,12 @@ int main(int argc, char **argv) {
     if (!strcmp(argv[1], "send")) {
         const auto result = client.send(original);
         if (const auto *page = std::get_if<results::Page>(&result))
-            report_page(page->cursor, bytes_view(page->arrow), page->rows);
+            report_page(page->cursor, bytes_view(page->arrow), page->rows,
+                        page->commitments ? page->commitments->at(0).data() : nullptr,
+                        page->commitments ? page->commitments->at(1).data() : nullptr);
         else
             printf("{\"phase\":\"%s\"}\n",
-                   std::get<results::Phase>(result) == results::Phase::Complete ? "complete" : "cancelled");
+                   phase_name(static_cast<transit_retained_outcome>(std::get<results::Phase>(result))));
     } else {
         results::Reference ref{std::move(original), number(argv[12]), number(argv[13]), number(argv[14]),
                                results::Source::Table};
@@ -29,9 +31,9 @@ int main(int argc, char **argv) {
             signed_work = client.prepare_cancel(ref);
         } else if (argc == 18 || argc == 24) {
             results::Reference second{ref.slot, number(argv[argc-3]), number(argv[argc-2]), number(argv[argc-1]), results::Source::KeyValue};
-            signed_work = client.prepare_read_pair(ref, second, cursor_args(argc, argv));
+            signed_work = !strcmp(argv[1], "status") ? client.prepare_status(ref, &second) : client.prepare_read_pair(ref, second, cursor_args(argc, argv));
         } else {
-            signed_work = client.prepare_read(ref, cursor_args(argc, argv));
+            signed_work = !strcmp(argv[1], "status") ? client.prepare_status(ref) : client.prepare_read(ref, cursor_args(argc, argv));
         }
         assert(fwrite(signed_work.data(), 1, signed_work.size(), stdout) == signed_work.size());
     }

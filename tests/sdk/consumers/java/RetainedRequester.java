@@ -31,6 +31,9 @@ public final class RetainedRequester {
                     next.addProperty("done",cursor.done()); next.addProperty("previous",HexFormat.of().formatHex(cursor.previous().copy()));
                     next.addProperty("basis",HexFormat.of().formatHex(cursor.source().orElseThrow().basis().copy()));
                     next.addProperty("schema",HexFormat.of().formatHex(cursor.source().orElseThrow().schema().copy()));
+                    var commitments=new JsonArray();
+                    for (var member : page.commitments()) commitments.add(HexFormat.of().formatHex(member.copy()));
+                    output.add("commitments",commitments);
                     output.add("cursor",next); output.addProperty("arrow",Base64.getEncoder().encodeToString(page.arrow().copy()));
                     output.addProperty("count",page.rows()); output.addProperty("total",page.total().map(BigInteger::toString).orElse(null));
                 } else throw new AssertionError(result);
@@ -49,9 +52,9 @@ public final class RetainedRequester {
                 } else if (r.has("secondary") && !r.get("secondary").isJsonNull()) {
                     var b = r.getAsJsonObject("secondary");
                     var second = new Retained.Reference(ref.slot(),b.get("database").getAsBigInteger(),b.get("schema").getAsBigInteger(),b.get("table").getAsBigInteger(),Retained.Kind.KV);
-                    work = client.prepareReadPair(ref,second,cursor).join();
+                    work = ("status".equals(value(input,"action")) ? client.prepareStatus(ref,Optional.of(second)) : client.prepareReadPair(ref,second,cursor)).join();
                 } else {
-                    work = client.prepareRead(ref,cursor).join();
+                    work = ("status".equals(value(input,"action")) ? client.prepareStatus(ref,Optional.empty()) : client.prepareRead(ref,cursor)).join();
                 }
                 output.addProperty("signed",work.save());
             }

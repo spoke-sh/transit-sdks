@@ -21,7 +21,7 @@ def main():
             if isinstance(reply, str):
                 return dict(phase=reply)
             cursor = reply.cursor
-            return dict(arrow=base64.b64encode(reply.arrow).decode(), count=reply.rows,
+            return dict(commitments=[member.hex() for member in reply.commitments], arrow=base64.b64encode(reply.arrow).decode(), count=reply.rows,
                         total=None if reply.total is None else str(reply.total),
                         cursor=dict(index=str(cursor.index), rows=str(cursor.rows), previous=cursor.previous.hex(),
                                     done=cursor.done, basis=cursor.basis.hex(), schema=cursor.schema.hex()))
@@ -37,7 +37,9 @@ def main():
         if second := value['reference'].get('secondary'):
             secondary = retained.Reference(reference.slot, int(second['database']), int(second['schema']),
                                            int(second['table']), 'kv')
+            if value['action'] == 'status': return dict(signed=client.prepare_status(reference, secondary).data)
             return dict(signed=client.prepare_read_pair(reference, secondary, cursor).data)
+        if value['action'] == 'status': return dict(signed=client.prepare_status(reference).data)
         return dict(signed=client.prepare_read(reference, cursor).data)
 
 

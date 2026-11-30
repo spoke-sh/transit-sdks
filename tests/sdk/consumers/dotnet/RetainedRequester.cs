@@ -26,6 +26,9 @@ if(input["signed"] is {} signed){
         output["cursor"]=new JsonObject{["index"]=Number(cursor.Index),["rows"]=Number(cursor.Rows),["done"]=cursor.Done,
             ["previous"]=Hex(cursor.Previous),["basis"]=Hex(cursor.Source!.Basis),["schema"]=Hex(cursor.Source.Schema)};
         output["count"]=page.Rows; output["total"]=page.Total is {} t ? Number(t):null;
+        var commitments = new JsonArray();
+        foreach (var member in page.Commitments) commitments.Add(Hex(member));
+        output["commitments"]=commitments;
         output["arrow"]=Convert.ToBase64String(page.Arrow.Copy());
     } else throw new InvalidOperationException("Unexpected query response");
 }else{
@@ -36,8 +39,8 @@ if(input["signed"] is {} signed){
     if (Text(input["action"])=="cancel") work=await client.PrepareCancelAsync(reference);
     else if (r["secondary"] is {} b) {
         var second=new C.RetainedReference(reference.Slot,Decimal(b["database"]),Decimal(b["schema"]),Decimal(b["table"]),C.RetainedKind.Kv);
-        work=await client.PrepareReadPairAsync(reference,second,cursor);
-    } else work=await client.PrepareReadAsync(reference,cursor);
+        work=Text(input["action"])=="status" ? await client.PrepareStatusAsync(reference,second) : await client.PrepareReadPairAsync(reference,second,cursor);
+    } else work=Text(input["action"])=="status" ? await client.PrepareStatusAsync(reference) : await client.PrepareReadAsync(reference,cursor);
     output["signed"]=work.Data;
 }
 Console.WriteLine(output.ToJsonString());

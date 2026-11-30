@@ -13,21 +13,24 @@ main(Api) ->
             #{<<"signed">>:=Signed} ->
                 {ok,Reply}=Api:send(Client,Signed),
                 case Reply of
-                    complete -> #{phase=><<"complete">>};
-                    cancelled -> #{phase=><<"cancelled">>};
-                    #{arrow:=Arrow,rows:=Rows,total:=Total,cursor:=Next} ->
-                        #{arrow=>base64:encode(Arrow),count=>Rows,total=>case Total of undefined -> null; _ -> integer_to_binary(Total) end,cursor=>wire(Next)}
+                    Phase when is_atom(Phase) -> #{phase=>atom_to_binary(Phase,utf8)};
+                    #{commitments:=Members,arrow:=Arrow,rows:=Rows,total:=Total,cursor:=Next} ->
+                        #{commitments=>[binary:encode_hex(M,lowercase) || M <- Members],arrow=>base64:encode(Arrow),count=>Rows,total=>case Total of undefined -> null; _ -> integer_to_binary(Total) end,cursor=>wire(Next)}
                 end;
             #{<<"reference">>:=#{<<"slot">>:=Slot,<<"authority">>:=A},<<"action">>:=Action} ->
                 #{<<"database">>:=D,<<"schema">>:=S,<<"table">>:=T}=A,
                 {ok,Ref}=Api:reference(iolist_to_binary(json:encode(Slot)),binary_to_integer(D),binary_to_integer(S),binary_to_integer(T),table),
                 {ok,Work}=case Action of
-                    <<"read">> -> Cursor=case maps:get(<<"cursor">>,In,null) of null->Api:initial(); Prev->cursor(Prev) end,
+                    Action when Action=:=<<"read">>; Action=:=<<"status">> -> Cursor=case maps:get(<<"cursor">>,In,null) of null->Api:initial(); Prev->cursor(Prev) end,
                                  case maps:get(<<"secondary">>,maps:get(<<"reference">>,In),null) of
+                                     null when Action=:=<<"status">> -> Api:prepare_status(Client,[Ref]);
                                      null -> Api:prepare_read(Client,Ref,Cursor);
                                      #{<<"database">>:=BD,<<"schema">>:=BS,<<"table">>:=BT} ->
                                          {ok,Second}=Api:reference(iolist_to_binary(json:encode(Slot)),binary_to_integer(BD),binary_to_integer(BS),binary_to_integer(BT),kv),
-                                         Api:prepare_read_pair(Client,Ref,Second,Cursor)
+                                         case Action of
+                                             <<"status">> -> Api:prepare_status(Client,[Ref,Second]);
+                                             <<"read">> -> Api:prepare_read_pair(Client,Ref,Second,Cursor)
+                                         end
                                  end;
                     <<"cancel">> -> Api:prepare_cancel(Client,Ref)
                 end,

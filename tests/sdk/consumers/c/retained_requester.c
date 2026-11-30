@@ -19,9 +19,10 @@ int main(int argc, char **argv) {
         checked(transit_retained_send(client, original, &result));
         if (result.outcome == TRANSIT_RETAINED_PAGE) {
             transit_sdk_bytes arrow = {result.arrow.data, result.arrow.size};
-            report_page(result.cursor, arrow, result.rows);
+            report_page(result.cursor, arrow, result.rows, result.has_commitments ? result.commitments[0] : NULL,
+                        result.has_commitments ? result.commitments[1] : NULL);
         } else {
-            printf("{\"phase\":\"%s\"}\n", result.outcome == TRANSIT_RETAINED_COMPLETE ? "complete" : "cancelled");
+            printf("{\"phase\":\"%s\"}\n", phase_name(result.outcome));
         }
         transit_sdk_buffer_release(&result.arrow);
     } else {
@@ -35,8 +36,10 @@ int main(int argc, char **argv) {
             if (argc == 18 || argc == 24) {
                 transit_retained_reference second = {original, number(argv[argc-3]), number(argv[argc-2]),
                                                      number(argv[argc-1]), TRANSIT_RETAINED_KV};
-                checked(transit_retained_prepare_read_pair(client, &ref, &second, &cursor, &signed_work));
-            } else checked(transit_retained_prepare_read(client, &ref, &cursor, &signed_work));
+                if (!strcmp(argv[1], "status")) checked(transit_retained_prepare_status(client, &ref, &second, &signed_work));
+                else checked(transit_retained_prepare_read_pair(client, &ref, &second, &cursor, &signed_work));
+            } else if (!strcmp(argv[1], "status")) checked(transit_retained_prepare_status(client, &ref, NULL, &signed_work));
+            else checked(transit_retained_prepare_read(client, &ref, &cursor, &signed_work));
         }
         assert(fwrite(signed_work.data, 1, signed_work.size, stdout) == signed_work.size);
         transit_sdk_buffer_release(&signed_work);
