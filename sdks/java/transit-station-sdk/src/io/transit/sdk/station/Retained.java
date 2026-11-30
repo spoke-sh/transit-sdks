@@ -63,6 +63,22 @@ public final class Retained {
             return new Prepared(saved, key.equals("cancel"));
         }
     }
+    public record RevisionOperations(BigInteger job, BigInteger pin, BigInteger release, BigInteger append) {
+        public RevisionOperations {
+            for (var id : Set.of(job, pin, release, append)) Catalog.positive(id);
+        }
+        JsonObject wire() {
+            return obj("job", job.toString(), "pin", pin.toString(), "release", release.toString(), "append", append.toString());
+        }
+    }
+    public record RevisionPublication(String save, Reference reference) implements Catalog.Recovery {
+        public RevisionPublication {
+            text(save, 65536);
+            if (reference.kind() != Kind.DOCUMENT) throw new IllegalArgumentException("Expected a Document result reference");
+        }
+        @Override public String toString() { return "RevisionPublication[owned signed publication]"; }
+    }
+    public record Enqueued(BigInteger operation, BigInteger first, BigInteger next, Catalog.Position accepted) {}
     public sealed interface Reply permits Page, Phase {}
     public record Page(Bytes arrow, int rows, Optional<BigInteger> total, Cursor cursor, List<Bytes> commitments) implements Reply {
         public Page { commitments = List.copyOf(commitments); }
@@ -107,6 +123,43 @@ public final class Retained {
                 sources.add(source(other));
             });
             return prepare(obj("status",obj("slot",slot,"sources",sources)));
+        }
+        public CompletableFuture<RevisionPublication> prepareRevision(String queue, String source, String sql,
+                List<Optional<Logical.Atom>> parameters, RevisionOperations operations) {
+            var values = new JsonArray();
+            for (var parameter : parameters) values.add(parameter.map(Logical::atomWire).orElse(null));
+            var input = obj("queue",parseSaved(text(queue,65536)), "source",parseSaved(text(source,65536)),
+                "sql",text(sql,65536), "parameters",values, "operations",operations.wire());
+            return worker.submit(b -> {
+                var reply = b.unifiedQuery(obj("retained",obj("prepare_revision",input)),false);
+                var value = fields(result(result(reply,"retained"),"revision"),"saved","slot","authority");
+                var auth = fields(value.get("authority"),"database","schema","table");
+                var ref = new Reference(value.get("slot").toString(),wide(auth.get("database")),wide(auth.get("schema")),wide(auth.get("table")),Kind.DOCUMENT);
+                return new RevisionPublication(string(value.get("saved")),ref);
+            });
+        }
+        public CompletableFuture<Enqueued> publishRevision(RevisionPublication work) {
+            var action = obj("retained",obj("publish_revision",work.save()));
+            return worker.submit(b -> {
+                JsonElement reply;
+                try { reply = b.unifiedQuery(action,true); }
+                catch (TransitException e) {
+                    if (e.kind() == TransitException.Kind.UNKNOWN_OUTCOME) throw new Catalog.Uncertain(work,e);
+                    throw e;
+                } catch (OutOfMemoryError e) { throw new Catalog.Uncertain(work,e); }
+                try {
+                    var receipt = fields(result(result(reply,"retained"),"enqueued"),"append","first","next","accepted","observed_ms");
+                    var append = fields(receipt.get("append"),"target","operation","kind","producer","rows","payload","capture");
+                    var first = zero(receipt.get("first"));
+                    var next = wide(receipt.get("next"));
+                    var at = position(receipt.get("accepted"));
+                    if (!string(append.get("kind")).equals("queue") || !string(append.get("rows")).equals("1") ||
+                        !append.get("producer").isJsonNull() || !append.get("capture").isJsonNull() ||
+                        !next.equals(first.add(BigInteger.ONE)) || at.nextLsn().signum() == 0) throw incompatible("retained-publication");
+                    var operation = wide(object(append.get("operation")).get("operation"));
+                    return new Enqueued(operation,first,next,at);
+                } catch (RuntimeException | OutOfMemoryError e) { throw new Catalog.Uncertain(work,e); }
+            });
         }
         public CompletableFuture<Prepared> prepareCancel(Reference ref) {
             return prepare(obj("cancel",obj("slot",parseSaved(ref.slot()),"database",ref.database().toString())));

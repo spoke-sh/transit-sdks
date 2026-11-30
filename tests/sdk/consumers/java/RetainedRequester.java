@@ -22,7 +22,19 @@ public final class RetainedRequester {
         var nativeConfig=new ClientConfig(URI.create(value(config,"url")),ClientConfig.Profile.NATIVE_V1,30000,null);
         var output=new JsonObject();
         try(var client=new Retained.Client(nativeConfig,credential,connection,URI.create(value(config,"result")))) {
-            if(input.has("signed")) {
+            if(input.has("action") && value(input,"action").equals("prepare_revision")) {
+                var ids = input.getAsJsonObject("operations");
+                var operations = new Retained.RevisionOperations(ids.get("job").getAsBigInteger(),ids.get("pin").getAsBigInteger(),
+                    ids.get("release").getAsBigInteger(),ids.get("append").getAsBigInteger());
+                var work = client.prepareRevision(input.get("queue").toString(),input.get("source").toString(),value(input,"sql"),
+                    List.of(Optional.of(new Logical.BooleanValue(true))),operations).join();
+                var ref = work.reference();
+                var auth = new JsonObject();
+                auth.addProperty("database",ref.database().toString()); auth.addProperty("schema",ref.schema().toString()); auth.addProperty("table",ref.objectId().toString());
+                var source = new JsonObject();
+                source.add("slot",new Gson().fromJson(ref.slot(),JsonObject.class)); source.add("authority",auth); source.addProperty("kind","document");
+                output.addProperty("saved",work.save()); output.add("reference",source);
+            } else if(input.has("signed")) {
                 var result=client.send(Retained.Prepared.restore(value(input,"signed"))).join();
                 if(result instanceof Retained.Phase phase) output.addProperty("phase",phase.name().toLowerCase(Locale.ROOT));
                 else if(result instanceof Retained.Page page) {
@@ -39,7 +51,17 @@ public final class RetainedRequester {
                 } else throw new AssertionError(result);
             } else {
                 var r=input.getAsJsonObject("reference"); var a=r.getAsJsonObject("authority");
-                var ref=new Retained.Reference(r.get("slot").toString(),a.get("database").getAsBigInteger(),a.get("schema").getAsBigInteger(),a.get("table").getAsBigInteger(),Retained.Kind.TABLE);
+                var ref=new Retained.Reference(r.get("slot").toString(),a.get("database").getAsBigInteger(),a.get("schema").getAsBigInteger(),a.get("table").getAsBigInteger(),
+                    r.has("kind") ? Retained.Kind.valueOf(value(r,"kind").toUpperCase(Locale.ROOT)) : Retained.Kind.TABLE);
+                if(value(input,"action").equals("publish_revision")) {
+                    var receipt = client.publishRevision(new Retained.RevisionPublication(value(input,"saved"),ref)).join();
+                    output.addProperty("operation",receipt.operation().toString()); output.addProperty("first",receipt.first().toString()); output.addProperty("next",receipt.next().toString());
+                    var position = new JsonObject();
+                    position.addProperty("partition",receipt.accepted().partition().toString()); position.addProperty("next_lsn",receipt.accepted().nextLsn().toString());
+                    output.add("accepted",position);
+                    System.out.println(output);
+                    return;
+                }
                 var cursor=Retained.Cursor.start();
                 if(input.has("cursor") && !input.get("cursor").isJsonNull()) {
                     var v=input.getAsJsonObject("cursor");

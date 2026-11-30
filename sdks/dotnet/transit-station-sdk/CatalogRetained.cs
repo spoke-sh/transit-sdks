@@ -54,6 +54,27 @@ public static partial class Catalog
             return new(saved,o.ContainsKey("cancel"));
         }
     }
+    public sealed record RevisionOperations(ulong Job, ulong Pin, ulong Release, ulong Append)
+    {
+        internal JsonObject Wire() {
+            if (new HashSet<ulong> { Job, Pin, Release, Append }.Count != 4)
+                throw new ArgumentException("Expected four distinct revision operations");
+            return V.Obj(("job",Decimal(Positive(Job))),("pin",Decimal(Positive(Pin))),
+                         ("release",Decimal(Positive(Release))),("append",Decimal(Positive(Append))));
+        }
+    }
+    public sealed class RevisionPublication : IRecovery
+    {
+        private readonly string saved;
+        public RetainedReference Reference { get; }
+        public RevisionPublication(string saved, RetainedReference reference) {
+            this.saved = V.Text(saved,65536);
+            if (reference.Kind != RetainedKind.Document) throw new ArgumentException("Expected a Document result reference");
+            Reference = reference;
+        }
+        public string Save() => saved;
+    }
+    public sealed record EnqueuedRevision(ulong Operation, ulong First, ulong Next, Position Accepted);
     public abstract record RetainedReply;
     public sealed record RetainedPage(Bytes Arrow, byte Rows, ulong? Total, RetainedCursor Cursor, IReadOnlyList<Bytes> Commitments):RetainedReply;
     public enum RetainedPhase { Running, Complete, Cancelled, Rejected }
@@ -91,6 +112,40 @@ public static partial class Catalog
                 sources.Add(Source(second));
             }
             return Prepare(V.Obj(("status",V.Obj(("slot",slot),("sources",sources)))),cancellation);
+        }
+        public Task<RevisionPublication> PrepareRevisionAsync(string queue, string source, string sql,
+            IReadOnlyList<Logical.Atom?> parameters, RevisionOperations operations, CancellationToken cancellation=default) {
+            var values = new JsonArray();
+            foreach (var parameter in parameters) values.Add(parameter is null ? null : Logical.AtomWire(parameter));
+            var input = V.Obj(("queue",ParseSaved(V.Text(queue,65536))),("source",ParseSaved(V.Text(source,65536))),
+                              ("sql",V.Text(sql,65536)),("parameters",values),("operations",operations.Wire()));
+            return worker.Invoke(b => {
+                var reply = b.UnifiedQuery(V.Obj(("retained",V.Obj(("prepare_revision",input)))),false);
+                var value = Fields(Result(Result(reply,"retained"),"revision"),"saved","slot","authority");
+                var auth = Fields(value["authority"],"database","schema","table");
+                var reference = new RetainedReference(value["slot"]!.ToJsonString(CatalogJson),Wide(auth["database"]),Wide(auth["schema"]),Wide(auth["table"]),RetainedKind.Document);
+                return new RevisionPublication(V.String(value["saved"]), reference);
+            },cancellation);
+        }
+        public Task<EnqueuedRevision> PublishRevisionAsync(RevisionPublication work, CancellationToken cancellation=default) {
+            var action = V.Obj(("retained",V.Obj(("publish_revision",work.Save()))));
+            return worker.Invoke(b => {
+                JsonNode? reply;
+                try { reply = b.UnifiedQuery(action,true); }
+                catch (TransitException e) when (e.Kind == ErrorKind.UnknownOutcome) { throw new Uncertain(work,e); }
+                catch (OutOfMemoryException e) { throw new Uncertain(work,e); }
+                try {
+                    var receipt = Fields(Result(Result(reply,"retained"),"enqueued"),"append","first","next","accepted","observed_ms");
+                    var append = Fields(receipt["append"],"target","operation","kind","producer","rows","payload","capture");
+                    var first = Zero(receipt["first"]);
+                    var next = Wide(receipt["next"]);
+                    var at = ParsePosition(receipt["accepted"]);
+                    if (V.String(append["kind"]) != "queue" || V.String(append["rows"]) != "1" ||
+                        append["producer"] is not null || append["capture"] is not null || next - 1 != first || at.NextLsn == 0)
+                        throw V.Incompatible("retained-publication");
+                    return new EnqueuedRevision(Wide(append["operation"]!["operation"]),first,next,at);
+                } catch (Exception e) { throw new Uncertain(work,e); }
+            },cancellation);
         }
         public Task<RetainedWork> PrepareCancelAsync(RetainedReference reference,CancellationToken cancellation=default) =>
             Prepare(V.Obj(("cancel",V.Obj(("slot",ParseSaved(reference.Slot)),("database",Decimal(reference.Database))))),cancellation);
