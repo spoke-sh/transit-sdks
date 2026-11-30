@@ -81,7 +81,7 @@ Json encode_cursor(const transit_retained_cursor &cursor) {
                          {"previous", digest_value(cursor.previous)}});
 }
 transit_retained_result page(const Json &value) {
-    value.fields({"cursor", "rows", "total", "arrow", "basis", "schema"});
+    value.fields({"cursor", "rows", "total", "arrow", "basis", "schema", "commitments"});
     transit_retained_result result{};
     auto &cursor = result.cursor;
     const auto &c = value.at("cursor");
@@ -100,6 +100,13 @@ transit_retained_result page(const Json &value) {
             "retained-page-evidence");
     result.rows = static_cast<uint8_t>(value.at("rows").number(UINT8_MAX));
     value.at("arrow").fields({"base64"});
+    if (!value.at("commitments").is_null()) {
+        const auto &pair = value.at("commitments").array(2);
+        require(pair.size() == 2, "retained-commitments");
+        for (size_t i = 0; i < pair.size(); ++i)
+            read_digest(pair[i], result.commitments[i]);
+        result.has_commitments = true;
+    }
     result.arrow = owned(sd::read_binary_value(value.at("arrow")));
     return result;
 }
@@ -108,7 +115,7 @@ Json read_source(const transit_retained_reference &ref) {
                          {"authority", Json::object({{"database", wide(ref.database)}, {"schema", wide(ref.schema)},
                                                      {"table", wide(ref.object)}})}});
 }
-enum class Action { Read, ReadPair, Cancel };
+enum class Action { Read, ReadPair, Status, Cancel };
 transit_sdk_error prepare(transit_retained_client *client, const transit_retained_reference *ref,
                           const transit_retained_cursor *cursor, transit_sdk_buffer *out, Action action,
                          const transit_retained_reference *second = nullptr) {
@@ -116,26 +123,30 @@ transit_sdk_error prepare(transit_retained_client *client, const transit_retaine
     if (out)
         *out = {};
     return boundary([&] {
-        require(client && ref && out && (action == Action::Cancel || cursor), "retained-prepare");
+        require(client && ref && out && (action == Action::Cancel || action == Action::Status || cursor), "retained-prepare");
         require(action != Action::ReadPair || second, "retained-second-source");
         client->worker.run([&] {
             Json payload = Json::object({{"slot", slot(*ref)}});
             if (action == Action::Cancel) {
                 payload.members.emplace_back("database", wide(ref->database));
             } else {
-                if (second) {
-                    require(equal(payload.at("slot"), slot(*second)), "retained-job-scope");
+                if (action == Action::Status || second) {
                     auto sources = Json::array();
-                    sources.items = {read_source(*ref), read_source(*second)};
+                    sources.items.push_back(read_source(*ref));
+                    if (second) {
+                        require(equal(payload.at("slot"), slot(*second)), "retained-job-scope");
+                        sources.items.push_back(read_source(*second));
+                    }
                     payload.members.emplace_back("sources", std::move(sources));
                 } else {
                     auto source = read_source(*ref);
                     for (auto &field : source.members)
                         payload.members.push_back(std::move(field));
                 }
-                payload.members.emplace_back("cursor", encode_cursor(*cursor));
+                if (cursor)
+                    payload.members.emplace_back("cursor", encode_cursor(*cursor));
             }
-            const char *operation = action == Action::Cancel ? "cancel" : (second ? "read_pair" : "read");
+            const char *operation = action == Action::Cancel ? "cancel" : action == Action::Status ? "status" : second ? "read_pair" : "read";
             const auto reply = client->request(operation, std::move(payload));
             reply.fields({"prepared"});
             const auto &signed_work = reply.at("prepared").string();
@@ -182,6 +193,10 @@ transit_sdk_error transit_retained_prepare_read_pair(transit_retained_client *cl
                                                      const transit_retained_cursor *cursor, transit_sdk_buffer *out) {
     return prepare(client, first, cursor, out, Action::ReadPair, second);
 }
+transit_sdk_error transit_retained_prepare_status(transit_retained_client *client, const transit_retained_reference *first,
+                                                 const transit_retained_reference *second, transit_sdk_buffer *out) {
+    return prepare(client, first, nullptr, out, Action::Status, second);
+}
 transit_sdk_error transit_retained_prepare_cancel(transit_retained_client *client,
                                                   const transit_retained_reference *ref, transit_sdk_buffer *out) {
     return prepare(client, ref, nullptr, out, Action::Cancel);
@@ -198,17 +213,23 @@ transit_sdk_error transit_retained_send(transit_retained_client *client, transit
             const auto &action = work.at("action");
             const auto &kind = action.kind == Json::Kind::String ? action.string() : action.variant().first;
             const bool cancel = kind == "cancel";
-            require(cancel || (action.kind == Json::Kind::Object && kind == "read"), "retained-signed-action");
+            const bool status = action.kind == Json::Kind::String && kind == "status";
+            require(status || cancel || (action.kind == Json::Kind::Object && kind == "read"), "retained-signed-action");
             const auto serialized = std::string(reinterpret_cast<const char *>(saved.data), saved.size);
             const auto reply = client->request("send", Json::string(serialized), cancel);
-            if (cancel) {
+            if (cancel || status) {
+                reply.fields({"phase"});
                 const auto &phase = reply.at("phase").string();
                 if (phase == "complete")
                     out->outcome = TRANSIT_RETAINED_COMPLETE;
                 else if (phase == "cancelled")
                     out->outcome = TRANSIT_RETAINED_CANCELLED;
+                else if (phase == "rejected")
+                    out->outcome = TRANSIT_RETAINED_REJECTED;
+                else if (status && phase == "running")
+                    out->outcome = TRANSIT_RETAINED_RUNNING;
                 else
-                    fail(TRANSIT_SDK_UNKNOWN_OUTCOME, "retained-cancel-phase");
+                    fail(cancel ? TRANSIT_SDK_UNKNOWN_OUTCOME : TRANSIT_SDK_INCOMPATIBLE_NATIVE, "retained-phase");
             } else {
                 reply.fields({"page"});
                 *out = page(reply.at("page"));

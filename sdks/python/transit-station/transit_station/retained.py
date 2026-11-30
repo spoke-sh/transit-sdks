@@ -92,6 +92,7 @@ class Page:
     rows: int
     total: int | None
     cursor: Cursor
+    commitments: tuple[bytes, ...]
 
 
 @dataclass(frozen=True, slots=True)
@@ -139,17 +140,28 @@ class Client(QueryHandle):
         return self._prepare({'read_pair': dict(slot=slot, cursor=cursor._wire(),
                              sources=[self._source(first), self._source(second)])})
 
+    def prepare_status(self, first: Reference, second: Reference | None = None) -> Prepared:
+        slot = v._saved(first.slot)
+        sources = [self._source(first)]
+        if second is not None:
+            if v._saved(second.slot) != slot:
+                raise ValueError('Retained sources refer to different query jobs')
+            sources.append(self._source(second))
+        return self._prepare({'status': dict(slot=slot, sources=sources)})
+
     def prepare_cancel(self, reference: Reference) -> Prepared:
         return self._prepare({'cancel': dict(slot=v._saved(reference.slot), database=str(reference.database))})
 
-    def send(self, work: Prepared) -> Page | Literal['complete', 'cancelled']:
+    def send(self, work: Prepared) -> Page | Literal['running', 'complete', 'cancelled', 'rejected']:
         result = self._call({'send': work.data}, work.data.encode())
         if 'phase' in result:
             phase = result['phase']
+            if phase == 'running': return 'running'
+            if phase == 'rejected': return 'rejected'
             if phase == 'complete': return 'complete'
             if phase == 'cancelled': return 'cancelled'
-            raise IncompatibleNative('Invalid retained cancellation receipt')
-        value = v._object(v._object(result, 'page')['page'], 'cursor basis schema rows total arrow')
+            raise IncompatibleNative('Invalid retained query phase')
+        value = v._object(v._object(result, 'page')['page'], 'cursor basis schema rows total arrow commitments')
         cursor = Cursor._read(value['cursor'])
         if cursor.basis != v._hex(value['basis'], 32, True) or cursor.schema != v._hex(value['schema'], 32, True):
             raise IncompatibleNative('Retained page source changed')
@@ -160,7 +172,11 @@ class Client(QueryHandle):
         if not isinstance(encoded, str) or len(encoded) > 87384:
             raise IncompatibleNative('Invalid retained Arrow length')
         arrow = base64.b64decode(encoded, validate=True)
-        return Page(owned_bytes(arrow, 65536), integer(value['rows'], 'rows', minimum=0, maximum=255), total, cursor)
+        members = value['commitments']
+        if members is not None and (not isinstance(members, list) or len(members) != 2):
+            raise IncompatibleNative('Invalid retained source commitments')
+        commitments = tuple(v._hex(member, 32, True) for member in (members or ()))
+        return Page(owned_bytes(arrow, 65536), integer(value['rows'], 'rows', minimum=0, maximum=255), total, cursor, commitments)
 
     def __enter__(self) -> Client: return self
     def __exit__(self, kind: type[BaseException] | None, value: BaseException | None, traceback: TracebackType | None) -> None:

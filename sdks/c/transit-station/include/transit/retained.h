@@ -31,13 +31,17 @@ typedef struct transit_retained_cursor {
 typedef enum transit_retained_outcome {
     TRANSIT_RETAINED_PAGE,
     TRANSIT_RETAINED_COMPLETE,
-    TRANSIT_RETAINED_CANCELLED
+    TRANSIT_RETAINED_CANCELLED,
+    TRANSIT_RETAINED_RUNNING,
+    TRANSIT_RETAINED_REJECTED
 } transit_retained_outcome;
 typedef struct transit_retained_result {
     transit_retained_outcome outcome;
     transit_retained_cursor cursor;
     transit_sdk_buffer arrow;
     uint8_t rows;
+    bool has_commitments;
+    uint8_t commitments[2][32];
 } transit_retained_result;
 
 transit_sdk_error transit_retained_open(const transit_sdk_config *, const transit_sdk_credential *,
@@ -53,6 +57,9 @@ transit_sdk_error transit_retained_prepare_read(transit_retained_client *, const
 transit_sdk_error transit_retained_prepare_read_pair(transit_retained_client *, const transit_retained_reference *,
                                                     const transit_retained_reference *, const transit_retained_cursor *,
                                                     transit_sdk_buffer *);
+/* Supply the ordered original source(s). second may be NULL for a single source. */
+transit_sdk_error transit_retained_prepare_status(transit_retained_client *, const transit_retained_reference *first,
+                                                 const transit_retained_reference *second, transit_sdk_buffer *);
 transit_sdk_error transit_retained_prepare_cancel(transit_retained_client *, const transit_retained_reference *,
                                                   transit_sdk_buffer *signed_bytes);
 transit_sdk_error transit_retained_send(transit_retained_client *, transit_sdk_bytes signed_bytes,

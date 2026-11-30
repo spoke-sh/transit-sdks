@@ -51,13 +51,14 @@ public static partial class Catalog
         public static RetainedWork Restore(string saved) {
             var action=ParseSaved(V.Text(saved,16384))["action"];
             if (action is JsonValue && V.String(action) == "cancel") return new(saved,true);
+            if (action is JsonValue && V.String(action) == "status") return new(saved,false);
             if (action is not JsonObject o || o.Count != 1 || !(o.ContainsKey("read") || o.ContainsKey("cancel"))) throw new ArgumentException("Invalid retained operation");
             return new(saved,o.ContainsKey("cancel"));
         }
     }
     public abstract record RetainedReply;
-    public sealed record RetainedPage(Bytes Arrow, byte Rows, ulong? Total, RetainedCursor Cursor):RetainedReply;
-    public enum RetainedPhase { Complete, Cancelled }
+    public sealed record RetainedPage(Bytes Arrow, byte Rows, ulong? Total, RetainedCursor Cursor, IReadOnlyList<Bytes> Commitments):RetainedReply;
+    public enum RetainedPhase { Running, Complete, Cancelled, Rejected }
     public sealed record RetainedDecision(RetainedPhase Phase):RetainedReply;
 
     public sealed class RetainedClient : IAsyncDisposable
@@ -84,13 +85,23 @@ public static partial class Catalog
             if (!JsonNode.DeepEquals(slot, ParseSaved(second.Slot))) throw new ArgumentException("Retained sources refer to different query jobs");
             return Prepare(V.Obj(("read_pair",V.Obj(("slot",slot),("cursor",cursor.Wire()),("sources",new JsonArray(Source(first),Source(second)))))),cancellation);
         }
+        public Task<RetainedWork> PrepareStatusAsync(RetainedReference first, RetainedReference? second=null, CancellationToken cancellation=default) {
+            var slot=ParseSaved(first.Slot);
+            var sources=new JsonArray(Source(first));
+            if (second is not null) {
+                if (!JsonNode.DeepEquals(slot,ParseSaved(second.Slot))) throw new ArgumentException("Retained sources refer to different query jobs");
+                sources.Add(Source(second));
+            }
+            return Prepare(V.Obj(("status",V.Obj(("slot",slot),("sources",sources)))),cancellation);
+        }
         public Task<RetainedWork> PrepareCancelAsync(RetainedReference reference,CancellationToken cancellation=default) =>
             Prepare(V.Obj(("cancel",V.Obj(("slot",ParseSaved(reference.Slot)),("database",Decimal(reference.Database))))),cancellation);
         public Task<RetainedReply> SendAsync(RetainedWork work,CancellationToken cancellation=default) => worker.Invoke<RetainedReply>(b => {
             var reply=Result(b.UnifiedQuery(V.Obj(("retained",V.Obj(("send",work.Data)))),work.Cancelling),"retained");
-            if (work.Cancelling) return new RetainedDecision(V.String(Result(reply,"phase")) switch {
+            if (reply is JsonObject phase && phase.ContainsKey("phase")) return new RetainedDecision(V.String(Result(reply,"phase")) switch {
+                "running" when !work.Cancelling => RetainedPhase.Running, "rejected" => RetainedPhase.Rejected,
                 "complete" => RetainedPhase.Complete, "cancelled" => RetainedPhase.Cancelled, _ => throw V.Incompatible("retained-cancel") });
-            var page=Fields(Result(reply,"page"),"cursor","basis","schema","rows","total","arrow");
+            var page=Fields(Result(reply,"page"),"cursor","basis","schema","rows","total","arrow","commitments");
             var c=Fields(page["cursor"],"index","rows","previous","done","source");
             var s=Fields(c["source"],"basis","schema");
             var source=new RetainedSource(DigestHex(s["basis"]),DigestHex(s["schema"]));
@@ -101,7 +112,12 @@ public static partial class Catalog
             string encoded=V.Text(V.String(Result(page["arrow"],"base64")),87384);
             byte[] arrow=Convert.FromBase64String(encoded);
             if (arrow.Length > 65536 || Convert.ToBase64String(arrow) != encoded) throw V.Incompatible("retained-arrow");
-            return new RetainedPage(new Bytes(arrow),checked((byte)V.Number(page["rows"],0)),total,cursor);
+            IReadOnlyList<Bytes> commitments = page["commitments"] switch {
+                null => Array.Empty<Bytes>(),
+                JsonArray { Count: 2 } pair => Array.AsReadOnly(new[] { DigestHex(pair[0]), DigestHex(pair[1]) }),
+                _ => throw V.Incompatible("retained-commitments")
+            };
+            return new RetainedPage(new Bytes(arrow),checked((byte)V.Number(page["rows"],0)),total,cursor,commitments);
         },cancellation);
         public async ValueTask DisposeAsync() { try { await worker.CloseAsync().ConfigureAwait(false); } finally { worker.CloseSnapshot(); } }
     }

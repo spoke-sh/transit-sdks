@@ -1,7 +1,7 @@
 %% Independent signed requester for retained finite query results.
 -module(transit_retained).
 -include("transit_catalog.hrl").
--export([open/4, close/1, reference/5, initial/0, prepare_read/3, prepare_read_pair/4, prepare_cancel/2, send/2]).
+-export([open/4, close/1, reference/5, initial/0, prepare_read/3, prepare_read_pair/4, prepare_status/2, prepare_cancel/2, send/2]).
 -export([open/2, execute/2, evidence/1]).
 -record(client, {worker}).
 -record(state, {bridge}).
@@ -61,6 +61,9 @@ prepare_read(#client{worker=W},#reference{}=R,C) -> transit_sdk_worker:invoke(W,
 prepare_read_pair(#client{worker=W},#reference{slot=S}=A,#reference{slot=S}=B,C) ->
     transit_sdk_worker:invoke(W,{read_pair,A,B,C});
 prepare_read_pair(_,_,_,_) -> {error,invalid_reference}.
+prepare_status(#client{worker=W},[#reference{}=A]) -> transit_sdk_worker:invoke(W,{status,[A]});
+prepare_status(#client{worker=W},[#reference{slot=S}=A,#reference{slot=S}=B]) -> transit_sdk_worker:invoke(W,{status,[A,B]});
+prepare_status(_,_) -> {error,invalid_reference}.
 prepare_cancel(#client{worker=W},#reference{}=R) -> transit_sdk_worker:invoke(W,{cancel,R}).
 send(#client{worker=W},Saved) -> transit_sdk_worker:invoke(W,{send,Saved}).
 
@@ -71,10 +74,14 @@ execute(Request,#state{bridge=Bridge}=State) ->
         {read_pair,#reference{slot=Slot,authority=A,kind=AK},#reference{slot=Slot,authority=B,kind=BK},Cursor} ->
             Sources=[#{<<"authority">>=>A,<<"kind">>=>AK},#{<<"authority">>=>B,<<"kind">>=>BK}],
             {#{<<"read_pair">>=>#{<<"slot">>=>Slot,<<"sources">>=>Sources,<<"cursor">>=>cursor(Cursor)}},false};
+        {status,[#reference{slot=Slot}|_]=Refs} ->
+            Sources=[#{<<"authority">>=>A,<<"kind">>=>K} || #reference{authority=A,kind=K} <- Refs],
+            {#{<<"status">>=>#{<<"slot">>=>Slot,<<"sources">>=>Sources}},false};
         {cancel,#reference{slot=Slot,authority=Authority}} ->
             {#{<<"cancel">>=>#{<<"slot">>=>Slot,<<"database">>=>maps:get(<<"database">>,Authority)}},false};
         {send,Saved} ->
             Cancelled=case maps:get(<<"action">>,json(Saved)) of
+                <<"status">> -> false;
                 <<"cancel">> -> true;
                 #{<<"cancel">>:=_}=Tag when map_size(Tag)=:=1 -> true;
                 #{<<"read">>:=_}=Tag when map_size(Tag)=:=1 -> false
@@ -85,13 +92,19 @@ execute(Request,#state{bridge=Bridge}=State) ->
     {{ok,reply(Reply,Request,Cancel)},State}.
 reply(#{<<"prepared">>:=Signed},Request,false) when element(1,Request)=/=send ->
     transit_sdk_value:bytes(Signed,16384);
-reply(#{<<"phase">>:=<<"complete">>},{send,_},true) -> complete;
-reply(#{<<"phase">>:=<<"cancelled">>},{send,_},true) -> cancelled;
+reply(#{<<"phase">>:=<<"complete">>},{send,_},_) -> complete;
+reply(#{<<"phase">>:=<<"cancelled">>},{send,_},_) -> cancelled;
+reply(#{<<"phase">>:=<<"running">>},{send,_},false) -> running;
+reply(#{<<"phase">>:=<<"rejected">>},{send,_},_) -> rejected;
 reply(#{<<"page">>:=Page},{send,_},false) ->
-    #{<<"cursor">>:=C,<<"basis">>:=Basis,<<"schema">>:=Schema,<<"rows">>:=Count,<<"total">>:=End,<<"arrow">>:=#{<<"base64">>:=Encoded}}=Page,
+    #{<<"commitments">>:=Members,<<"cursor">>:=C,<<"basis">>:=Basis,<<"schema">>:=Schema,<<"rows">>:=Count,<<"total">>:=End,<<"arrow">>:=#{<<"base64">>:=Encoded}}=Page,
     #{<<"source">>:=#{<<"basis">>:=Basis,<<"schema">>:=Schema},<<"done">>:=Done,<<"rows">>:=R,<<"index">>:=I,<<"previous">>:=P}=C,
     Rows=transit_sdk_value:wide(R), Total=case {End,Done} of {null,false} -> undefined; {R,true} -> Rows end,
     Raw=base64:decode(transit_sdk_value:bytes(Encoded,87384)), Encoded=base64:encode(Raw),
-    #{arrow=>transit_sdk_value:bytes(Raw,65536),rows=>transit_sdk_value:integer(Count,0,255),total=>Total,
+    Commitments=case Members of
+        null -> [];
+        [First,Second] -> [digest(transit_sdk_value:unhex(H,32)) || H <- [First,Second]]
+    end,
+    #{commitments=>Commitments,arrow=>transit_sdk_value:bytes(Raw,65536),rows=>transit_sdk_value:integer(Count,0,255),total=>Total,
       cursor=>#{index=>positive(transit_sdk_value:wide(I)),rows=>Rows,done=>Done,previous=>digest(transit_sdk_value:unhex(P,32)),
                 source=>#{basis=>digest(transit_sdk_value:unhex(Basis,32)),schema=>digest(transit_sdk_value:unhex(Schema,32))}}}.

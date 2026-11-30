@@ -107,7 +107,13 @@ empty byte buffer. Save a prepared cancellation before sending it. If the
 reply is lost, send the same signed bytes again to resolve the original outcome.
 A completed query reports `complete` when cancellation arrives after completion.
 
-For a retained Table/KV join, use `prepare_read_pair` with both source
+For a retained two-source join, use `prepare_read_pair` with both source
 references in their original order and the current cursor. Both references name
 the same job slot. Each page, including the terminal count, requires current
 read access to both sources.
+
+Each joined page carries the two source commitments in their original order. A
+single-source page has no member commitments. To observe the original job,
+use `prepare_status` with its source references and send the signed operation.
+The service checks current access before returning `running`, `complete`,
+`cancelled` or `rejected`.

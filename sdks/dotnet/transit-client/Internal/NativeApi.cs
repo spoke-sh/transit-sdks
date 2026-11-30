@@ -3,7 +3,7 @@ using System.Runtime.InteropServices;
 namespace Transit.Client.Internal;
 internal sealed class NativeApi {
     internal const uint Version = 1;
-    internal const string Definition = "a1976e23e3dd1a663008cdf18dc238fb89b9cafc77a49bcae727ab5d138ac012";
+    internal const string Definition = "0d21961eb7807854fb7eb5979f4ee1fe82fd11d25d64f8f555c02108efb78c6c";
     internal const int MinimumStackBytes = 8388608;
     [UnmanagedFunctionPointer(CallingConvention.Cdecl)]
     internal delegate uint transit_authorization_applyDelegate(IntPtr arg0, [In] byte[] arg1, [In] byte[] arg2, nuint arg3, [In] byte[] arg4, nuint arg5, out IntPtr arg6);

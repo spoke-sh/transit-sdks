@@ -139,7 +139,13 @@ Include `<transit/retained.hpp>` and use `station::retained::Client`. The client
 owns its native worker. Prepared bytes, pages and cursors may outlive it. Sending
 returns a variant containing a page or the authoritative cancellation phase.
 
-For a retained Table/KV join, use `prepare_read_pair` with both source
+For a retained two-source join, use `prepare_read_pair` with both source
 references in their original order and the current cursor. Both references name
 the same job slot. Each page, including the terminal count, requires current
 read access to both sources.
+
+Each joined page carries the two source commitments in their original order. A
+single-source page has no member commitments. To observe the original job,
+use `prepare_status` with its source references and send the signed operation.
+The service checks current access before returning `running`, `complete`,
+`cancelled` or `rejected`.

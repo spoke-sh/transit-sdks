@@ -136,6 +136,8 @@ impl Prepared {
         let signed: Value = serde_json::from_str(data).map_err(|_| invalid())?;
         let cancelling = if signed["action"] == "cancel" {
             true
+        } else if signed["action"] == "status" {
+            false
         } else {
             match variant(&signed["action"])?.0 {
                 "cancel" => true,
@@ -154,6 +156,7 @@ impl Prepared {
 }
 
 pub struct Page {
+    pub commitments: Option<[[u8; 32]; 2]>,
     pub arrow: Vec<u8>,
     pub rows: u8,
     pub total: Option<u64>,
@@ -161,8 +164,10 @@ pub struct Page {
 }
 pub enum Reply {
     Page(Page),
+    Running,
     Complete,
     Cancelled,
+    Rejected,
 }
 pub struct Client {
     worker: Worker<QueryNative>,
@@ -212,14 +217,30 @@ impl Client {
         }
         self.prepare(json!({"read_pair":{"slot":first.slot,"cursor":cursor.wire()?,"sources":[first.source(),second.source()]}}))
     }
+    pub fn prepare_status(
+        &mut self,
+        first: &Reference,
+        second: Option<&Reference>,
+    ) -> Result<Prepared> {
+        let mut sources = vec![first.source()];
+        if let Some(other) = second {
+            if first.slot != other.slot {
+                return Err(invalid());
+            }
+            sources.push(other.source());
+        }
+        self.prepare(json!({"status":{"slot":first.slot,"sources":sources}}))
+    }
     pub fn prepare_cancel(&mut self, reference: &Reference) -> Result<Prepared> {
         self.prepare(json!({"cancel":{"slot":reference.slot, "database":reference.authority[0].to_string()}}))
     }
     /// The caller retains the original signed work if the service reply is lost.
     pub fn send(&mut self, work: &Prepared) -> Result<Reply> {
         let reply = self.call(json!({"send":work.save()}), work.cancelling)?;
-        if work.cancelling {
+        if reply.get("phase").is_some() {
             return match result(&reply, "phase")?.as_str() {
+                Some("running") if !work.cancelling => Ok(Reply::Running),
+                Some("rejected") => Ok(Reply::Rejected),
                 Some("complete") => Ok(Reply::Complete),
                 Some("cancelled") => Ok(Reply::Cancelled),
                 _ => Err(malformed()),
@@ -228,7 +249,15 @@ impl Client {
         let page = result(&reply, "page")?;
         object(
             page,
-            &["cursor", "basis", "schema", "rows", "total", "arrow"],
+            &[
+                "cursor",
+                "basis",
+                "schema",
+                "rows",
+                "total",
+                "arrow",
+                "commitments",
+            ],
         )?;
         let cursor = Cursor::parse(&page["cursor"])?;
         let total = super::optional(&page["total"], |v| w(v, true))?;
@@ -250,7 +279,15 @@ impl Client {
         if arrow.len() > 65536 {
             return Err(malformed());
         }
+        let commitments = super::optional(&page["commitments"], |v| {
+            let pair = v
+                .as_array()
+                .filter(|a| a.len() == 2)
+                .ok_or_else(malformed)?;
+            Ok([digest(&pair[0])?, digest(&pair[1])?])
+        })?;
         Ok(Reply::Page(Page {
+            commitments,
             cursor,
             total,
             arrow,

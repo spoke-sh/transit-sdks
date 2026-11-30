@@ -59,14 +59,17 @@ public final class Retained {
         public static Prepared restore(String saved) {
             var action = parseSaved(text(saved, 16384)).get("action");
             if (action != null && action.isJsonPrimitive() && "cancel".equals(string(action))) return new Prepared(saved,true);
+            if (action != null && action.isJsonPrimitive() && "status".equals(string(action))) return new Prepared(saved,false);
             String key = tag(object(action));
             if (!Set.of("read","cancel").contains(key)) throw new IllegalArgumentException("Unknown retained operation");
             return new Prepared(saved, key.equals("cancel"));
         }
     }
     public sealed interface Reply permits Page, Phase {}
-    public record Page(Bytes arrow, int rows, Optional<BigInteger> total, Cursor cursor) implements Reply {}
-    public enum Phase implements Reply { COMPLETE, CANCELLED }
+    public record Page(Bytes arrow, int rows, Optional<BigInteger> total, Cursor cursor, List<Bytes> commitments) implements Reply {
+        public Page { commitments = List.copyOf(commitments); }
+    }
+    public enum Phase implements Reply { RUNNING, COMPLETE, CANCELLED, REJECTED }
 
     public static final class Client implements AutoCloseable {
         private final Worker<Bridge,Void> worker;
@@ -97,17 +100,32 @@ public final class Retained {
             sources.add(source(second));
             return prepare(obj("read_pair",obj("slot",slot,"cursor",cursor.wire(),"sources",sources)));
         }
+        public CompletableFuture<Prepared> prepareStatus(Reference first, Optional<Reference> second) {
+            var slot = parseSaved(first.slot());
+            var sources = new JsonArray();
+            sources.add(source(first));
+            second.ifPresent(other -> {
+                if (!slot.equals(parseSaved(other.slot()))) throw new IllegalArgumentException("Retained sources refer to different query jobs");
+                sources.add(source(other));
+            });
+            return prepare(obj("status",obj("slot",slot,"sources",sources)));
+        }
         public CompletableFuture<Prepared> prepareCancel(Reference ref) {
             return prepare(obj("cancel",obj("slot",parseSaved(ref.slot()),"database",ref.database().toString())));
         }
         public CompletableFuture<Reply> send(Prepared work) {
             return worker.submit(b -> {
                 var reply = result(b.unifiedQuery(obj("retained",obj("send",work.save())),work.cancelling),"retained");
-                if (work.cancelling) return switch (string(result(reply,"phase"))) {
+                if (object(reply).has("phase")) return switch (string(result(reply,"phase"))) {
                     case "complete" -> Phase.COMPLETE; case "cancelled" -> Phase.CANCELLED;
-                    default -> throw incompatible("retained-cancel");
+                    case "rejected" -> Phase.REJECTED;
+                    case "running" -> {
+                        if (work.cancelling) throw incompatible("retained-cancel");
+                        yield Phase.RUNNING;
+                    }
+                    default -> throw incompatible("retained-phase");
                 };
-                var page = fields(result(reply,"page"),"cursor","basis","schema","rows","total","arrow");
+                var page = fields(result(reply,"page"),"cursor","basis","schema","rows","total","arrow","commitments");
                 var c = fields(page.get("cursor"),"index","rows","previous","done","source");
                 var s = fields(c.get("source"),"basis","schema");
                 var source = new Source(digestHex(s.get("basis")),digestHex(s.get("schema")));
@@ -120,7 +138,14 @@ public final class Retained {
                 long rows = number(page.get("rows"),0);
                 if (rows > 255 || arrow.length > 65536 || !Base64.getEncoder().encodeToString(arrow).equals(encoded))
                     throw incompatible("retained-arrow");
-                return new Page(new Bytes(arrow), (int)rows,total,cursor);
+                var members = page.get("commitments");
+                List<Bytes> commitments = List.of();
+                if (!members.isJsonNull()) {
+                    if (!members.isJsonArray() || members.getAsJsonArray().size() != 2) throw incompatible("retained-commitments");
+                    var pair = members.getAsJsonArray();
+                    commitments = List.of(digestHex(pair.get(0)), digestHex(pair.get(1)));
+                }
+                return new Page(new Bytes(arrow), (int)rows, total, cursor, commitments);
             });
         }
         @Override public void close() { worker.close(); }

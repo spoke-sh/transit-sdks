@@ -135,7 +135,13 @@ Check the terminal count even when the last batch contains zero rows.
 Save the signed request returned by `PrepareCancelAsync` before sending it. After a
 lost reply, send those same bytes again to resolve the original decision.
 
-For a retained Table/KV join, use `PrepareReadPairAsync` with both source
+For a retained two-source join, use `PrepareReadPairAsync` with both source
 references in their original order and the current cursor. Both references name
 the same job slot. Each page, including the terminal count, requires current
 read access to both sources.
+
+Each joined page carries the two source commitments in their original order. A
+single-source page has no member commitments. To observe the original job,
+use `PrepareStatusAsync` with its source references and send the signed operation.
+The service checks current access before returning `running`, `complete`,
+`cancelled` or `rejected`.

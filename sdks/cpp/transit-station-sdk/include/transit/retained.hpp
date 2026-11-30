@@ -1,4 +1,7 @@
 #pragma once
+#include <array>
+#include <algorithm>
+#include <optional>
 #include <transit/catalog.hpp>
 #include <transit/retained.h>
 
@@ -21,8 +24,10 @@ struct Page {
     Cursor cursor;
     Bytes arrow;
     uint8_t rows;
+    std::optional<std::array<std::array<uint8_t, 32>, 2>> commitments;
 };
-enum class Phase { Complete, Cancelled };
+enum class Phase { Complete = TRANSIT_RETAINED_COMPLETE, Cancelled = TRANSIT_RETAINED_CANCELLED,
+                   Running = TRANSIT_RETAINED_RUNNING, Rejected = TRANSIT_RETAINED_REJECTED };
 using Result = std::variant<Page, Phase>;
 
 class Client {
@@ -51,6 +56,13 @@ class Client {
         check(transit_retained_prepare_read_pair(client_.get(), &a, &b, &cursor, &work));
         return Buffer(work).copy();
     }
+    Bytes prepare_status(const Reference &first, const Reference *second = nullptr) const {
+        const auto a = first.native();
+        const auto b = second ? std::optional(second->native()) : std::nullopt;
+        transit_sdk_buffer work{};
+        check(transit_retained_prepare_status(client_.get(), &a, b ? &*b : nullptr, &work));
+        return Buffer(work).copy();
+    }
     Bytes prepare_cancel(const Reference &ref) const {
         const auto native = ref.native();
         transit_sdk_buffer signed_work{};
@@ -60,9 +72,16 @@ class Client {
     Result send(const Bytes &signed_work) const {
         transit_retained_result out{};
         check(transit_retained_send(client_.get(), bytes_view(signed_work), &out));
-        if (out.outcome == TRANSIT_RETAINED_PAGE)
-            return Page{out.cursor, Buffer(out.arrow).copy(), out.rows};
-        return out.outcome == TRANSIT_RETAINED_COMPLETE ? Phase::Complete : Phase::Cancelled;
+        if (out.outcome == TRANSIT_RETAINED_PAGE) {
+            Page page{out.cursor, Buffer(out.arrow).copy(), out.rows, std::nullopt};
+            if (out.has_commitments) {
+                auto &members = page.commitments.emplace();
+                for (size_t i = 0; i < members.size(); ++i)
+                    std::copy_n(out.commitments[i], members[i].size(), members[i].begin());
+            }
+            return page;
+        }
+        return static_cast<Phase>(out.outcome);
     }
 };
 } // namespace transit::sdk::station::retained

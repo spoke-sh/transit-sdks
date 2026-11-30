@@ -47,12 +47,12 @@ module Transit
             @data = Values.text(data,16384)
             action = JSON.parse(@data).fetch('action')
             @cancelling = action == 'cancel' || (action.is_a?(Hash) && action.keys == ['cancel'])
-            raise ArgumentError, 'Invalid retained request' unless @cancelling || (action.is_a?(Hash) && action.keys == ['read'])
+            raise ArgumentError, 'Invalid retained request' unless @cancelling || action == 'status' || (action.is_a?(Hash) && action.keys == ['read'])
             freeze
           end
           def cancelling? = @cancelling
         end
-        Page = Data.define(:arrow, :rows, :total, :cursor)
+        Page = Data.define(:arrow, :rows, :total, :cursor, :commitments)
         class Client
           def initialize(config, credential, connection, result_url:)
             unless credential.is_a?(Credential) && connection.is_a?(Catalog::Connection) && connection.scope.resource.realm == credential.realm
@@ -76,12 +76,21 @@ module Transit
             {'kind'=>ref.kind.to_s, 'authority'=>{'database'=>ref.database.to_s,'schema'=>ref.schema.to_s,'table'=>ref.data_object.to_s}}
           end
           private :source
+          def prepare_status(first, second = nil)
+            slot = JSON.parse(first.slot)
+            refs = [first]
+            if second
+              raise ArgumentError, 'Retained sources refer to different query jobs' unless slot == JSON.parse(second.slot)
+              refs << second
+            end
+            prepare('status'=>{'slot'=>slot,'sources'=>refs.map { |ref| source(ref) }})
+          end
           def prepare_cancel(ref) = prepare('cancel'=>{'slot'=>JSON.parse(ref.slot),'database'=>ref.database.to_s})
           def send(work)
             raise ArgumentError, 'Expected signed retained work' unless work.is_a?(Prepared)
             reply = call({'send'=>work.data}, work.cancelling?)
-            return Values.enum(Values.result(reply,'phase'),%i[complete cancelled]) if work.cancelling?
-            value = Values.object(Values.result(reply,'page'),%w[cursor basis schema rows total arrow])
+            return Values.enum(Values.result(reply,'phase'), work.cancelling? ? %i[complete cancelled rejected] : %i[running complete cancelled rejected]) if reply.key?('phase')
+            value = Values.object(Values.result(reply,'page'),%w[cursor basis schema rows total arrow commitments])
             c = Values.object(value.fetch('cursor'),%w[index rows previous done source])
             s = Values.object(c.fetch('source'),%w[basis schema])
             cursor = Cursor.new(index: Values.decimal(c.fetch('index')),rows: Values.decimal(c.fetch('rows'),min: 0),
@@ -92,7 +101,12 @@ module Transit
             end
             encoded = Internal.text(Values.result(value.fetch('arrow'),'base64'),87384)
             arrow = Internal.bytes(Base64.strict_decode64(encoded),65536).freeze
-            Page.new(arrow: arrow,rows: Internal.integer(value.fetch('rows'),min: 0,max: 255),total: total,cursor: cursor)
+            members = value.fetch('commitments')
+            unless members.nil? || (members.is_a?(Array) && members.length == 2)
+              raise IncompatibleNative, 'Invalid retained source commitments'
+            end
+            commitments = Array(members).map { |digest| Values.digest_hex(digest) }.freeze
+            Page.new(commitments: commitments,arrow: arrow,rows: Internal.integer(value.fetch('rows'),min: 0,max: 255),total: total,cursor: cursor)
           end
           def close = @worker.close
           private

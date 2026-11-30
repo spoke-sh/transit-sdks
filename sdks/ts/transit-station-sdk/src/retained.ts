@@ -128,12 +128,16 @@ export class Prepared {
       (action !== null && typeof action === "object" && Object.keys(action).join() === "cancel")
     )
       return new Prepared(data, true);
-    if (action !== null && typeof action === "object" && Object.keys(action).join() === "read")
+    if (
+      action === "status" ||
+      (action !== null && typeof action === "object" && Object.keys(action).join() === "read")
+    )
       return new Prepared(data, false);
     throw new TypeError("Invalid saved retained result operation");
   }
 }
 export interface Page {
+  readonly commitments: readonly string[];
   readonly arrow: Uint8Array;
   readonly rows: number;
   readonly total: bigint | null;
@@ -226,21 +230,32 @@ export class Client {
       },
     });
   }
+  prepareStatus(first: Reference, second?: Reference): Promise<Prepared> {
+    const current = first.read(new Cursor());
+    const sources = [{ kind: current.kind, authority: current.authority }];
+    if (second) {
+      const next = second.read(new Cursor());
+      if (!isDeepStrictEqual(current.slot, next.slot))
+        throw new TypeError("Retained sources refer to different query jobs");
+      sources.push({ kind: next.kind, authority: next.authority });
+    }
+    return this.prepare({ status: { slot: current.slot, sources } });
+  }
   prepareCancel(reference: Reference): Promise<Prepared> {
     const { slot, authority } = reference.read(new Cursor());
     return this.prepare({ cancel: { slot, database: authority.database } });
   }
-  async send(work: Prepared): Promise<Page | "complete" | "cancelled"> {
+  async send(work: Prepared): Promise<Page | "running" | "complete" | "cancelled" | "rejected"> {
     if (!(work instanceof Prepared)) throw new TypeError("Expected signed retained work");
     try {
       const result = await this.call({ send: work.data }, work.cancelling);
-      if (work.cancelling) {
-        if ("phase" in result && (result.phase === "complete" || result.phase === "cancelled"))
-          return result.phase;
-        throw new IncompatibleNative("Missing terminal cancellation outcome");
+      if ("phase" in result) {
+        if (work.cancelling && result.phase === "running")
+          throw new IncompatibleNative("Missing terminal cancellation outcome");
+        return result.phase;
       }
       if (!("page" in result)) throw new IncompatibleNative("Missing verified result page");
-      const { cursor: c, rows, total, basis, schema, arrow } = result.page;
+      const { cursor: c, rows, total, basis, schema, arrow, commitments } = result.page;
       if (
         !c.source ||
         c.source.basis !== basis ||
@@ -261,6 +276,7 @@ export class Client {
       if (bytes.length > 65536 || bytes.toString("base64") !== arrow.base64)
         throw new IncompatibleNative("Invalid retained Arrow payload");
       return {
+        commitments: Object.freeze((commitments ?? []).map(digest)),
         arrow: new Uint8Array(bytes),
         rows,
         total: total === null ? null : nativeWide(total),
