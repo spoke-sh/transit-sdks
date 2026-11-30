@@ -315,11 +315,7 @@ impl QueryNative {
         let mut out = Self::configured(config, credential, document)?;
         let caps = out.call(json!({"capabilities":{}}))?;
         let caps = field(&caps, "capabilities")?;
-        if caps["version"] != 1
-            || ["kv", "table"]
-                .iter()
-                .any(|name| caps[name] != true)
-        {
+        if caps["version"] != 1 || ["kv", "table"].iter().any(|name| caps[name] != true) {
             return Err(Error::new(
                 ErrorKind::UnsupportedCapability,
                 "query-capabilities",
