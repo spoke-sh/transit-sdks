@@ -18,8 +18,16 @@ test "consumer composes shared client, framework and query types" {
     try std.testing.expect(direct.fuze.QueryValues.Column == query.Values.Column);
     try std.testing.expect(direct.fuze.QueryValues.Cell == query.Values.Cell);
     try std.testing.expect(@import("transit_catalog") == query.catalog);
-    _ = @import("transit_station_http");
-    _ = @import("transit_station_grpc");
+    const capture = @import("transit_exchange_capture");
+    const http = @import("transit_http_exchange");
+    const grpc = @import("transit_grpc_exchange");
+    try std.testing.expect(capture == http.Capture and capture == grpc.Capture);
+    try std.testing.expect(capture.catalog == station.catalog);
+    try std.testing.expect(http.http == @import("transit_station_http"));
+    try std.testing.expect(grpc.rpc == @import("transit_station_grpc"));
+    _ = http.Transcript.next;
+    _ = grpc.Transcript.next;
+    _ = @import("transit_flight_exchange").next;
     _ = @import("transit_station_app");
     const sql = @import("transit_sql_client");
     try std.testing.expect(protocol == sql.results.protocol);

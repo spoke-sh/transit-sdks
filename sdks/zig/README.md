@@ -44,6 +44,9 @@ lifetimes stay explicit in the owning APIs.
 | `transit_protocol` | [Public values and canonical contracts](https://github.com/spoke-sh/transit/blob/f769f960618e53ce10ab3f1c016dc9f489b237e3/packages/zig/transit-protocol/README.md) |
 | `transit_station` | [Behaviors, turns and state helpers](https://github.com/spoke-sh/transit/blob/f769f960618e53ce10ab3f1c016dc9f489b237e3/packages/zig/transit-station/README.md) |
 | `transit_document` | [Causal and ordered Document change encoders](https://github.com/spoke-sh/transit/blob/c35cbc7d6cff075f6c2571e3d005ac9a99bd7be6/packages/zig/transit-document/README.md) |
+| `transit_exchange_capture` | Retained Exchange declaration, outcomes and coverage |
+| `transit_http_exchange`, `transit_grpc_exchange` | Typed request preparation and current-authorized transcript replay |
+| `transit_flight_exchange` | Verified Flight events over the retained gRPC capture |
 | `transit_station_http` | [Recorded HTTP callers](https://github.com/spoke-sh/transit/blob/f769f960618e53ce10ab3f1c016dc9f489b237e3/packages/zig/transit-station-http/README.md) |
 | `transit_station_grpc` | [Recorded RPC callers](https://github.com/spoke-sh/transit/blob/f769f960618e53ce10ab3f1c016dc9f489b237e3/packages/zig/transit-station-grpc/README.md) |
 | `transit_query` | [Query preparation, admission and reads](https://github.com/spoke-sh/transit/blob/f769f960618e53ce10ab3f1c016dc9f489b237e3/packages/zig/transit-query/README.md) |

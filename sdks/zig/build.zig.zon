@@ -8,6 +8,8 @@
         .transit_protocol = .{ .path = "../../upstream/packages/zig/transit-protocol" },
         .transit_station = .{ .path = "../../upstream/packages/zig/transit-station" },
         .transit_document = .{ .path = "../../upstream/packages/zig/transit-document" },
+        .transit_exchange = .{ .path = "../../upstream/packages/zig/transit-exchange" },
+        .transit_station_flight = .{ .path = "../../upstream/packages/zig/transit-station-flight" },
         .transit_station_http = .{ .path = "../../upstream/packages/zig/transit-station-http" },
         .transit_station_grpc = .{ .path = "../../upstream/packages/zig/transit-station-grpc" },
         .transit_query_direct = .{ .path = "../../upstream/packages/zig/transit-query-direct" },
