@@ -62,7 +62,14 @@ def exercise(packages, endpoint, profile, seed):
             args = [action, config['url'], config['result'], config['seed'], scope['realm'], connection['principal'],
                     scope['resource'], scope['catalog'], connection['audience'], connection['branch'],
                     '-' if connection['role'] is None else connection['role']]
-            if action == 'send':
+            if action == 'prepare_revision':
+                (cwd / 'queue').write_text(json.dumps(operation['queue']))
+                (cwd / 'source').write_text(json.dumps(operation['source']))
+                (cwd / 'input').write_text(operation['sql'])
+                args.extend(operation['operations'][key] for key in ('job', 'pin', 'release', 'append'))
+            elif action == 'publish_revision':
+                (cwd / 'input').write_text(operation['saved'])
+            elif action == 'send':
                 (cwd / 'input').write_text(operation['signed'])
             else:
                 ref = operation['reference']
@@ -72,13 +79,16 @@ def exercise(packages, endpoint, profile, seed):
                     args.extend([cursor['index'],cursor['rows'],int(cursor['done']),cursor['previous'],cursor['basis'],cursor['schema']])
                 if action in ('read', 'status') and ref.get('secondary'):
                     args.extend(ref['secondary'][key] for key in ('database','schema','table'))
+                args.append(ref.get('kind', 'table'))
             output = subprocess.check_output([*command,*map(str,args)],cwd=cwd,env=env,timeout=90)
-            if action != 'send':
+            if action in ('read', 'status', 'cancel'):
                 return dict(signed=output.decode())
         else:
             output = subprocess.check_output(command, cwd=cwd, env=env, timeout=90,
                                              input=json.dumps(dict(operation, config=config)).encode())
         reply = json.loads(output)
+        if 'savedHex' in reply:
+            reply['saved'] = bytes.fromhex(reply.pop('savedHex')).decode()
         if 'arrowHex' in reply:
             reply['arrow'] = base64.b64encode(bytes.fromhex(reply.pop('arrowHex'))).decode()
         return reply
@@ -132,7 +142,7 @@ def exercise(packages, endpoint, profile, seed):
             assert invoke(index, **cancel) == dict(phase='complete')
             cancellations += 1
     declarations = json.loads(Path(f'{profile}.revision-declarations').read_bytes())
-    publishers = (0, 1, 2, 6, 7)
+    publishers = tuple(range(len(programs)))
     for first, second in zip(publishers, (*publishers[1:], publishers[0])):
         base = 95000 + first * 10
         operations = {key: str(base + i) for i, key in enumerate(('job', 'pin', 'release', 'append'))}
