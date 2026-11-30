@@ -7,10 +7,11 @@ from pathlib import Path
 from types import TracebackType
 from typing import Literal
 from transit_client._native import encode
-from transit_client.errors import IncompatibleNative
+from transit_client.errors import IncompatibleNative, UncertainOperation
 from transit_client.types import integer, owned_bytes
 from . import catalog_values as v
 from ._query_handle import QueryHandle
+from .logical_values import Atom, atom_wire
 
 
 @dataclass(frozen=True, slots=True)
@@ -104,6 +105,40 @@ class Prepared:
         v._text(self.data, 16384)
 
 
+@dataclass(frozen=True, slots=True)
+class RevisionOperations:
+    job: int
+    pin: int
+    release: int
+    append: int
+
+    def _wire(self) -> dict[str, str]:
+        ids = {key: str(v._wide(getattr(self, key))) for key in ('job', 'pin', 'release', 'append')}
+        if len(set(ids.values())) != len(ids):
+            raise ValueError('Expected four distinct original operations')
+        return ids
+
+
+@dataclass(frozen=True, slots=True)
+class RevisionPublication:
+    """Persist the exact signed publication and its result reference together."""
+    saved: str
+    reference: Reference
+
+    def __post_init__(self) -> None:
+        v._text(self.saved, 65536)
+        if self.reference.kind != 'document':
+            raise ValueError('Expected a Document result reference')
+
+
+@dataclass(frozen=True, slots=True)
+class Enqueued:
+    operation: int
+    first: int
+    next: int
+    accepted: v.Position
+
+
 class Client(QueryHandle):
     def __init__(self, url: str, principal: int, seed_file: Path, connection: v.Connection, result_url: str, *,
                  timeout_ms: int = 5000, native_directory: Path | None = None) -> None:
@@ -120,6 +155,35 @@ class Client(QueryHandle):
                 raise IncompatibleNative('Invalid retained query response')
             return result
         return self._worker.call(send)
+
+    def prepare_revision(self, queue: str, source: str, sql: str, parameters: tuple[Atom | None, ...],
+                         operations: RevisionOperations) -> RevisionPublication:
+        """Compile one named projection using the registered Queue and source declarations."""
+        action = dict(queue=v._saved(queue), source=v._saved(source), sql=v._text(sql, 65536),
+                      parameters=[None if atom is None else atom_wire(atom) for atom in parameters],
+                      operations=operations._wire())
+        result = self._call({'prepare_revision': action})
+        value = v._object(v._object(result, 'revision')['revision'], 'saved slot authority')
+        access = v._object(value['authority'], 'database schema table')
+        reference = Reference(encode(value['slot']).decode(), v._decimal(access['database']),
+                              v._decimal(access['schema']), v._decimal(access['table']), 'document')
+        return RevisionPublication(value['saved'], reference)
+
+    def publish_revision(self, work: RevisionPublication) -> Enqueued:
+        recovery = work.saved.encode()
+        try:
+            result = self._call({'publish_revision': work.saved}, recovery)
+            receipt = v._object(v._object(result, 'enqueued')['enqueued'], 'append first next accepted observed_ms')
+            append = v._object(receipt['append'], 'target operation kind producer rows payload capture')
+            first, following = v._decimal(receipt['first'], 0), v._decimal(receipt['next'])
+            pos = v._position(receipt['accepted'])
+            if (append['kind'] != 'queue' or append['producer'] is not None or append['capture'] is not None
+                    or append['rows'] != '1' or following != first + 1 or pos.next_lsn == 0):
+                raise IncompatibleNative('Invalid registered Query Queue receipt')
+            identity = v._object(append['operation'], 'scope principal operation')
+            return Enqueued(v._decimal(identity['operation']), first, following, pos)
+        except (IncompatibleNative, ValueError, KeyError, TypeError) as error:
+            raise UncertainOperation(recovery=recovery, phase='publish_revision') from error
 
     def _prepare(self, action: object) -> Prepared:
         return Prepared(v._text(v._object(self._call(action), 'prepared')['prepared'], 16384))

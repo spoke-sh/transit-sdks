@@ -4,7 +4,17 @@ import { Credential, IncompatibleNative, UnknownOutcome } from "@transit/client"
 import type { ClientConfig } from "@transit/client";
 import { configuration, text } from "@transit/client/internal";
 import { QueryBridge } from "./bridge.ts";
-import { Connection, definition, digest, nativeWide, parseSaved, positive } from "./catalog.ts";
+import {
+  Connection,
+  definition,
+  digest,
+  nativeWide,
+  parseSaved,
+  positive,
+  position,
+  type Position,
+} from "./catalog.ts";
+import { encodeAtom, type Atom } from "./logical-values.ts";
 import { wide } from "./values.ts";
 import { validation } from "./validation.ts";
 import type { UnifiedQueryAction, UnifiedQueryResult } from "./wire.ts";
@@ -138,17 +148,47 @@ export interface Page {
   readonly total: bigint | null;
   readonly cursor: Cursor;
 }
-export class Uncertain extends UnknownOutcome {
-  readonly original: Prepared;
+export interface RevisionOperations {
+  readonly job: bigint;
+  readonly pin: bigint;
+  readonly release: bigint;
+  readonly append: bigint;
+}
+export class RevisionPublication {
+  readonly saved: string;
+  readonly reference: Reference;
+  constructor(saved: string, reference: Reference) {
+    this.saved = text(saved, 65536);
+    this.reference = reference;
+    if (!(reference instanceof Reference) || reference.kind !== "document")
+      throw new TypeError("Expected a Document result reference");
+    Object.freeze(this);
+  }
+}
+export interface Enqueued {
+  readonly operation: bigint;
+  readonly first: bigint;
+  readonly next: bigint;
+  readonly accepted: Position;
+}
+export class Uncertain<
+  Work extends Prepared | RevisionPublication = Prepared,
+> extends UnknownOutcome {
+  readonly original: Work;
 
-  constructor(original: Prepared, cause: UnknownOutcome | IncompatibleNative) {
-    super("Retained cancellation outcome is uncertain", {
-      phase: cause.phase,
-      ...(cause.status === undefined ? {} : { status: cause.status }),
-      ...(cause.code === undefined ? {} : { code: cause.code }),
-      ...(cause.diagnostic === undefined ? {} : { diagnostic: cause.diagnostic }),
-      diagnosticInvalid: cause.diagnosticInvalid,
-    });
+  constructor(original: Work, cause: UnknownOutcome | IncompatibleNative) {
+    super(
+      original instanceof Prepared
+        ? "Retained cancellation outcome is uncertain"
+        : "Query publication outcome is uncertain",
+      {
+        phase: cause.phase,
+        ...(cause.status === undefined ? {} : { status: cause.status }),
+        ...(cause.code === undefined ? {} : { code: cause.code }),
+        ...(cause.diagnostic === undefined ? {} : { diagnostic: cause.diagnostic }),
+        diagnosticInvalid: cause.diagnosticInvalid,
+      },
+    );
     this.original = original;
   }
 }
@@ -235,6 +275,74 @@ export class Client {
       sources.push({ kind: next.kind, authority: next.authority });
     }
     return this.prepare({ status: { slot: current.slot, sources } });
+  }
+  async prepareRevision(
+    queue: string,
+    source: string,
+    sql: string,
+    parameters: readonly (Atom | null)[],
+    operations: RevisionOperations,
+  ): Promise<RevisionPublication> {
+    type Input = Extract<Action, { prepare_revision: unknown }>["prepare_revision"];
+    const { job, pin, release, append } = operations;
+    if (new Set([job, pin, release, append]).size !== 4)
+      throw new TypeError("Expected four distinct original operations");
+    const action: Action = {
+      prepare_revision: {
+        queue: parseSaved(queue) as Input["queue"],
+        source: parseSaved(source) as Input["source"],
+        sql: text(sql, 65536),
+        parameters: parameters.map((value) => (value === null ? null : encodeAtom(value))),
+        operations: {
+          job: positive(job).toString(),
+          pin: positive(pin).toString(),
+          release: positive(release).toString(),
+          append: positive(append).toString(),
+        },
+      },
+    };
+    if (!validation.UnifiedQueryAction?.({ retained: action }))
+      throw new TypeError("Invalid Document revision query");
+    const result = await this.call(action);
+    if (!("revision" in result))
+      throw new IncompatibleNative("Missing signed revision publication");
+    const { saved, slot, authority } = result.revision;
+    return new RevisionPublication(
+      saved,
+      new Reference(
+        JSON.stringify(slot),
+        nativeWide(authority.database),
+        nativeWide(authority.schema),
+        nativeWide(authority.table),
+        "document",
+      ),
+    );
+  }
+  async publishRevision(work: RevisionPublication): Promise<Enqueued> {
+    if (!(work instanceof RevisionPublication))
+      throw new TypeError("Expected a saved revision publication");
+    try {
+      const result = await this.call({ publish_revision: work.saved }, true);
+      if (!("enqueued" in result)) throw new IncompatibleNative("Missing Query Queue receipt");
+      const receipt = result.enqueued;
+      const first = nativeWide(receipt.first),
+        next = nativeWide(receipt.next);
+      const accepted = position(receipt.accepted);
+      if (
+        receipt.append.kind !== "queue" ||
+        receipt.append.rows !== "1" ||
+        receipt.append.producer !== null ||
+        receipt.append.capture !== null ||
+        next !== first + 1n ||
+        accepted.nextLsn === 0n
+      )
+        throw new IncompatibleNative("Invalid registered Query Queue receipt");
+      return { operation: nativeWide(receipt.append.operation.operation), first, next, accepted };
+    } catch (error) {
+      if (error instanceof UnknownOutcome || error instanceof IncompatibleNative)
+        throw new Uncertain(work, error);
+      throw error;
+    }
   }
   prepareCancel(reference: Reference): Promise<Prepared> {
     const { slot, authority } = reference.read(new Cursor());
