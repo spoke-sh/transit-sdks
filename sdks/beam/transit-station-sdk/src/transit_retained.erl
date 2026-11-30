@@ -1,7 +1,7 @@
 %% Independent signed requester for retained finite query results.
 -module(transit_retained).
 -include("transit_catalog.hrl").
--export([open/4, close/1, reference/5, initial/0, prepare_read/3, prepare_read_pair/4, prepare_status/2, prepare_revision/6, publish_revision/2, prepare_cancel/2, send/2]).
+-export([open/4, close/1, reference/5, initial/0, prepare_read/3, prepare_read_pair/4, prepare_status/2, prepare_select/6, publish_select/2, prepare_cancel/2, send/2]).
 -export([open/2, execute/2, evidence/1]).
 -record(client, {worker}).
 -record(state, {bridge}).
@@ -65,9 +65,9 @@ prepare_status(#client{worker=W},[#reference{}=A]) -> transit_sdk_worker:invoke(
 prepare_status(#client{worker=W},[#reference{slot=S}=A,#reference{slot=S}=B]) -> transit_sdk_worker:invoke(W,{status,[A,B]});
 prepare_status(_,_) -> {error,invalid_reference}.
 prepare_cancel(#client{worker=W},#reference{}=R) -> transit_sdk_worker:invoke(W,{cancel,R}).
-prepare_revision(#client{worker=W},Queue,Source,Sql,Parameters,Operations) ->
-    transit_sdk_worker:invoke(W,{prepare_revision,Queue,Source,Sql,Parameters,Operations}).
-publish_revision(#client{worker=W},Saved) -> transit_sdk_worker:invoke(W,{publish_revision,Saved}).
+prepare_select(#client{worker=W},Queue,Source,Sql,Parameters,Operations) ->
+    transit_sdk_worker:invoke(W,{prepare_select,Queue,Source,Sql,Parameters,Operations}).
+publish_select(#client{worker=W},Saved) -> transit_sdk_worker:invoke(W,{publish_select,Saved}).
 send(#client{worker=W},Saved) -> transit_sdk_worker:invoke(W,{send,Saved}).
 
 execute(Request,#state{bridge=Bridge}=State) ->
@@ -82,16 +82,17 @@ execute(Request,#state{bridge=Bridge}=State) ->
             {#{<<"status">>=>#{<<"slot">>=>Slot,<<"sources">>=>Sources}},false};
         {cancel,#reference{slot=Slot,authority=Authority}} ->
             {#{<<"cancel">>=>#{<<"slot">>=>Slot,<<"database">>=>maps:get(<<"database">>,Authority)}},false};
-        {prepare_revision,Queue,Source,Sql,Parameters,#{job:=Job,pin:=Pin,release:=Release,append:=Append}=Ops} ->
-            true=map_size(Ops)=:=4, true=length(lists:usort([Job,Pin,Release,Append]))=:=4,
+        {prepare_select,Queue,Source,Sql,Parameters,#{job:=Job,pin:=Pin,append:=Append}=Ops} ->
+            Originals=case maps:find(release,Ops) of {ok,Release}->[Job,Pin,Release,Append]; error->[Job,Pin,Append] end,
+            true=map_size(Ops)=:=length(Originals), true=length(lists:usort(Originals))=:=length(Originals),
             Ids=maps:from_list([{atom_to_binary(K,utf8),integer_to_binary(positive(V))} || {K,V} <- maps:to_list(Ops)]),
             Values=[case P of null -> null; _ -> transit_logical:atom_wire(P) end || P <- Parameters],
             Input=#{<<"queue">>=>transit_sdk_value:json(transit_sdk_value:bytes(Queue,65536),96),
                     <<"source">>=>transit_sdk_value:json(transit_sdk_value:bytes(Source,65536),96),
                     <<"sql">>=>transit_sdk_value:bytes(Sql,65536),<<"parameters">>=>Values,<<"operations">>=>Ids},
-            {#{<<"prepare_revision">>=>Input},false};
-        {publish_revision,Saved} ->
-            {#{<<"publish_revision">>=>transit_sdk_value:bytes(Saved,65536)},true};
+            {#{<<"prepare_select">>=>Input},false};
+        {publish_select,Saved} ->
+            {#{<<"publish_select">>=>transit_sdk_value:bytes(Saved,65536)},true};
         {send,Saved} ->
             Cancelled=case maps:get(<<"action">>,json(Saved)) of
                 #{<<"status">>:=_}=Tag when map_size(Tag)=:=1 -> false;
@@ -102,14 +103,15 @@ execute(Request,#state{bridge=Bridge}=State) ->
     end,
     #{<<"retained">>:=Reply}=transit_station_bridge:unified_query(Bridge,#{<<"retained">>=>Action},Cancel),
     {{ok,reply(Reply,Request,Cancel)},State}.
-reply(#{<<"revision">>:=Value},{prepare_revision,_,_,_,_,_},false) ->
+reply(#{<<"selection">>:=Value},{prepare_select,_,_,_,_,_},false) ->
     #{<<"saved">>:=Saved,<<"slot">>:=Slot,<<"authority">>:=#{<<"database">>:=Db,<<"schema">>:=Schema,<<"table">>:=Object}}=Value,
     SlotBytes=transit_sdk_value:encode(Slot),
     Database=transit_sdk_value:wide(Db), Namespace=transit_sdk_value:wide(Schema), Table=transit_sdk_value:wide(Object),
-    {ok,Ref}=reference(SlotBytes,Database,Namespace,Table,document),
+    Kind=case maps:get(<<"kind">>,Value) of <<"document">>->document; <<"kv">>->kv; <<"table">>->table end,
+    {ok,Ref}=reference(SlotBytes,Database,Namespace,Table,Kind),
     #{saved=>transit_sdk_value:bytes(Saved,65536),reference=>Ref,slot=>SlotBytes,
-      database=>Database,schema=>Namespace,object=>Table};
-reply(#{<<"enqueued">>:=Receipt},{publish_revision,_},true) ->
+      database=>Database,schema=>Namespace,object=>Table,kind=>Kind};
+reply(#{<<"enqueued">>:=Receipt},{publish_select,_},true) ->
     #{<<"append">>:=#{<<"operation">>:=#{<<"operation">>:=Op},<<"kind">>:=<<"queue">>,<<"producer">>:=null,
       <<"capture">>:=null,<<"rows">>:=<<"1">>},<<"first">>:=F,<<"next">>:=N,<<"accepted">>:=At}=Receipt,
     First=transit_sdk_value:wide(F), Next=transit_sdk_value:wide(N), true=Next=:=First+1,

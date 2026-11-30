@@ -52,16 +52,16 @@ module Transit
           end
           def cancelling? = @cancelling
         end
-        RevisionOperations = Data.define(:job, :pin, :release, :append) do
+        SelectOperations = Data.define(:job, :pin, :release, :append) do
           def wire
-            ids = to_h.transform_keys(&:to_s).transform_values { |id| Values.wide(id).to_s }
-            raise ArgumentError, 'Expected four distinct original operations' unless ids.values.uniq.size == 4
+            ids = to_h.reject { |key, id| key == :release && id.nil? }.transform_keys(&:to_s).transform_values { |id| Values.wide(id).to_s }
+            raise ArgumentError, 'Expected distinct original operations' unless ids.values.uniq.size == ids.size
             ids
           end
         end
-        RevisionPublication = Data.define(:saved, :reference) do
+        SelectPublication = Data.define(:saved, :reference) do
           def initialize(saved:, reference:)
-            raise ArgumentError, 'Expected a Document reference' unless reference.is_a?(Reference) && reference.kind == :document
+            raise ArgumentError, 'Expected a retained query reference' unless reference.is_a?(Reference)
             super(saved: Values.text(saved, 65536), reference: reference)
           end
         end
@@ -99,19 +99,19 @@ module Transit
             end
             prepare('status'=>{'slot'=>slot,'sources'=>refs.map { |ref| source(ref) }})
           end
-          def prepare_revision(queue:, source:, sql:, parameters:, operations:)
+          def prepare_select(queue:, source:, sql:, parameters:, operations:)
             action = {'queue'=>JSON.parse(Values.text(queue, 65536)), 'source'=>JSON.parse(Values.text(source, 65536)),
                       'sql'=>Values.text(sql, 65536), 'parameters'=>parameters.map { |v| v.nil? ? nil : Logical.atom_wire(v) },
                       'operations'=>operations.wire}
-            value = Values.object(Values.result(call({'prepare_revision'=>action}), 'revision'), %w[saved slot authority])
+            value = Values.object(Values.result(call({'prepare_select'=>action}), 'selection'), %w[saved slot authority kind])
             auth = Values.object(value.fetch('authority'), %w[database schema table])
             ref = Reference.new(slot: JSON.generate(value.fetch('slot')), database: Values.decimal(auth.fetch('database')),
-              schema: Values.decimal(auth.fetch('schema')), data_object: Values.decimal(auth.fetch('table')), kind: :document)
-            RevisionPublication.new(saved: value.fetch('saved'), reference: ref)
+              schema: Values.decimal(auth.fetch('schema')), data_object: Values.decimal(auth.fetch('table')), kind: %i[table kv document].find { |kind| kind.to_s == value.fetch('kind') })
+            SelectPublication.new(saved: value.fetch('saved'), reference: ref)
           end
-          def publish_revision(work)
-            raise ArgumentError, 'Expected saved revision publication' unless work.is_a?(RevisionPublication)
-            receipt = Values.object(Values.result(call({'publish_revision'=>work.saved}, true),'enqueued'), %w[append first next accepted observed_ms])
+          def publish_select(work)
+            raise ArgumentError, 'Expected saved SELECT publication' unless work.is_a?(SelectPublication)
+            receipt = Values.object(Values.result(call({'publish_select'=>work.saved}, true),'enqueued'), %w[append first next accepted observed_ms])
             append = Values.object(receipt.fetch('append'), %w[target operation kind producer rows payload capture])
             first = Values.decimal(receipt.fetch('first'),min: 0)
             following = Values.decimal(receipt.fetch('next'))

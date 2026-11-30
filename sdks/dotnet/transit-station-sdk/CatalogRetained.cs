@@ -54,22 +54,23 @@ public static partial class Catalog
             return new(saved,o.ContainsKey("cancel"));
         }
     }
-    public sealed record RevisionOperations(ulong Job, ulong Pin, ulong Release, ulong Append)
+    public sealed record SelectOperations(ulong Job, ulong Pin, ulong? Release, ulong Append)
     {
         internal JsonObject Wire() {
-            if (new HashSet<ulong> { Job, Pin, Release, Append }.Count != 4)
-                throw new ArgumentException("Expected four distinct revision operations");
+            var ids = new HashSet<ulong> { Job, Pin, Append };
+            if (ids.Count != 3 || (Release is ulong release && !ids.Add(release)))
+                throw new ArgumentException("Expected distinct SELECT operations");
             return V.Obj(("job",Decimal(Positive(Job))),("pin",Decimal(Positive(Pin))),
-                         ("release",Decimal(Positive(Release))),("append",Decimal(Positive(Append))));
+                         ("release",Release is ulong id ? Decimal(Positive(id)) : null),("append",Decimal(Positive(Append))));
         }
     }
-    public sealed class RevisionPublication : IRecovery
+    public sealed class SelectPublication : IRecovery
     {
         private readonly string saved;
         public RetainedReference Reference { get; }
-        public RevisionPublication(string saved, RetainedReference reference) {
+        public SelectPublication(string saved, RetainedReference reference) {
             this.saved = V.Text(saved,65536);
-            if (reference.Kind != RetainedKind.Document) throw new ArgumentException("Expected a Document result reference");
+            ArgumentNullException.ThrowIfNull(reference);
             Reference = reference;
         }
         public string Save() => saved;
@@ -113,22 +114,22 @@ public static partial class Catalog
             }
             return Prepare(V.Obj(("status",V.Obj(("slot",slot),("sources",sources)))),cancellation);
         }
-        public Task<RevisionPublication> PrepareRevisionAsync(string queue, string source, string sql,
-            IReadOnlyList<Logical.Atom?> parameters, RevisionOperations operations, CancellationToken cancellation=default) {
+        public Task<SelectPublication> PrepareSelectAsync(string queue, string source, string sql,
+            IReadOnlyList<Logical.Atom?> parameters, SelectOperations operations, CancellationToken cancellation=default) {
             var values = new JsonArray();
             foreach (var parameter in parameters) values.Add(parameter is null ? null : Logical.AtomWire(parameter));
             var input = V.Obj(("queue",ParseSaved(V.Text(queue,65536))),("source",ParseSaved(V.Text(source,65536))),
                               ("sql",V.Text(sql,65536)),("parameters",values),("operations",operations.Wire()));
             return worker.Invoke(b => {
-                var reply = b.UnifiedQuery(V.Obj(("retained",V.Obj(("prepare_revision",input)))),false);
-                var value = Fields(Result(Result(reply,"retained"),"revision"),"saved","slot","authority");
+                var reply = b.UnifiedQuery(V.Obj(("retained",V.Obj(("prepare_select",input)))),false);
+                var value = Fields(Result(Result(reply,"retained"),"selection"),"saved","slot","authority","kind");
                 var auth = Fields(value["authority"],"database","schema","table");
-                var reference = new RetainedReference(value["slot"]!.ToJsonString(CatalogJson),Wide(auth["database"]),Wide(auth["schema"]),Wide(auth["table"]),RetainedKind.Document);
-                return new RevisionPublication(V.String(value["saved"]), reference);
+                var reference = new RetainedReference(value["slot"]!.ToJsonString(CatalogJson),Wide(auth["database"]),Wide(auth["schema"]),Wide(auth["table"]),value["kind"]?.GetValue<string>() switch { "document" => RetainedKind.Document, "kv" => RetainedKind.Kv, "table" => RetainedKind.Table, _ => throw new ArgumentException("Invalid retained source kind") });
+                return new SelectPublication(V.String(value["saved"]), reference);
             },cancellation);
         }
-        public Task<EnqueuedRevision> PublishRevisionAsync(RevisionPublication work, CancellationToken cancellation=default) {
-            var action = V.Obj(("retained",V.Obj(("publish_revision",work.Save()))));
+        public Task<EnqueuedRevision> PublishSelectAsync(SelectPublication work, CancellationToken cancellation=default) {
+            var action = V.Obj(("retained",V.Obj(("publish_select",work.Save()))));
             return worker.Invoke(b => {
                 JsonNode? reply;
                 try { reply = b.UnifiedQuery(action,true); }

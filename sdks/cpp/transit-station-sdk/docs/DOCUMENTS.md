@@ -15,10 +15,13 @@ commits the Document, other participants and input progress together.
 
 [Creating and inspecting Document declarations](CATALOG.md)
 
-## Query a retained revision
+## Publish a retained SELECT
 
-Use `prepare_revision` with the declared Queue, typed Document source, SQL,
-parameters and distinct job, pin, release and append operation identities.
-Save the returned publication before calling `publish_revision`. If a reply is
+Use `prepare_select` with the declared Queue, SQL, typed parameters and one source.
+The source tag selects a Table (`table`), a binary KV prefix (`kv_prefix`) or a
+Document revision (`document_revision`). Supply distinct original operation
+identities for the job, pin and Queue append. A Document revision also requires
+its own release operation.
+Save the returned publication before calling `publish_select`. If a reply is
 lost, publish the same saved bytes to recover its original Queue receipt. Read
 the result with the saved query reference under the current source grant.

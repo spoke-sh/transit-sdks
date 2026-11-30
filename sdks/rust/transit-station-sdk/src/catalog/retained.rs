@@ -16,7 +16,7 @@ pub enum SourceKind {
     Document,
 }
 impl SourceKind {
-    fn tag(self) -> &'static str {
+    pub fn tag(self) -> &'static str {
         match self {
             Self::Table => "table",
             Self::Kv => "kv",
@@ -33,6 +33,9 @@ pub struct Reference {
 impl Reference {
     pub fn saved_slot(&self) -> String {
         self.slot.to_string()
+    }
+    pub fn kind(&self) -> SourceKind {
+        self.kind
     }
     pub fn authority(&self) -> [u64; 3] {
         self.authority
@@ -155,34 +158,32 @@ impl Prepared {
     }
 }
 
-pub struct RevisionOperations {
+pub struct SelectOperations {
     pub job: u64,
     pub pin: u64,
-    pub release: u64,
+    pub release: Option<u64>,
     pub append: u64,
 }
-impl RevisionOperations {
+impl SelectOperations {
     fn wire(&self) -> Result<Value> {
-        let mut ids = [self.job, self.pin, self.release, self.append];
+        let mut ids = vec![self.job, self.pin, self.append];
+        ids.extend(self.release);
         ids.sort_unstable();
         if ids[0] == 0 || ids.windows(2).any(|pair| pair[0] == pair[1]) {
             return Err(invalid());
         }
         Ok(
             json!({"job":self.job.to_string(),"pin":self.pin.to_string(),
-                  "release":self.release.to_string(),"append":self.append.to_string()}),
+                  "release":self.release.map(|id| id.to_string()),"append":self.append.to_string()}),
         )
     }
 }
-pub struct RevisionPublication {
+pub struct SelectPublication {
     saved: String,
     reference: Reference,
 }
-impl RevisionPublication {
+impl SelectPublication {
     pub fn restore(saved: &str, reference: Reference) -> Result<Self> {
-        if !matches!(reference.kind, SourceKind::Document) {
-            return Err(invalid());
-        }
         Ok(Self {
             saved: text(saved, 65536)?.to_owned(),
             reference,
@@ -248,37 +249,45 @@ impl Client {
         let reply = self.call(action, false)?;
         Prepared::restore(result(&reply, "prepared")?.as_str().ok_or_else(malformed)?)
     }
-    pub fn prepare_revision(
+    pub fn prepare_select(
         &mut self,
         queue: &str,
         source: &str,
         sql: &str,
         parameters: &[Option<Atom>],
-        operations: RevisionOperations,
-    ) -> Result<RevisionPublication> {
+        operations: SelectOperations,
+    ) -> Result<SelectPublication> {
         let values: Vec<_> = parameters
             .iter()
             .map(|p| p.as_ref().map(Atom::wire).transpose())
             .collect::<Result<_>>()?;
         let action = json!({"queue":parse_saved(text(queue,65536)?)?,"source":parse_saved(text(source,65536)?)?,
                         "sql":text(sql,65536)?,"parameters":values,"operations":operations.wire()?});
-        let reply = self.call(json!({"prepare_revision":action}), false)?;
-        let revision = result(&reply, "revision")?;
-        object(revision, &["saved", "slot", "authority"])?;
-        let auth = &revision["authority"];
+        let reply = self.call(json!({"prepare_select":action}), false)?;
+        let selection = result(&reply, "selection")?;
+        object(selection, &["saved", "slot", "authority", "kind"])?;
+        let auth = &selection["authority"];
         object(auth, &["database", "schema", "table"])?;
         let reference = Reference::new(
-            &revision["slot"].to_string(),
+            &selection["slot"].to_string(),
             w(&auth["database"], false)?,
             w(&auth["schema"], false)?,
             w(&auth["table"], false)?,
-            SourceKind::Document,
+            match selection["kind"].as_str() {
+                Some("table") => SourceKind::Table,
+                Some("kv") => SourceKind::Kv,
+                Some("document") => SourceKind::Document,
+                _ => return Err(malformed()),
+            },
         )?;
-        RevisionPublication::restore(revision["saved"].as_str().ok_or_else(malformed)?, reference)
+        SelectPublication::restore(
+            selection["saved"].as_str().ok_or_else(malformed)?,
+            reference,
+        )
     }
     /// On an uncertain outcome the caller retains the exact signed publication.
-    pub fn publish_revision(&mut self, work: &RevisionPublication) -> Result<Enqueued> {
-        let reply = self.call(json!({"publish_revision":work.save()}), true)?;
+    pub fn publish_select(&mut self, work: &SelectPublication) -> Result<Enqueued> {
+        let reply = self.call(json!({"publish_select":work.save()}), true)?;
         let decode = || {
             let receipt = result(&reply, "enqueued")?;
             object(
@@ -318,10 +327,7 @@ impl Client {
             })
         };
         decode().map_err(|_| {
-            transit_client::Error::new(
-                transit_client::ErrorKind::UnknownOutcome,
-                "publish-revision",
-            )
+            transit_client::Error::new(transit_client::ErrorKind::UnknownOutcome, "publish-select")
         })
     }
     pub fn prepare_read(&mut self, reference: &Reference, cursor: &Cursor) -> Result<Prepared> {

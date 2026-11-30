@@ -106,29 +106,31 @@ class Prepared:
 
 
 @dataclass(frozen=True, slots=True)
-class RevisionOperations:
+class SelectOperations:
     job: int
     pin: int
-    release: int
     append: int
+    release: int | None = None
 
     def _wire(self) -> dict[str, str]:
-        ids = {key: str(v._wide(getattr(self, key))) for key in ('job', 'pin', 'release', 'append')}
+        ids = {key: str(v._wide(getattr(self, key))) for key in ('job', 'pin', 'append')}
+        if self.release is not None:
+            ids['release'] = str(v._wide(self.release))
         if len(set(ids.values())) != len(ids):
-            raise ValueError('Expected four distinct original operations')
+            raise ValueError('Expected distinct original operations')
         return ids
 
 
 @dataclass(frozen=True, slots=True)
-class RevisionPublication:
+class SelectPublication:
     """Persist the exact signed publication and its result reference together."""
     saved: str
     reference: Reference
 
     def __post_init__(self) -> None:
         v._text(self.saved, 65536)
-        if self.reference.kind != 'document':
-            raise ValueError('Expected a Document result reference')
+        if not isinstance(self.reference, Reference):
+            raise ValueError('Expected a retained result reference')
 
 
 @dataclass(frozen=True, slots=True)
@@ -156,23 +158,23 @@ class Client(QueryHandle):
             return result
         return self._worker.call(send)
 
-    def prepare_revision(self, queue: str, source: str, sql: str, parameters: tuple[Atom | None, ...],
-                         operations: RevisionOperations) -> RevisionPublication:
+    def prepare_select(self, queue: str, source: str, sql: str, parameters: tuple[Atom | None, ...],
+                         operations: SelectOperations) -> SelectPublication:
         """Compile one named projection using the registered Queue and source declarations."""
         action = dict(queue=v._saved(queue), source=v._saved(source), sql=v._text(sql, 65536),
                       parameters=[None if atom is None else atom_wire(atom) for atom in parameters],
                       operations=operations._wire())
-        result = self._call({'prepare_revision': action})
-        value = v._object(v._object(result, 'revision')['revision'], 'saved slot authority')
+        result = self._call({'prepare_select': action})
+        value = v._object(v._object(result, 'selection')['selection'], 'saved slot authority kind')
         access = v._object(value['authority'], 'database schema table')
         reference = Reference(encode(value['slot']).decode(), v._decimal(access['database']),
-                              v._decimal(access['schema']), v._decimal(access['table']), 'document')
-        return RevisionPublication(value['saved'], reference)
+                              v._decimal(access['schema']), v._decimal(access['table']), value['kind'])
+        return SelectPublication(value['saved'], reference)
 
-    def publish_revision(self, work: RevisionPublication) -> Enqueued:
+    def publish_select(self, work: SelectPublication) -> Enqueued:
         recovery = work.saved.encode()
         try:
-            result = self._call({'publish_revision': work.saved}, recovery)
+            result = self._call({'publish_select': work.saved}, recovery)
             receipt = v._object(v._object(result, 'enqueued')['enqueued'], 'append first next accepted observed_ms')
             append = v._object(receipt['append'], 'target operation kind producer rows payload capture')
             first, following = v._decimal(receipt['first'], 0), v._decimal(receipt['next'])
@@ -183,7 +185,7 @@ class Client(QueryHandle):
             identity = v._object(append['operation'], 'scope principal operation')
             return Enqueued(v._decimal(identity['operation']), first, following, pos)
         except (IncompatibleNative, ValueError, KeyError, TypeError) as error:
-            raise UncertainOperation(recovery=recovery, phase='publish_revision') from error
+            raise UncertainOperation(recovery=recovery, phase='publish_select') from error
 
     def _prepare(self, action: object) -> Prepared:
         return Prepared(v._text(v._object(self._call(action), 'prepared')['prepared'], 16384))

@@ -148,20 +148,20 @@ export interface Page {
   readonly total: bigint | null;
   readonly cursor: Cursor;
 }
-export interface RevisionOperations {
+export interface SelectOperations {
   readonly job: bigint;
   readonly pin: bigint;
-  readonly release: bigint;
+  readonly release: bigint | null;
   readonly append: bigint;
 }
-export class RevisionPublication {
+export class SelectPublication {
   readonly saved: string;
   readonly reference: Reference;
   constructor(saved: string, reference: Reference) {
     this.saved = text(saved, 65536);
     this.reference = reference;
-    if (!(reference instanceof Reference) || reference.kind !== "document")
-      throw new TypeError("Expected a Document result reference");
+    if (!(reference instanceof Reference))
+      throw new TypeError("Expected a retained result reference");
     Object.freeze(this);
   }
 }
@@ -172,7 +172,7 @@ export interface Enqueued {
   readonly accepted: Position;
 }
 export class Uncertain<
-  Work extends Prepared | RevisionPublication = Prepared,
+  Work extends Prepared | SelectPublication = Prepared,
 > extends UnknownOutcome {
   readonly original: Work;
 
@@ -276,19 +276,20 @@ export class Client {
     }
     return this.prepare({ status: { slot: current.slot, sources } });
   }
-  async prepareRevision(
+  async prepareSelect(
     queue: string,
     source: string,
     sql: string,
     parameters: readonly (Atom | null)[],
-    operations: RevisionOperations,
-  ): Promise<RevisionPublication> {
-    type Input = Extract<Action, { prepare_revision: unknown }>["prepare_revision"];
+    operations: SelectOperations,
+  ): Promise<SelectPublication> {
+    type Input = Extract<Action, { prepare_select: unknown }>["prepare_select"];
     const { job, pin, release, append } = operations;
-    if (new Set([job, pin, release, append]).size !== 4)
-      throw new TypeError("Expected four distinct original operations");
+    const ids = release === null ? [job, pin, append] : [job, pin, release, append];
+    if (new Set(ids).size !== ids.length)
+      throw new TypeError("Expected distinct original operations");
     const action: Action = {
-      prepare_revision: {
+      prepare_select: {
         queue: parseSaved(queue) as Input["queue"],
         source: parseSaved(source) as Input["source"],
         sql: text(sql, 65536),
@@ -296,33 +297,32 @@ export class Client {
         operations: {
           job: positive(job).toString(),
           pin: positive(pin).toString(),
-          release: positive(release).toString(),
+          release: release === null ? null : positive(release).toString(),
           append: positive(append).toString(),
         },
       },
     };
     if (!validation.UnifiedQueryAction?.({ retained: action }))
-      throw new TypeError("Invalid Document revision query");
+      throw new TypeError("Invalid registered SELECT");
     const result = await this.call(action);
-    if (!("revision" in result))
-      throw new IncompatibleNative("Missing signed revision publication");
-    const { saved, slot, authority } = result.revision;
-    return new RevisionPublication(
+    if (!("selection" in result)) throw new IncompatibleNative("Missing signed SELECT publication");
+    const { saved, slot, authority, kind } = result.selection;
+    return new SelectPublication(
       saved,
       new Reference(
         JSON.stringify(slot),
         nativeWide(authority.database),
         nativeWide(authority.schema),
         nativeWide(authority.table),
-        "document",
+        kind,
       ),
     );
   }
-  async publishRevision(work: RevisionPublication): Promise<Enqueued> {
-    if (!(work instanceof RevisionPublication))
-      throw new TypeError("Expected a saved revision publication");
+  async publishSelect(work: SelectPublication): Promise<Enqueued> {
+    if (!(work instanceof SelectPublication))
+      throw new TypeError("Expected a saved SELECT publication");
     try {
-      const result = await this.call({ publish_revision: work.saved }, true);
+      const result = await this.call({ publish_select: work.saved }, true);
       if (!("enqueued" in result)) throw new IncompatibleNative("Missing Query Queue receipt");
       const receipt = result.enqueued;
       const first = nativeWide(receipt.first),

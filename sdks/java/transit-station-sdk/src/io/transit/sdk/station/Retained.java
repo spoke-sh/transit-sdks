@@ -63,20 +63,22 @@ public final class Retained {
             return new Prepared(saved, key.equals("cancel"));
         }
     }
-    public record RevisionOperations(BigInteger job, BigInteger pin, BigInteger release, BigInteger append) {
-        public RevisionOperations {
-            for (var id : Set.of(job, pin, release, append)) Catalog.positive(id);
+    public record SelectOperations(BigInteger job, BigInteger pin, BigInteger release, BigInteger append) {
+        public SelectOperations {
+            for (var id : release == null ? Set.of(job, pin, append) : Set.of(job, pin, release, append)) Catalog.positive(id);
         }
         JsonObject wire() {
-            return obj("job", job.toString(), "pin", pin.toString(), "release", release.toString(), "append", append.toString());
+            var value = obj("job", job.toString(), "pin", pin.toString(), "append", append.toString());
+            if (release != null) value.addProperty("release", release.toString());
+            return value;
         }
     }
-    public record RevisionPublication(String save, Reference reference) implements Catalog.Recovery {
-        public RevisionPublication {
+    public record SelectPublication(String save, Reference reference) implements Catalog.Recovery {
+        public SelectPublication {
             text(save, 65536);
-            if (reference.kind() != Kind.DOCUMENT) throw new IllegalArgumentException("Expected a Document result reference");
+            Objects.requireNonNull(reference);
         }
-        @Override public String toString() { return "RevisionPublication[owned signed publication]"; }
+        @Override public String toString() { return "SelectPublication[owned signed publication]"; }
     }
     public record Enqueued(BigInteger operation, BigInteger first, BigInteger next, Catalog.Position accepted) {}
     public sealed interface Reply permits Page, Phase {}
@@ -124,22 +126,22 @@ public final class Retained {
             });
             return prepare(obj("status",obj("slot",slot,"sources",sources)));
         }
-        public CompletableFuture<RevisionPublication> prepareRevision(String queue, String source, String sql,
-                List<Optional<Logical.Atom>> parameters, RevisionOperations operations) {
+        public CompletableFuture<SelectPublication> prepareSelect(String queue, String source, String sql,
+                List<Optional<Logical.Atom>> parameters, SelectOperations operations) {
             var values = new JsonArray();
             for (var parameter : parameters) values.add(parameter.map(Logical::atomWire).orElse(null));
             var input = obj("queue",parseSaved(text(queue,65536)), "source",parseSaved(text(source,65536)),
                 "sql",text(sql,65536), "parameters",values, "operations",operations.wire());
             return worker.submit(b -> {
-                var reply = b.unifiedQuery(obj("retained",obj("prepare_revision",input)),false);
-                var value = fields(result(result(reply,"retained"),"revision"),"saved","slot","authority");
+                var reply = b.unifiedQuery(obj("retained",obj("prepare_select",input)),false);
+                var value = fields(result(result(reply,"retained"),"selection"),"saved","slot","authority","kind");
                 var auth = fields(value.get("authority"),"database","schema","table");
-                var ref = new Reference(value.get("slot").toString(),wide(auth.get("database")),wide(auth.get("schema")),wide(auth.get("table")),Kind.DOCUMENT);
-                return new RevisionPublication(string(value.get("saved")),ref);
+                var ref = new Reference(value.get("slot").toString(),wide(auth.get("database")),wide(auth.get("schema")),wide(auth.get("table")),switch (string(value.get("kind"))) { case "document" -> Kind.DOCUMENT; case "kv" -> Kind.KV; case "table" -> Kind.TABLE; default -> throw new IllegalArgumentException("Invalid retained source kind"); });
+                return new SelectPublication(string(value.get("saved")),ref);
             });
         }
-        public CompletableFuture<Enqueued> publishRevision(RevisionPublication work) {
-            var action = obj("retained",obj("publish_revision",work.save()));
+        public CompletableFuture<Enqueued> publishSelect(SelectPublication work) {
+            var action = obj("retained",obj("publish_select",work.save()));
             return worker.submit(b -> {
                 JsonElement reply;
                 try { reply = b.unifiedQuery(action,true); }

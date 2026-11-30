@@ -20,9 +20,9 @@ struct Reference {
         return {bytes_view(slot), database, schema, object, static_cast<transit_retained_kind>(source)};
     }
 };
-using RevisionOperations = transit_revision_operations;
-using Enqueued = transit_revision_enqueued;
-struct RevisionPublication {
+using SelectOperations = transit_select_operations;
+using Enqueued = transit_select_enqueued;
+struct SelectPublication {
     Bytes saved;
     Reference reference;
 };
@@ -50,21 +50,21 @@ class Client {
                                     catalog::detail::text(result_url), &client));
         return Client(client);
     }
-    RevisionPublication prepare_revision(const Bytes &queue, const Bytes &source, const std::string &sql,
-            const std::vector<std::optional<logical::Atom>> &parameters, RevisionOperations operations) const {
+    SelectPublication prepare_select(const Bytes &queue, const Bytes &source, const std::string &sql,
+            const std::vector<std::optional<logical::Atom>> &parameters, SelectOperations operations) const {
         std::vector<const transit_logical_atom *> atoms;
         atoms.reserve(parameters.size());
         for (const auto &parameter : parameters)
             atoms.push_back(parameter ? &parameter->native() : nullptr);
-        transit_revision_publication value{};
-        check(transit_retained_prepare_revision(client_.get(),bytes_view(queue),bytes_view(source),
+        transit_select_publication value{};
+        check(transit_retained_prepare_select(client_.get(),bytes_view(queue),bytes_view(source),
             {reinterpret_cast<const uint8_t *>(sql.data()),sql.size()},atoms.data(),atoms.size(),operations,&value));
         Buffer saved(value.saved), slot(value.slot);
-        return {saved.copy(), {slot.copy(),value.database,value.schema,value.object,Source::Document}};
+        return {saved.copy(), {slot.copy(),value.database,value.schema,value.object,static_cast<Source>(value.kind)}};
     }
-    Enqueued publish_revision(const Bytes &saved) const {
+    Enqueued publish_select(const Bytes &saved) const {
         Enqueued receipt{};
-        check(transit_retained_publish_revision(client_.get(),bytes_view(saved),&receipt));
+        check(transit_retained_publish_select(client_.get(),bytes_view(saved),&receipt));
         return receipt;
     }
     Bytes prepare_read(const Reference &ref, const Cursor &cursor = {}) const {

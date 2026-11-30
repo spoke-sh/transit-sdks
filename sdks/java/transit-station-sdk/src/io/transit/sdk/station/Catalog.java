@@ -256,7 +256,7 @@ public final class Catalog {
         @Override public String toString() { return "Intent[owned local work]"; }
     }
     /** Preserve this exact value when a mutating result is uncertain. */
-    public sealed interface Recovery permits SavedIntent, Reference, SnapshotAcquisition, Snapshot, CatalogDocuments.Original, Retained.RevisionPublication { String save(); }
+    public sealed interface Recovery permits SavedIntent, Reference, SnapshotAcquisition, Snapshot, CatalogDocuments.Original, Retained.SelectPublication { String save(); }
     abstract static class Saved {
         private final String data;
         Saved(JsonObject value) { data = value.toString(); }
