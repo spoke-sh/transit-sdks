@@ -130,11 +130,11 @@ explicit saved sources through the same retention boundary.
 Each client owns one host, allows one active operation and joins work on close.
 Saved values and returned data outlive the host. Runtime generated validation and
 exact response-binding checks protect the public typed boundary. The
-[shared caller contract](https://github.com/spoke-sh/transit/blob/f769f960618e53ce10ab3f1c016dc9f489b237e3/packages/zig/transit-station-bindings/docs/catalog.md)
+[shared caller contract](https://github.com/spoke-sh/transit/blob/42de95cb5924c416b15bf9e5d5bd55ab8aed681a/packages/zig/transit-station-bindings/docs/catalog.md)
 owns authority and failure semantics; the [proof ledger](https://github.com/spoke-sh/transit/blob/f769f960618e53ce10ab3f1c016dc9f489b237e3/docs/history/qualification/README.md)
-distinguishes installed execution from decoder tests. Namespace administration,
-policy preparation, dependency and named-resource host actions remain separate
-from the typed Table methods described here.
+distinguishes installed execution from decoder tests. Namespace administration, policy preparation and dependency changes have their
+own host actions. Named Documents use the partitioned Document declaration and
+its saved admission and publication receipts.
 
 ## Historical catalogs
 
