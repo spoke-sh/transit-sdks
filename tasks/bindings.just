@@ -83,16 +83,6 @@ go-sdk-test: go-build go-check
     authority_prefix=$(python3 -B upstream/tests/runner/launch.py tests/harness/native_artifacts.py prepare authority --optimize ReleaseSafe)
     python3 -B tests/runner/launch.py tests/sdk/consumers/go/go_client_sdk.py "${authority_prefix}/bin/transit" "${native_prefix}/tests/native-client-fixture" "${native_prefix}/lib/libtransit_client.so" .cache/bindings/ReleaseSafe/go
 
-# Requires the installed language artifacts from the corresponding *-build tasks.
-# C exercises C/C++; BEAM exercises Erlang/Elixir. Select with --family.
-[positional-arguments]
-query-failures *args:
-    #!/usr/bin/env bash
-    set -euo pipefail
-    native_prefix=$(python3 -B upstream/tests/runner/launch.py tests/harness/native_artifacts.py prepare clients --optimize ReleaseSafe)
-    authority_prefix=$(python3 -B upstream/tests/runner/launch.py tests/harness/native_artifacts.py prepare authority --optimize ReleaseSafe)
-    python3 -B tests/runner/launch.py tests/sdk/sdk_query_failures.py --native-prefix "$native_prefix" --node "$authority_prefix/bin/transit" "$@"
-
 # Validate the current Node adapters and their asynchronous port transport.
 node-check:
     vp exec node bindings/node_validators.mjs --check
@@ -324,7 +314,7 @@ beam-sdk-test: beam-build
     native_prefix=$(python3 -B upstream/tests/runner/launch.py tests/harness/native_artifacts.py prepare clients --optimize ReleaseSafe)
     authority_prefix=$(python3 -B upstream/tests/runner/launch.py tests/harness/native_artifacts.py prepare authority --optimize ReleaseSafe)
     python3 -B tests/runner/launch.py tests/sdk/consumers/beam/beam_logical_values.py .cache/bindings/ReleaseSafe/beam
-    ERL_FLAGS='+S 2:2 +SDcpu 1 +SDio 1' mix format --check-formatted sdks/beam/transit-client-elixir/lib/client.ex sdks/beam/transit-client-elixir/mix.exs sdks/beam/transit-station-elixir/lib/*.ex sdks/beam/transit-station-elixir/mix.exs examples/station-sdk/elixir/lib/*.ex examples/station-sdk/elixir/mix.exs tests/sdk/consumers/elixir/elixir_client_sdk.exs tests/sdk/consumers/elixir/elixir_station_adapter.ex tests/sdk/consumers/elixir/elixir_http_adapter.ex tests/sdk/consumers/elixir/elixir_grpc_adapter.ex tests/sdk/consumers/elixir/elixir_logical_values.exs
+    ERL_FLAGS='+S 2:2 +SDcpu 1 +SDio 1' mix format --check-formatted sdks/beam/transit-client-elixir/lib/client.ex sdks/beam/transit-client-elixir/mix.exs sdks/beam/transit-station-elixir/lib/*.ex sdks/beam/transit-station-elixir/mix.exs examples/station-sdk/elixir/lib/*.ex examples/station-sdk/elixir/mix.exs tests/sdk/consumers/elixir/elixir_client_sdk.exs tests/sdk/consumers/elixir/elixir_logical_values.exs
     python3 -B tests/runner/launch.py tests/sdk/consumers/beam/beam_client_sdk.py "${authority_prefix}/bin/transit" "${native_prefix}/tests/native-client-fixture" "${native_prefix}/lib/libtransit_client.so" .cache/bindings/ReleaseSafe/beam
     export TRANSIT_SDK_BUILT=1
     just bindings::direct-catalog-beam

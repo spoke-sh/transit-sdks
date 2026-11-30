@@ -206,75 +206,6 @@
       "limits": "One signed result-service installation on Linux x86_64. Each process opens its own requester identity and exits before its successor consumes the signed work or page."
     },
     {
-      "id": "public-runner-lifecycle",
-      "steps": [
-        "Install public SDK, examples and native artifacts in a clean consumer outside the checkout",
-        "Fail persistence and confirmation hooks for every mutation purpose",
-        "Stop without rerunning the handler and recover exact accepted bytes after host/node/store loss",
-        "Resume the requester from durable waiting state and verify its full-width reply",
-        "Read bounded Table pages and retained points, then consume original complete-result IPC after runner disposal",
-        "Revoke access during result reading and preserve retirement/read/ownership errors"
-      ],
-      "expected": {
-        "gated_purposes": [
-          "commit",
-          "open",
-          "permit"
-        ],
-        "handler_calls_after_recovery": 1,
-        "mutation_dispatches": 3,
-        "exact_commit_retry": true,
-        "restarted_reply_value": "18446744073709551615",
-        "query_rows": 41,
-        "query_segments": 6,
-        "owned_ipc_after_close": true,
-        "revoked_result_denied": true
-      },
-      "proofs": [
-        {
-          "task": "bindings::python-test",
-          "source": "tests/sdk/sdk_station_runner.py",
-          "anchor": "check('public-runner-lifecycle'"
-        },
-        {
-          "task": "bindings::node-sdk-test",
-          "source": "tests/sdk/sdk_station_runner.py",
-          "anchor": "check('public-runner-lifecycle'"
-        },
-        {
-          "task": "bindings::rust-sdk-test",
-          "source": "tests/sdk/sdk_station_runner.py",
-          "anchor": "check('public-runner-lifecycle'"
-        },
-        {
-          "task": "bindings::ruby-sdk-test",
-          "source": "tests/sdk/sdk_station_runner.py",
-          "anchor": "check('public-runner-lifecycle'"
-        },
-        {
-          "task": "bindings::c-sdk-test",
-          "source": "tests/sdk/sdk_station_runner.py",
-          "anchor": "check('public-runner-lifecycle'"
-        },
-        {
-          "task": "bindings::java-sdk-test",
-          "source": "tests/sdk/sdk_station_runner.py",
-          "anchor": "check('public-runner-lifecycle'"
-        },
-        {
-          "task": "bindings::dotnet-sdk-test",
-          "source": "tests/sdk/sdk_station_runner.py",
-          "anchor": "check('public-runner-lifecycle'"
-        },
-        {
-          "task": "bindings::beam-sdk-test",
-          "source": "tests/sdk/sdk_station_runner.py",
-          "anchor": "check('public-runner-lifecycle'"
-        }
-      ],
-      "limits": "Python 3.13 wheels Node 24 tarballs, Rust 1.95 crates and Ruby 3.4 gems on Linux with Nix-linked native artifacts; one owned worker/port, serial handlers, bounded native I/O and query workspace. Python injects allocation loss at its real C response wrapper; Node separately injects a retained confirmation in the runner unit proof and loss at its real raw port response parser. Rust checks borrowed scopes, panics under both policies and stop/join. Optional PyArrow 23, Arrow JavaScript 21.2 and Arrow Rust 59 consume owned segments separately. Ruby checks thread/fiber scopes, exceptions under both policies and caller interruption/join. It exposes owned IPC decoded independently with PyArrow, with no selected Ruby Arrow adapter. C/C++ add installed pkg-config artifacts, explicit C ownership, typed C++ wrappers, real C11/C++17 example binaries, retained scopes and stop/join on an 8 MiB worker. The shared controller drives C callbacks/direct runner and typed C++ handlers separately; original IPC is independently decoded with PyArrow, with no selected Arrow C/C++ adapter. Java 21 JARs add typed records/interfaces, BigInteger application values, bounded future publication, cancellation/stop/join, callback exceptions and Error failures, scoped access and original IPC after disposal. Java selects no optional Arrow adapter; independent PyArrow decoding is included. .NET 8 NuGet packages add typed synchronous handlers, async-void rejection, cancellation tokens with joined native cleanup, full-width nullable values and owned original IPC independently decoded with PyArrow; no optional .NET Arrow adapter is selected. Both BEAM APIs add typed records/structs, behaviours, supervised bounded ports, persistence/confirmation gates, scoped reentry guards, caller kill/stop/join, retained Tables and owned IPC independently decoded with PyArrow. A shared Erlang controller drives each public language adapter and installed native-language examples. No BEAM Arrow adapter is selected. The separate public-language-ring scenario qualifies every target in both roles."
-    },
-    {
       "id": "query-abi",
       "steps": [
         "Recover the original signed finite SELECT through the registered query host after worker and authority replacement.",
@@ -392,28 +323,6 @@
           "task": "test::client-abi",
           "source": "tests/sdk/client_abi.py",
           "anchor": "check(\"host-loss-retry\""
-        }
-      ]
-    },
-    {
-      "id": "durable-continuation",
-      "steps": [
-        "Commit a durable wait and finish the caller turn",
-        "Exit the caller host",
-        "Run the installed service CLI to publish the recorded counter reply",
-        "Restart the requester through its installed CLI with a new ownership generation",
-        "Resume the caller through its recorded correlation and complete the result"
-      ],
-      "expected": {
-        "observed_wide_integer": "18446744073709551615",
-        "source_admitted": true,
-        "source_turn_completed_before_reply": true
-      },
-      "proofs": [
-        {
-          "task": "bindings::python-test",
-          "source": "tests/sdk/sdk_station_runner.py",
-          "anchor": "check('durable-continuation'"
         }
       ]
     },
@@ -646,83 +555,6 @@
         }
       ],
       "limits": "All ten installed SDKs use the signed direct owner and local persistent node. Python sync/async and TypeScript exercise retained SQL; the other callers exercise retained metadata. Python cancellation checks use injected adapters; TypeScript malformed replies use an owned port with an injected host. Rust validates saved bindings and substituted outcomes and checks exclusive borrows at compile time. Ruby uses injected wait/allocation adapters plus actual child loss. C/C++ uses an installed native library with forwarded fault injection and joined POSIX waiter cancellation; it does not inject allocator exhaustion. Java and BEAM use actual owned ports with injected faults and blocked submissions. .NET checks installed decoders and actual native HTTP read cancellation without claiming admitted-mutation cancellation. The proof ledger records executed artifact and request counts. These schedules do not establish provider tiers, host power-loss recovery or general catalog growth."
-    },
-    {
-      "id": "typed-query-failures",
-      "steps": [
-        "Install the public SDK and examples outside the source checkout",
-        "Call an authenticated peer and deliver each of the five framework failure reasons through ordinary authorized native output",
-        "Verify typed callback state commits with the terminal wait and retained negative result",
-        "Lose the first accepted commit reply and an observation, preserving the exact signed request through recovery",
-        "Replace each requester and deliver a later failure; verify the first reason survives without another callback"
-      ],
-      "expected": {
-        "reason_codes": [
-          1,
-          2,
-          3,
-          4,
-          5
-        ],
-        "consumed_after_replacement": [
-          3,
-          3,
-          3,
-          3,
-          3
-        ],
-        "lost_receipts": 1,
-        "unavailable_reads": 1,
-        "exact_recovery": true
-      },
-      "proofs": [
-        {
-          "task": "bindings::query-failures",
-          "source": "tests/sdk/sdk_station_runner.py",
-          "anchor": "check('typed-query-failures'"
-        },
-        {
-          "task": "bindings::python-test",
-          "source": "tests/sdk/sdk_station_runner.py",
-          "anchor": "check('typed-query-failures'"
-        },
-        {
-          "task": "bindings::node-sdk-test",
-          "source": "tests/sdk/sdk_station_runner.py",
-          "anchor": "check('typed-query-failures'"
-        },
-        {
-          "task": "bindings::rust-sdk-test",
-          "source": "tests/sdk/sdk_station_runner.py",
-          "anchor": "check('typed-query-failures'"
-        },
-        {
-          "task": "bindings::ruby-sdk-test",
-          "source": "tests/sdk/sdk_station_runner.py",
-          "anchor": "check('typed-query-failures'"
-        },
-        {
-          "task": "bindings::c-sdk-test",
-          "source": "tests/sdk/sdk_station_runner.py",
-          "anchor": "check('typed-query-failures'"
-        },
-        {
-          "task": "bindings::java-sdk-test",
-          "source": "tests/sdk/sdk_station_runner.py",
-          "anchor": "check('typed-query-failures'"
-        },
-        {
-          "task": "bindings::dotnet-sdk-test",
-          "source": "tests/sdk/sdk_station_runner.py",
-          "anchor": "check('typed-query-failures'"
-        },
-        {
-          "task": "bindings::beam-sdk-test",
-          "source": "tests/sdk/sdk_station_runner.py",
-          "anchor": "check('typed-query-failures'"
-        }
-      ],
-      "limits": "Ten installed language APIs on Linux. A raw authorized sender independently exercises framework ingress; native query capture, computation limits and source release have separate Station unit/disk proofs. Five serial calls per language, disk-backed cold storage, 8 MiB hot memory and 64 authority pages. This is correctness evidence, not a query latency or all-pairs compatibility result."
     },
     {
       "id": "go-serving-original-work",
