@@ -17,10 +17,10 @@ def main():
                                     resource['audience'], int(resource['branch']), resource['role'])
     with retained.Client(config['url'], resource['principal'], Path(config['seed']), connection,
                          config['result'], timeout_ms=30000) as client:
-        if value.get('action') == 'prepare_revision':
-            operations = retained.RevisionOperations(**{k: int(v) for k, v in value['operations'].items()})
-            work = client.prepare_revision(json.dumps(value['queue']), json.dumps(value['source']), value['sql'],
-                                           (logical.Atom('boolean', True),), operations)
+        if value.get('action') == 'prepare_select':
+            operations = retained.SelectOperations(**{k: int(v) for k, v in value['operations'].items()})
+            work = client.prepare_select(json.dumps(value['queue']), json.dumps(value['source']), value['sql'],
+                                         tuple(logical.Atom('boolean', v) for v in value['parameters']), operations)
             ref = work.reference
             return dict(saved=work.saved, reference=dict(slot=json.loads(ref.slot), kind=ref.kind, authority=dict(
                 database=str(ref.database), schema=str(ref.schema), table=str(ref.object_id))))
@@ -41,8 +41,8 @@ def main():
         auth = value['reference']['authority']
         reference = retained.Reference(json.dumps(value['reference']['slot']), int(auth['database']),
                                        int(auth['schema']), int(auth['table']), value['reference'].get('kind', 'table'))
-        if value['action'] == 'publish_revision':
-            receipt = client.publish_revision(retained.RevisionPublication(value['saved'], reference))
+        if value['action'] == 'publish_select':
+            receipt = client.publish_select(retained.SelectPublication(value['saved'], reference))
             return dict(operation=str(receipt.operation), first=str(receipt.first), next=str(receipt.next),
                         accepted=dict(partition=str(receipt.accepted.partition), next_lsn=str(receipt.accepted.next_lsn)))
         if value['action'] == 'cancel':

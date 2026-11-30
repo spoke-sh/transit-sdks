@@ -12,10 +12,10 @@ conn = catalog::Connection.new(scope: scope, branch: Integer(c.fetch('branch')),
 client = r::Client.new(Transit::ClientConfig.new(url: cfg.fetch('url'),profile: :native_v1,timeout_ms: 30_000),
   Transit::Credential.new(realm: s.fetch('realm'),principal: c.fetch('principal'),seed_file: cfg.fetch('seed')),conn,result_url: cfg.fetch('result'))
 begin
-  if input['action'] == 'prepare_revision'
-    ops = r::RevisionOperations.new(**input.fetch('operations').transform_keys(&:to_sym).transform_values { |v| Integer(v) })
-    work = client.prepare_revision(queue: JSON.generate(input.fetch('queue')), source: JSON.generate(input.fetch('source')),
-      sql: input.fetch('sql'), parameters: [Transit::Station::Logical::Atom.new(kind: :boolean, value: true)], operations: ops)
+  if input['action'] == 'prepare_select'
+    ops = r::SelectOperations.new(release: nil, **input.fetch('operations').transform_keys(&:to_sym).transform_values { |v| Integer(v) })
+    work = client.prepare_select(queue: JSON.generate(input.fetch('queue')), source: JSON.generate(input.fetch('source')),
+      sql: input.fetch('sql'), parameters: input.fetch('parameters').map { |v| Transit::Station::Logical::Atom.new(kind: :boolean, value: v) }, operations: ops)
     ref = work.reference
     output = {saved: work.saved, reference: {slot: JSON.parse(ref.slot), kind: ref.kind,
       authority: {database: ref.database.to_s, schema: ref.schema.to_s, table: ref.data_object.to_s}}}
@@ -32,8 +32,8 @@ begin
     ref = input.fetch('reference')
     auth = ref.fetch('authority')
     reference = r::Reference.new(slot: JSON.generate(ref.fetch('slot')), database: Integer(auth.fetch('database')),schema: Integer(auth.fetch('schema')),data_object: Integer(auth.fetch('table')),kind: ref.fetch('kind', 'table').to_sym)
-    if input['action'] == 'publish_revision'
-      receipt = client.publish_revision(r::RevisionPublication.new(saved: input.fetch('saved'), reference: reference))
+    if input['action'] == 'publish_select'
+      receipt = client.publish_select(r::SelectPublication.new(saved: input.fetch('saved'), reference: reference))
       output = {operation: receipt.operation.to_s, first: receipt.first.to_s, next: receipt.next.to_s,
         accepted: {partition: receipt.accepted.partition.to_s, next_lsn: receipt.accepted.next_lsn.to_s}}
     else

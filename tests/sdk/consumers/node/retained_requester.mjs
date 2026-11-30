@@ -16,36 +16,54 @@ const client = await retained.Client.open(
 );
 try {
   let output;
-  if (value.action === "prepare_revision") {
-    const ids = Object.fromEntries(Object.entries(value.operations).map(([k, id]) => [k, BigInt(id)]));
-    const work = await client.prepareRevision(JSON.stringify(value.queue), JSON.stringify(value.source), value.sql,
-      [{kind: "boolean", value: true}], ids);
+  if (value.action === "prepare_select") {
+    const ids = {
+      release: null,
+      ...Object.fromEntries(Object.entries(value.operations).map(([k, id]) => [k, BigInt(id)])),
+    };
+    const work = await client.prepareSelect(
+      JSON.stringify(value.queue),
+      JSON.stringify(value.source),
+      value.sql,
+      value.parameters.map((v) => ({ kind: "boolean", value: v })),
+      ids,
+    );
     const ref = work.reference;
-    output = {saved: work.saved, reference: {slot: JSON.parse(ref.slot), kind: ref.kind, authority: {
-      database: ref.database.toString(), schema: ref.schema.toString(), table: ref.objectId.toString()
-    }}};
+    output = {
+      saved: work.saved,
+      reference: {
+        slot: JSON.parse(ref.slot),
+        kind: ref.kind,
+        authority: {
+          database: ref.database.toString(),
+          schema: ref.schema.toString(),
+          table: ref.objectId.toString(),
+        },
+      },
+    };
   } else if (value.signed) {
     let reply;
     try {
       reply = await client.send(retained.Prepared.restore(value.signed));
     } catch (error) {
       if (!value.awaiting_job || !["QueryNotFound", "NotFound"].includes(error.code)) throw error;
-      output = {pending: true};
+      output = { pending: true };
     }
-    if (reply !== undefined) output =
-      typeof reply === "string"
-        ? { phase: reply }
-        : {
-            commitments: reply.commitments,
-            arrow: Buffer.from(reply.arrow).toString("base64"),
-            count: reply.rows,
-            total: reply.total?.toString() ?? null,
-            cursor: {
-              ...reply.cursor,
-              index: reply.cursor.index.toString(),
-              rows: reply.cursor.rows.toString(),
-            },
-          };
+    if (reply !== undefined)
+      output =
+        typeof reply === "string"
+          ? { phase: reply }
+          : {
+              commitments: reply.commitments,
+              arrow: Buffer.from(reply.arrow).toString("base64"),
+              count: reply.rows,
+              total: reply.total?.toString() ?? null,
+              cursor: {
+                ...reply.cursor,
+                index: reply.cursor.index.toString(),
+                rows: reply.cursor.rows.toString(),
+              },
+            };
   } else {
     const { slot, authority: a } = value.reference;
     const ref = new retained.Reference(
@@ -61,10 +79,17 @@ try {
       : new retained.Cursor();
     const b = value.reference.secondary;
     let work;
-    if (value.action === "publish_revision") {
-      const receipt = await client.publishRevision(new retained.RevisionPublication(value.saved, ref));
-      output = {operation: receipt.operation.toString(), first: receipt.first.toString(), next: receipt.next.toString(),
-        accepted: {partition: receipt.accepted.partition.toString(), next_lsn: receipt.accepted.nextLsn.toString()}};
+    if (value.action === "publish_select") {
+      const receipt = await client.publishSelect(new retained.SelectPublication(value.saved, ref));
+      output = {
+        operation: receipt.operation.toString(),
+        first: receipt.first.toString(),
+        next: receipt.next.toString(),
+        accepted: {
+          partition: receipt.accepted.partition.toString(),
+          next_lsn: receipt.accepted.nextLsn.toString(),
+        },
+      };
     } else if (value.action === "cancel") {
       work = await client.prepareCancel(ref);
     } else if (b) {
@@ -75,9 +100,15 @@ try {
         BigInt(b.table),
         "kv",
       );
-      work = value.action === "status" ? await client.prepareStatus(ref, second) : await client.prepareReadPair(ref, second, cursor);
+      work =
+        value.action === "status"
+          ? await client.prepareStatus(ref, second)
+          : await client.prepareReadPair(ref, second, cursor);
     } else {
-      work = value.action === "status" ? await client.prepareStatus(ref) : await client.prepareRead(ref, cursor);
+      work =
+        value.action === "status"
+          ? await client.prepareStatus(ref)
+          : await client.prepareRead(ref, cursor);
     }
     if (work) output = { signed: work.data };
   }

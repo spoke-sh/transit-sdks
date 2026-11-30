@@ -10,8 +10,8 @@ defmodule RetainedAdapter do
   defdelegate prepare_read(client, ref, cursor), to: Retained
   defdelegate prepare_read_pair(client, first, second, cursor), to: Retained
   defdelegate prepare_status(client, refs), to: Retained
-  defdelegate prepare_revision(client, queue, source, sql, parameters, operations), to: Retained
-  defdelegate publish_revision(client, saved), to: Retained
+  defdelegate prepare_select(client, queue, source, sql, parameters, operations), to: Retained
+  defdelegate publish_select(client, saved), to: Retained
   defdelegate prepare_cancel(client, ref), to: Retained
   defdelegate send(client, saved), to: Retained
   defdelegate close(client), to: Retained

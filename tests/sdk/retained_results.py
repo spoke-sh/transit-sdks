@@ -62,12 +62,14 @@ def exercise(packages, endpoint, profile, seed):
             args = [action, config['url'], config['result'], config['seed'], scope['realm'], connection['principal'],
                     scope['resource'], scope['catalog'], connection['audience'], connection['branch'],
                     '-' if connection['role'] is None else connection['role']]
-            if action == 'prepare_revision':
+            if action == 'prepare_select':
                 (cwd / 'queue').write_text(json.dumps(operation['queue']))
                 (cwd / 'source').write_text(json.dumps(operation['source']))
                 (cwd / 'input').write_text(operation['sql'])
-                args.extend(operation['operations'][key] for key in ('job', 'pin', 'release', 'append'))
-            elif action == 'publish_revision':
+                args.extend(operation['operations'].get(key, '0') for key in ('job', 'pin', 'release', 'append'))
+                assert operation['parameters'] in ([], [True])
+                args.append(len(operation['parameters']))
+            elif action == 'publish_select':
                 (cwd / 'input').write_text(operation['saved'])
             elif action == 'send':
                 (cwd / 'input').write_text(operation['signed'])
@@ -141,34 +143,44 @@ def exercise(packages, endpoint, profile, seed):
         for index in range(len(programs)):
             assert invoke(index, **cancel) == dict(phase='complete')
             cancellations += 1
-    declarations = json.loads(Path(f'{profile}.revision-declarations').read_bytes())
+    declarations = json.loads(Path(f'{profile}.select-declarations').read_bytes())
+    profiles = (
+        ('document_revision', 'document', 'SELECT count(*) FROM expanded_notes WHERE enabled = $1', [True], 2),
+        ('table', 'table', 'SELECT count(*) FROM samples WHERE id = 1', [], 1),
+        ('kv_prefix', 'kv', 'SELECT count(*) FROM entries', [], 3),
+    )
     publishers = tuple(range(len(programs)))
-    for first, second in zip(publishers, (*publishers[1:], publishers[0])):
-        base = 95000 + first * 10
-        operations = {key: str(base + i) for i, key in enumerate(('job', 'pin', 'release', 'append'))}
-        frozen = invoke(first, action='prepare_revision', **declarations, operations=operations,
-                        sql='SELECT count(*) FROM expanded_notes WHERE enabled = $1')
-        receipt = invoke(second, action='publish_revision', **frozen)
-        assert receipt == invoke(first, action='publish_revision', **frozen)
-        assert receipt['operation'] == operations['append'] and int(receipt['next']) == int(receipt['first']) + 1
-        reference = frozen['reference']
-        deadline = time.monotonic() + 60
-        while True:
-            reply = invoke(0, awaiting_job=True, **invoke(second, action='status', reference=reference))
-            if reply.get('phase') == 'complete':
-                break
-            assert (reply == dict(pending=True) or reply == dict(phase='running')) and time.monotonic() < deadline, reply
-            time.sleep(.1)
-        rows, cursor = [], None
-        for _ in range(2):
-            page = invoke(second, **invoke(first, action='read', reference=reference, cursor=cursor))
-            _, batches = read_stream(base64.b64decode(page['arrow'], validate=True))
-            rows.extend(arrow_cell(batch.column(0), i, {'uint64': {}}) for batch in batches for i in range(batch.num_rows))
-            cursor = page['cursor']
-            if cursor['done']:
-                assert page['total'] == '1'
-                break
-        assert rows == [bytes([3]) + (2).to_bytes(8, 'little')] and cursor['done']
+    for index, (tag, expected_kind, sql, parameters, expected_count) in enumerate(profiles):
+        for first, second in zip(publishers, (*publishers[1:], publishers[0])):
+            base = 95000 + first * 10 + index * 100
+            operations = {key: str(base + i) for i, key in enumerate(('job', 'pin', 'append'))}
+            if tag == 'document_revision':
+                operations['release'] = str(base + 3)
+            frozen = invoke(first, action='prepare_select', queue=declarations['queue'],
+                            source={tag: declarations['sources'][tag]}, sql=sql,
+                            parameters=parameters, operations=operations)
+            receipt = invoke(second, action='publish_select', **frozen)
+            assert receipt == invoke(first, action='publish_select', **frozen)
+            assert receipt['operation'] == operations['append'] and int(receipt['next']) == int(receipt['first']) + 1
+            reference = frozen['reference']
+            assert reference['kind'] == expected_kind, reference
+            deadline = time.monotonic() + 60
+            while True:
+                reply = invoke(0, awaiting_job=True, **invoke(second, action='status', reference=reference))
+                if reply.get('phase') == 'complete':
+                    break
+                assert (reply == dict(pending=True) or reply == dict(phase='running')) and time.monotonic() < deadline, reply
+                time.sleep(.1)
+            rows, cursor = [], None
+            for _ in range(2):
+                page = invoke(second, **invoke(first, action='read', reference=reference, cursor=cursor))
+                _, batches = read_stream(base64.b64decode(page['arrow'], validate=True))
+                rows.extend(arrow_cell(batch.column(0), i, {'uint64': {}}) for batch in batches for i in range(batch.num_rows))
+                cursor = page['cursor']
+                if cursor['done']:
+                    assert page['total'] == '1'
+                    break
+            assert rows == [bytes([3]) + expected_count.to_bytes(8, 'little')] and cursor['done']
     observed_original = [result for result in decoded if result[0] == 'original']
     check('query-abi', {
         'rows': min(rows for _, rows, _ in observed_original),

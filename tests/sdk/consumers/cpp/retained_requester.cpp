@@ -15,19 +15,21 @@ int main(int argc, char **argv) {
     const auto input = read_saved(".", "input");
     Bytes original(input.data, input.data + input.size);
     free(const_cast<uint8_t *>(input.data));
-    if (!strcmp(argv[1],"prepare_revision")) {
+    if (!strcmp(argv[1],"prepare_select")) {
         auto read = [](const char *name) {
             auto raw = read_saved(".",name);
             Bytes bytes(raw.data,raw.data + raw.size);
             free(const_cast<uint8_t *>(raw.data));
             return bytes;
         };
-        auto value = client.prepare_revision(read("queue"),read("source"),std::string(original.begin(),original.end()),
-            {logical::Atom::boolean(true)},revision_ids(argc,argv));
+        std::vector<std::optional<logical::Atom>> parameters;
+        if (number(argv[16])) parameters.emplace_back(logical::Atom::boolean(true));
+        auto value = client.prepare_select(read("queue"),read("source"),std::string(original.begin(),original.end()),
+            parameters,select_ids(argc,argv));
         const auto &ref = value.reference;
-        report_publication(bytes_view(value.saved),bytes_view(ref.slot),ref.database,ref.schema,ref.object);
-    } else if (!strcmp(argv[1],"publish_revision")) {
-        report_enqueued(client.publish_revision(original));
+        report_publication(bytes_view(value.saved),bytes_view(ref.slot),ref.database,ref.schema,ref.object,static_cast<transit_retained_kind>(ref.source));
+    } else if (!strcmp(argv[1],"publish_select")) {
+        report_enqueued(client.publish_select(original));
     } else if (!strcmp(argv[1], "send")) {
         const auto result = client.send(original);
         if (const auto *page = std::get_if<results::Page>(&result))

@@ -5,7 +5,7 @@ use transit_client::{ClientConfig, Credential, ResourceRef};
 use transit_station_sdk::{
     catalog::{Connection, Scope},
     retained::{
-        Client, Cursor, Prepared, Reference, Reply, RevisionOperations, RevisionPublication,
+        Client, Cursor, Prepared, Reference, Reply, SelectOperations, SelectPublication,
         Source, SourceKind,
     },
 };
@@ -36,24 +36,25 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         connection,
         &string(&config["result"]),
     )?;
-    let out = if input["action"] == "prepare_revision" {
+    let out = if input["action"] == "prepare_select" {
         let ids = &input["operations"];
-        let work = client.prepare_revision(
+        let params: Vec<_> = input["parameters"].as_array().unwrap().iter().map(|v| Some(transit_station_sdk::logical::Atom::Boolean(v.as_bool().unwrap()))).collect();
+        let work = client.prepare_select(
             &input["queue"].to_string(),
             &input["source"].to_string(),
             input["sql"].as_str().unwrap(),
-            &[Some(transit_station_sdk::logical::Atom::Boolean(true))],
-            RevisionOperations {
+            &params,
+            SelectOperations {
                 job: decimal(&ids["job"]),
                 pin: decimal(&ids["pin"]),
-                release: decimal(&ids["release"]),
+                release: ids.get("release").and_then(|v| v.as_str()).map(|id| id.parse().unwrap()),
                 append: decimal(&ids["append"]),
             },
         )?;
         let reference = work.reference();
         let [database, schema, table] = reference.authority().map(|v| v.to_string());
         let slot: Value = serde_json::from_str(&reference.saved_slot())?;
-        json!({"saved":work.save(),"reference":{"slot":slot,"kind":"document","authority":{"database":database,"schema":schema,"table":table}}})
+        json!({"saved":work.save(),"reference":{"slot":slot,"kind":work.reference().kind().tag(),"authority":{"database":database,"schema":schema,"table":table}}})
     } else if let Some(signed) = input["signed"].as_str() {
         match client.send(&Prepared::restore(signed)?)? {
             Reply::Running => json!({"phase":"running"}),
@@ -80,15 +81,13 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             decimal(&a["database"]),
             decimal(&a["schema"]),
             decimal(&a["table"]),
-            if r["kind"] == "document" {
-                SourceKind::Document
-            } else {
-                SourceKind::Table
+            match r["kind"].as_str().unwrap_or("table") {
+                "kv" => SourceKind::Kv, "document" => SourceKind::Document, "table" => SourceKind::Table, _ => panic!("Unknown retained source kind"),
             },
         )?;
-        if input["action"] == "publish_revision" {
-            let work = RevisionPublication::restore(input["saved"].as_str().unwrap(), reference)?;
-            let receipt = client.publish_revision(&work)?;
+        if input["action"] == "publish_select" {
+            let work = SelectPublication::restore(input["saved"].as_str().unwrap(), reference)?;
+            let receipt = client.publish_select(&work)?;
             println!(
                 "{}",
                 json!({"operation":receipt.operation.to_string(),"first":receipt.first.to_string(),"next":receipt.next.to_string(),

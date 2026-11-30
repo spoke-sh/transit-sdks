@@ -18,14 +18,14 @@ var connection=new C.Connection(new C.Scope(new ResourceRef(realm,scope["resourc
 var credential=new Credential(realm,c["principal"]!.GetValue<ulong>(),Text(config["seed"]));
 await using var client=await C.RetainedClient.OpenAsync(new ClientConfig(new Uri(Text(config["url"])),Profile.NativeV1,30000),credential,connection,new Uri(Text(config["result"])));
 var output=new JsonObject();
-if(input["action"]?.GetValue<string>() == "prepare_revision") {
+if(input["action"]?.GetValue<string>() == "prepare_select") {
     var ids = input["operations"]!;
-    var operations = new C.RevisionOperations(Decimal(ids["job"]),Decimal(ids["pin"]),Decimal(ids["release"]),Decimal(ids["append"]));
-    var work = await client.PrepareRevisionAsync(input["queue"]!.ToJsonString(),input["source"]!.ToJsonString(),Text(input["sql"]),
-        new Logical.Atom?[] { new Logical.BooleanValue(true) },operations);
+    var operations = new C.SelectOperations(Decimal(ids["job"]),Decimal(ids["pin"]),ids["release"] is null ? null : Decimal(ids["release"]),Decimal(ids["append"]));
+    var work = await client.PrepareSelectAsync(input["queue"]!.ToJsonString(),input["source"]!.ToJsonString(),Text(input["sql"]),
+        input["parameters"]!.AsArray().Select(v => (Logical.Atom?)new Logical.BooleanValue(v!.GetValue<bool>())).ToArray(),operations);
     var reference = work.Reference;
     output["saved"] = work.Save();
-    output["reference"] = new JsonObject { ["slot"]=JsonNode.Parse(reference.Slot),["kind"]="document",["authority"]=new JsonObject {
+    output["reference"] = new JsonObject { ["slot"]=JsonNode.Parse(reference.Slot),["kind"]=reference.Kind.ToString().ToLowerInvariant(),["authority"]=new JsonObject {
         ["database"]=Number(reference.Database),["schema"]=Number(reference.Schema),["table"]=Number(reference.ObjectId) } };
 } else if(input["signed"] is {} signed){
     var reply=await client.SendAsync(C.RetainedWork.Restore(Text(signed)));
@@ -43,8 +43,8 @@ if(input["action"]?.GetValue<string>() == "prepare_revision") {
 }else{
     var r=input["reference"]!; var a=r["authority"]!;
     var reference=new C.RetainedReference(r["slot"]!.ToJsonString(),Decimal(a["database"]),Decimal(a["schema"]),Decimal(a["table"]),r["kind"] is {} kind ? Enum.Parse<C.RetainedKind>(Text(kind),true) : C.RetainedKind.Table);
-    if(Text(input["action"]) == "publish_revision") {
-        var receipt = await client.PublishRevisionAsync(new C.RevisionPublication(Text(input["saved"]),reference));
+    if(Text(input["action"]) == "publish_select") {
+        var receipt = await client.PublishSelectAsync(new C.SelectPublication(Text(input["saved"]),reference));
         output = new JsonObject { ["operation"]=Number(receipt.Operation),["first"]=Number(receipt.First),["next"]=Number(receipt.Next),
             ["accepted"]=new JsonObject { ["partition"]=Number(receipt.Accepted.Partition),["next_lsn"]=Number(receipt.Accepted.NextLsn) } };
         Console.WriteLine(output.ToJsonString());

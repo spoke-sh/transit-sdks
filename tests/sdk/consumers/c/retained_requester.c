@@ -15,23 +15,23 @@ int main(int argc, char **argv) {
     transit_retained_client *client = NULL;
     checked(transit_retained_open(&config, &credential, connection, argv[3], &client));
     transit_sdk_bytes original = read_saved(".", "input");
-    if (!strcmp(argv[1],"prepare_revision")) {
+    if (!strcmp(argv[1],"prepare_select")) {
         transit_sdk_bytes queue = read_saved(".","queue"), source = read_saved(".","source");
         transit_logical_atom atom = {0};
         atom.kind = TRANSIT_ATOM_BOOLEAN;
         atom.as.boolean = true;
         const transit_logical_atom *parameters[] = {&atom};
-        transit_revision_publication value;
-        checked(transit_retained_prepare_revision(client,queue,source,original,parameters,1,revision_ids(argc,argv),&value));
+        transit_select_publication value;
+        checked(transit_retained_prepare_select(client,queue,source,original,parameters,number(argv[16]),select_ids(argc,argv),&value));
         transit_sdk_bytes saved = {value.saved.data, value.saved.size}, slot = {value.slot.data, value.slot.size};
-        report_publication(saved,slot,value.database,value.schema,value.object);
+        report_publication(saved,slot,value.database,value.schema,value.object,value.kind);
         transit_sdk_buffer_release(&value.saved);
         transit_sdk_buffer_release(&value.slot);
         free((void *)queue.data);
         free((void *)source.data);
-    } else if (!strcmp(argv[1],"publish_revision")) {
-        transit_revision_enqueued receipt;
-        checked(transit_retained_publish_revision(client,original,&receipt));
+    } else if (!strcmp(argv[1],"publish_select")) {
+        transit_select_enqueued receipt;
+        checked(transit_retained_publish_select(client,original,&receipt));
         report_enqueued(receipt);
     } else if (!strcmp(argv[1], "send")) {
         transit_retained_result result;
