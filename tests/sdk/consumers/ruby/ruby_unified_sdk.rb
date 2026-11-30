@@ -108,7 +108,7 @@ def codecs(config)
   nested = Q.decode_arrow([Q::Column.new(name: 'value', type: datatype)], File.binread(config.fetch('nested')), 1)
   check(nested == [[L::Present.new(value: L::Sequence.new(kind: :list,
     cells: [L::Present.new(value: L::Atom.new(kind: :unsigned, value: (1 << 128)-1)), L::Null.new]))]])
-  puts 'Ruby installed unified codecs: three sources, nine Boolean bundles, six scalar types, 128 columns, nested uint128, five states and malformed rejection passed'
+  puts 'Ruby installed unified codecs: two workspace sources, nine Boolean bundles, six scalar types, 128 columns, nested uint128, five states and malformed rejection passed'
 end
 def serve(config)
   v = config.fetch('connection')
@@ -147,7 +147,7 @@ def serve(config)
   Q::Client.open(cfg, credential, connection, tables: tables) do |client|
     check(client.authorize_bundle(bundle, capture: capture).data == File.binread(config.fetch('bundle')))
     description = client.describe(source)
-    check(description.bundle_bytes == 25743 && description.batch_rows == 8)
+    check(description.bundle_bytes == 26713 && description.batch_rows == 8)
     puts JSON.generate(ready: true)
     STDIN.each_line do |line|
       action = JSON.parse(line)

@@ -374,7 +374,7 @@ for await (const line of createInterface({input: process.stdin})) {
   appendFileSync(${JSON.stringify(log)}, line+'\\n');
   const action=JSON.parse(line); let value;
   if ('hello' in action) value={definition:${JSON.stringify(contract.definition)},host_version:1,station_version:1,transit_version:1};
-  else if ('capabilities' in action.unified_query) value={capabilities:{version:1,source:1,plan:1,result:1,bundle_bytes:25743,part_bytes:128,segment_bytes:65536,batch_rows:8,columns:128,kv:true,table:true}};
+  else if ('capabilities' in action.unified_query) value={capabilities:{version:1,source:1,plan:1,result:1,bundle_bytes:contract.limits.query_bundle_bytes,part_bytes:128,segment_bytes:65536,batch_rows:8,columns:128,kv:true,table:true}};
   else value=${JSON.stringify(response)};
   console.log(JSON.stringify({status:0,value}));
 }

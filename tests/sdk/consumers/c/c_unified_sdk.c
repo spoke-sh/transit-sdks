@@ -1,5 +1,6 @@
 /* Installed C11 consumer. Only public SDK operations cross the native boundary. */
 #include <transit/unified_query.h>
+#include <transit/definition_station.h>
 #include <assert.h>
 #include <math.h>
 #include <stdio.h>
@@ -149,7 +150,7 @@ static void codecs(const char *root) {
     transit_logical_type_view u128={.kind=TRANSIT_LOGICAL_UINT128};transit_station_catalog_column wide_columns[128]={{0}};char wide_names[128][24],aliases[128][24];uint8_t projection[128];
     transit_station_unified_plan plan={0};plan.projection=projection;plan.projection_count=128;plan.predicate=TRANSIT_UNIFIED_COMPARE;plan.column=127;plan.value.kind=TRANSIT_ATOM_UNSIGNED;plan.value.as.unsigned_value=(transit_logical_u128){UINT64_MAX,UINT64_MAX};
     for(size_t i=0;i<128;++i){snprintf(wide_names[i],24,"列 %zu",i);snprintf(aliases[i],24,"結果 %zu",i);wide_columns[i]=(transit_station_catalog_column){i+1,wide_names[i],&u128,true,NULL,0,TRANSIT_CATALOG_PLAIN,TRANSIT_CATALOG_NONE};projection[i]=(uint8_t)i;plan.output_names[i]=aliases[i];}
-    wide.schema.columns=wide_columns;wide.schema.column_count=128;wide.schema.next_column=129;transit_station_unified_bundle *wide_bundle=NULL;checked(transit_station_unified_prepare_bundle(&wide.source,&plan,(transit_station_unified_budgets){1,1,65536},NULL,&wide_bundle));transit_sdk_bytes wide_bytes={0};checked(transit_station_unified_bundle_bytes(wide_bundle,&wide_bytes));assert(wide_bytes.size&&wide_bytes.size<=25743);transit_station_unified_bundle_destroy(wide_bundle);
+    wide.schema.columns=wide_columns;wide.schema.column_count=128;wide.schema.next_column=129;transit_station_unified_bundle *wide_bundle=NULL;checked(transit_station_unified_prepare_bundle(&wide.source,&plan,(transit_station_unified_budgets){1,1,65536},NULL,&wide_bundle));transit_sdk_bytes wide_bytes={0};checked(transit_station_unified_bundle_bytes(wide_bundle,&wide_bytes));assert(wide_bytes.size&&wide_bytes.size<=TRANSIT_SDK_STATION_QUERY_BUNDLE_BYTES);transit_station_unified_bundle_destroy(wide_bundle);
     transit_logical_type_view nested_type={.kind=TRANSIT_LOGICAL_LIST};nested_type.as.list=(transit_logical_element){&u128,true};transit_station_unified_column nested={"value",&nested_type,false,false,0};
     ipc=fixture(root,"nested.ipc");rows=NULL;checked(transit_station_unified_decode_arrow(&nested,1,ipc,1,NULL,&rows));memset((void*)ipc.data,0,ipc.size);free((void*)ipc.data);transit_logical_cell_view nested_cell={0};checked(transit_station_unified_rows_cell(rows,0,0,&nested_cell));assert(nested_cell.state==TRANSIT_LOGICAL_VALUE&&nested_cell.as.value.kind==TRANSIT_VALUE_LIST&&nested_cell.as.value.as.cells.size==2);const transit_logical_cell_view *children=nested_cell.as.value.as.cells.data;assert(children[1].state==TRANSIT_LOGICAL_NULL);const transit_logical_atom atom=children[0].as.value.as.atom;assert(atom.kind==TRANSIT_ATOM_UNSIGNED&&atom.as.unsigned_value.low==UINT64_MAX&&atom.as.unsigned_value.high==UINT64_MAX);transit_station_unified_rows_destroy(rows);
     puts("C installed unified codecs: two workspace sources, nine Boolean bundles, six types, five states, owned rows, 128 columns, uint128, nested values and malformed rejection passed");
@@ -167,7 +168,7 @@ static void serve(char **args) {
     if(kind==1){checked(transit_station_unified_lookup_table(client,1,"items",&catalog_definition));assert(catalog_definition);const transit_station_unified_table_definition_view *view=NULL;checked(transit_station_unified_table_definition_get(catalog_definition,&view));d.source=view->source;}
     transit_station_unified_bundle *b=bundle(&d,false,true,!strcmp(args[12],"compound"));transit_sdk_bytes data={0};
     transit_station_unified_bundle *sealed=NULL;checked(transit_station_unified_authorize_bundle(client,b,kind==1?&capture:NULL,&sealed));checked(transit_station_unified_bundle_bytes(sealed,&data));transit_sdk_bytes expected=file_bytes(args[5]);equal(data,expected);free((void*)expected.data);transit_station_unified_bundle_destroy(sealed);transit_station_unified_bundle_destroy(b);
-    transit_station_unified_description description={0}; checked(transit_station_unified_describe(client,&d.source,&description)); assert(description.bundle_bytes==25743&&description.batch_rows==8);
+    transit_station_unified_description description={0}; checked(transit_station_unified_describe(client,&d.source,&description)); assert(description.bundle_bytes==TRANSIT_SDK_STATION_QUERY_BUNDLE_BYTES&&description.batch_rows==8);
     puts("{\"ready\":true}"); char line[140000]; transit_station_unified_page *saved=NULL;
     while(fgets(line,sizeof(line),stdin)) {
         char *command=strtok(line," \n"),*arg=strtok(NULL," \n"),*token=strtok(NULL," \n"); assert(command);

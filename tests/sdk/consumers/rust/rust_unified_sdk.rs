@@ -612,7 +612,7 @@ fn serve(config: &Value) -> AnyResult<()> {
     let description = client.describe(&source)?;
     assert_eq!(
         (description.bundle_bytes, description.batch_rows),
-        (25743, 8)
+        (26713, 8)
     );
     println!("{}", json!({"ready":true}));
     io::stdout().flush()?;
@@ -700,10 +700,9 @@ fn serve(config: &Value) -> AnyResult<()> {
                 assert_eq!(page.manifest.resource, match &source { q::Source::Table { scope, .. } => scope.resource(), _ => resource });
                 assert_eq!(
                     page.manifest.source_kind,
-                    match kind {
-                        "kv" => q::SourceKind::KV,
-                        "table" => q::SourceKind::Table,
-                        _ => return Err("unknown workspace source".into()),
+                    match &source {
+                        q::Source::KV { .. } => q::SourceKind::KV,
+                        q::Source::Table { .. } => q::SourceKind::Table,
                     }
                 );
                 assert_eq!(page.decode(None)?.len(), usize::from(page.rows));

@@ -1,9 +1,15 @@
 """Copied into a clean wheel consumer; only public typed SDK operations here."""
 import asyncio
 import json
+from importlib.resources import files
 from pathlib import Path
 import struct
 import sys
+
+
+def query_bundle_limit():
+    contract = files('transit_station').joinpath('station-abi.json')
+    return json.loads(contract.read_bytes())['limits']['query_bundle_bytes']
 
 
 def atom_value(datatype, value):
@@ -40,8 +46,9 @@ def codecs(config):
     from transit_station import unified as q, logical as l, catalog
     from transit_station.unified import Comparison
     # The native format permits the full bound; adapter checks reject one byte more.
-    assert len(q.Bundle(bytes(25743)).data) == 25743
-    try: q.Bundle(bytes(25744))
+    limit = query_bundle_limit()
+    assert len(q.Bundle(bytes(limit)).data) == limit
+    try: q.Bundle(bytes(limit + 1))
     except ValueError: pass
     else: raise AssertionError('oversized query bundle accepted')
     resource = ResourceRef(46, 7)
@@ -165,7 +172,7 @@ async def serve(config, asynchronous):
         sealed = await invoke('authorize_bundle', unsigned_bundle, capture)
         assert sealed.data == Path(config['bundle']).read_bytes()
         description = await invoke('describe', declared)
-        assert description.bundle_bytes == 25743 and description.batch_rows == 8
+        assert description.bundle_bytes == query_bundle_limit() and description.batch_rows == 8
         print(json.dumps({'ready': True}), flush=True)
         for line in sys.stdin:
             action = json.loads(line)
