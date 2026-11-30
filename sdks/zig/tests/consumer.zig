@@ -5,9 +5,10 @@ const station = @import("transit_station");
 const query = @import("transit_query");
 
 test "consumer composes shared client, framework and query types" {
-    try std.testing.expect(client == station.client);
+    try std.testing.expect(@import("transit_data_client") == station.data);
     try std.testing.expect(protocol == client.protocol);
-    try std.testing.expect(station == query.station);
+    try std.testing.expect(protocol == station.protocol);
+    try std.testing.expect(protocol == query.protocol);
     try std.testing.expect(@import("transit_fuze") == query.fuze);
     const direct = @import("transit_query_direct");
     try std.testing.expect(direct == query.direct);
