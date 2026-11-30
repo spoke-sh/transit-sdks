@@ -52,6 +52,20 @@ module Transit
           end
           def cancelling? = @cancelling
         end
+        RevisionOperations = Data.define(:job, :pin, :release, :append) do
+          def wire
+            ids = to_h.transform_keys(&:to_s).transform_values { |id| Values.wide(id).to_s }
+            raise ArgumentError, 'Expected four distinct original operations' unless ids.values.uniq.size == 4
+            ids
+          end
+        end
+        RevisionPublication = Data.define(:saved, :reference) do
+          def initialize(saved:, reference:)
+            raise ArgumentError, 'Expected a Document reference' unless reference.is_a?(Reference) && reference.kind == :document
+            super(saved: Values.text(saved, 65536), reference: reference)
+          end
+        end
+        Enqueued = Data.define(:operation, :first, :next, :accepted)
         Page = Data.define(:arrow, :rows, :total, :cursor, :commitments)
         class Client
           def initialize(config, credential, connection, result_url:)
@@ -84,6 +98,31 @@ module Transit
               refs << second
             end
             prepare('status'=>{'slot'=>slot,'sources'=>refs.map { |ref| source(ref) }})
+          end
+          def prepare_revision(queue:, source:, sql:, parameters:, operations:)
+            action = {'queue'=>JSON.parse(Values.text(queue, 65536)), 'source'=>JSON.parse(Values.text(source, 65536)),
+                      'sql'=>Values.text(sql, 65536), 'parameters'=>parameters.map { |v| v.nil? ? nil : Logical.atom_wire(v) },
+                      'operations'=>operations.wire}
+            value = Values.object(Values.result(call({'prepare_revision'=>action}), 'revision'), %w[saved slot authority])
+            auth = Values.object(value.fetch('authority'), %w[database schema table])
+            ref = Reference.new(slot: JSON.generate(value.fetch('slot')), database: Values.decimal(auth.fetch('database')),
+              schema: Values.decimal(auth.fetch('schema')), data_object: Values.decimal(auth.fetch('table')), kind: :document)
+            RevisionPublication.new(saved: value.fetch('saved'), reference: ref)
+          end
+          def publish_revision(work)
+            raise ArgumentError, 'Expected saved revision publication' unless work.is_a?(RevisionPublication)
+            receipt = Values.object(Values.result(call({'publish_revision'=>work.saved}, true),'enqueued'), %w[append first next accepted observed_ms])
+            append = Values.object(receipt.fetch('append'), %w[target operation kind producer rows payload capture])
+            first = Values.decimal(receipt.fetch('first'),min: 0)
+            following = Values.decimal(receipt.fetch('next'))
+            position = Values.position(receipt.fetch('accepted'))
+            unless append.fetch('kind') == 'queue' && append.fetch('rows') == '1' && append.fetch('producer').nil? &&
+                append.fetch('capture').nil? && following == first + 1 && position.next_lsn.positive?
+              raise IncompatibleNative, 'Invalid registered Query Queue receipt'
+            end
+            Enqueued.new(operation: Values.decimal(append.fetch('operation').fetch('operation')), first: first, next: following, accepted: position)
+          rescue UnknownOutcome, IncompatibleNative, KeyError => cause
+            raise Catalog::Uncertain.new(work, cause)
           end
           def prepare_cancel(ref) = prepare('cancel'=>{'slot'=>JSON.parse(ref.slot),'database'=>ref.database.to_s})
           def send(work)

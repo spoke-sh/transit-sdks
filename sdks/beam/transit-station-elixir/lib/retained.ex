@@ -30,6 +30,15 @@ defmodule Transit.Station.Sdk.Retained do
   def prepare_status(client, references),
     do: result(:transit_retained.prepare_status(client, references))
 
+  def prepare_revision(client, queue, source, sql, parameters, operations),
+    do:
+      result(
+        :transit_retained.prepare_revision(client, queue, source, sql, parameters, operations)
+      )
+
+  def publish_revision(client, saved),
+    do: result(:transit_retained.publish_revision(client, saved))
+
   def prepare_cancel(client, reference),
     do: result(:transit_retained.prepare_cancel(client, reference))
 

@@ -132,7 +132,8 @@ def exercise(packages, endpoint, profile, seed):
             assert invoke(index, **cancel) == dict(phase='complete')
             cancellations += 1
     declarations = json.loads(Path(f'{profile}.revision-declarations').read_bytes())
-    for first, second in ((0, 1), (1, 0)):
+    publishers = (0, 1, 2, 6, 7)
+    for first, second in zip(publishers, (*publishers[1:], publishers[0])):
         base = 95000 + first * 10
         operations = {key: str(base + i) for i, key in enumerate(('job', 'pin', 'release', 'append'))}
         frozen = invoke(first, action='prepare_revision', **declarations, operations=operations,
@@ -143,7 +144,7 @@ def exercise(packages, endpoint, profile, seed):
         reference = frozen['reference']
         deadline = time.monotonic() + 60
         while True:
-            reply = invoke(first, awaiting_job=True, **invoke(second, action='status', reference=reference))
+            reply = invoke(0, awaiting_job=True, **invoke(second, action='status', reference=reference))
             if reply.get('phase') == 'complete':
                 break
             assert (reply == dict(pending=True) or reply == dict(phase='running')) and time.monotonic() < deadline, reply

@@ -10,6 +10,16 @@ main(Api) ->
     {ok,Client}=Api:open(Config,Identity,Connection,Result),
     try
         Out=case In of
+            #{<<"action">>:=<<"prepare_revision">>,<<"queue">>:=Queue,<<"source">>:=Source,<<"sql">>:=Sql,<<"operations">>:=Ids} ->
+                Ops=maps:from_list([{K,binary_to_integer(maps:get(atom_to_binary(K,utf8),Ids))} || K <- [job,pin,release,append]]),
+                {ok,#{saved:=Saved,slot:=Slot,database:=D,schema:=S,object:=T}}=Api:prepare_revision(Client,
+                    iolist_to_binary(json:encode(Queue)),iolist_to_binary(json:encode(Source)),Sql,[{boolean,true}],Ops),
+                #{saved=>Saved,reference=>#{slot=>json:decode(Slot),kind=><<"document">>,authority=>#{
+                    database=>integer_to_binary(D),schema=>integer_to_binary(S),table=>integer_to_binary(T)}}};
+            #{<<"action">>:=<<"publish_revision">>,<<"saved">>:=Saved} ->
+                {ok,#{operation:=Op,first:=First,next:=Next,accepted:=#transit_catalog_position{partition=P,next_lsn=Lsn}}}=Api:publish_revision(Client,Saved),
+                #{operation=>integer_to_binary(Op),first=>integer_to_binary(First),next=>integer_to_binary(Next),
+                  accepted=>#{partition=>integer_to_binary(P),next_lsn=>integer_to_binary(Lsn)}};
             #{<<"signed">>:=Signed} ->
                 {ok,Reply}=Api:send(Client,Signed),
                 case Reply of
@@ -19,7 +29,8 @@ main(Api) ->
                 end;
             #{<<"reference">>:=#{<<"slot">>:=Slot,<<"authority">>:=A},<<"action">>:=Action} ->
                 #{<<"database">>:=D,<<"schema">>:=S,<<"table">>:=T}=A,
-                {ok,Ref}=Api:reference(iolist_to_binary(json:encode(Slot)),binary_to_integer(D),binary_to_integer(S),binary_to_integer(T),table),
+                Kind=case maps:get(<<"kind">>,maps:get(<<"reference">>,In),<<"table">>) of <<"table">> -> table; <<"document">> -> document end,
+                {ok,Ref}=Api:reference(iolist_to_binary(json:encode(Slot)),binary_to_integer(D),binary_to_integer(S),binary_to_integer(T),Kind),
                 {ok,Work}=case Action of
                     Action when Action=:=<<"read">>; Action=:=<<"status">> -> Cursor=case maps:get(<<"cursor">>,In,null) of null->Api:initial(); Prev->cursor(Prev) end,
                                  case maps:get(<<"secondary">>,maps:get(<<"reference">>,In),null) of
