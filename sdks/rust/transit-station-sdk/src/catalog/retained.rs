@@ -134,16 +134,10 @@ impl Prepared {
     pub fn restore(data: &str) -> Result<Self> {
         text(data, 16 * 1024)?;
         let signed: Value = serde_json::from_str(data).map_err(|_| invalid())?;
-        let cancelling = if signed["action"] == "cancel" {
-            true
-        } else if signed["action"] == "status" {
-            false
-        } else {
-            match variant(&signed["action"])?.0 {
-                "cancel" => true,
-                "read" => false,
-                _ => return Err(invalid()),
-            }
+        let cancelling = match variant(&signed["action"])?.0 {
+            "cancel" => true,
+            "read" | "status" => false,
+            _ => return Err(invalid()),
         };
         Ok(Self {
             data: data.to_owned(),

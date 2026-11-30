@@ -123,16 +123,11 @@ export class Prepared {
   static restore(data: string): Prepared {
     const signed = JSON.parse(text(data, 16384)) as { action?: unknown };
     const action = signed?.action;
-    if (
-      action === "cancel" ||
-      (action !== null && typeof action === "object" && Object.keys(action).join() === "cancel")
-    )
-      return new Prepared(data, true);
-    if (
-      action === "status" ||
-      (action !== null && typeof action === "object" && Object.keys(action).join() === "read")
-    )
-      return new Prepared(data, false);
+    if (action === null || typeof action !== "object" || Object.keys(action).length !== 1)
+      throw new TypeError("Invalid saved retained result operation");
+    const [kind] = Object.keys(action);
+    if (kind === "cancel") return new Prepared(data, true);
+    if (kind === "status" || kind === "read") return new Prepared(data, false);
     throw new TypeError("Invalid saved retained result operation");
   }
 }

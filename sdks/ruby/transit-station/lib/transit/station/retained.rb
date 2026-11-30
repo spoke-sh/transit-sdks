@@ -46,8 +46,8 @@ module Transit
           def initialize(data)
             @data = Values.text(data,16384)
             action = JSON.parse(@data).fetch('action')
-            @cancelling = action == 'cancel' || (action.is_a?(Hash) && action.keys == ['cancel'])
-            raise ArgumentError, 'Invalid retained request' unless @cancelling || action == 'status' || (action.is_a?(Hash) && action.keys == ['read'])
+            raise ArgumentError, 'Invalid retained request' unless action.is_a?(Hash) && action.size == 1 && %w[read status cancel].include?(action.keys.first)
+            @cancelling = action.key?('cancel')
             freeze
           end
           def cancelling? = @cancelling

@@ -211,10 +211,10 @@ transit_sdk_error transit_retained_send(transit_retained_client *client, transit
         client->worker.run([&] {
             const auto work = ld::parse(saved, signed_limit);
             const auto &action = work.at("action");
-            const auto &kind = action.kind == Json::Kind::String ? action.string() : action.variant().first;
+            const auto &kind = action.variant().first;
             const bool cancel = kind == "cancel";
-            const bool status = action.kind == Json::Kind::String && kind == "status";
-            require(status || cancel || (action.kind == Json::Kind::Object && kind == "read"), "retained-signed-action");
+            const bool status = kind == "status";
+            require(status || cancel || kind == "read", "retained-signed-action");
             const auto serialized = std::string(reinterpret_cast<const char *>(saved.data), saved.size);
             const auto reply = client->request("send", Json::string(serialized), cancel);
             if (cancel || status) {

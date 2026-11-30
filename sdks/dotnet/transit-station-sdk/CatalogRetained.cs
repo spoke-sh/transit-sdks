@@ -50,9 +50,7 @@ public static partial class Catalog
         private RetainedWork(string saved,bool cancelling) { Data=saved; Cancelling=cancelling; }
         public static RetainedWork Restore(string saved) {
             var action=ParseSaved(V.Text(saved,16384))["action"];
-            if (action is JsonValue && V.String(action) == "cancel") return new(saved,true);
-            if (action is JsonValue && V.String(action) == "status") return new(saved,false);
-            if (action is not JsonObject o || o.Count != 1 || !(o.ContainsKey("read") || o.ContainsKey("cancel"))) throw new ArgumentException("Invalid retained operation");
+            if (action is not JsonObject o || o.Count != 1 || !(o.ContainsKey("read") || o.ContainsKey("status") || o.ContainsKey("cancel"))) throw new ArgumentException("Invalid retained operation");
             return new(saved,o.ContainsKey("cancel"));
         }
     }

@@ -81,8 +81,7 @@ execute(Request,#state{bridge=Bridge}=State) ->
             {#{<<"cancel">>=>#{<<"slot">>=>Slot,<<"database">>=>maps:get(<<"database">>,Authority)}},false};
         {send,Saved} ->
             Cancelled=case maps:get(<<"action">>,json(Saved)) of
-                <<"status">> -> false;
-                <<"cancel">> -> true;
+                #{<<"status">>:=_}=Tag when map_size(Tag)=:=1 -> false;
                 #{<<"cancel">>:=_}=Tag when map_size(Tag)=:=1 -> true;
                 #{<<"read">>:=_}=Tag when map_size(Tag)=:=1 -> false
             end,

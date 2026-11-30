@@ -58,10 +58,8 @@ public final class Retained {
         public String save() { return data; }
         public static Prepared restore(String saved) {
             var action = parseSaved(text(saved, 16384)).get("action");
-            if (action != null && action.isJsonPrimitive() && "cancel".equals(string(action))) return new Prepared(saved,true);
-            if (action != null && action.isJsonPrimitive() && "status".equals(string(action))) return new Prepared(saved,false);
             String key = tag(object(action));
-            if (!Set.of("read","cancel").contains(key)) throw new IllegalArgumentException("Unknown retained operation");
+            if (!Set.of("read","status","cancel").contains(key)) throw new IllegalArgumentException("Unknown retained operation");
             return new Prepared(saved, key.equals("cancel"));
         }
     }
