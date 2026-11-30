@@ -27,7 +27,8 @@ defmodule Transit.Station.Sdk.Retained do
   def prepare_read_pair(client, first, second, cursor),
     do: result(:transit_retained.prepare_read_pair(client, first, second, cursor))
 
-  def prepare_status(client, references), do: result(:transit_retained.prepare_status(client, references))
+  def prepare_status(client, references),
+    do: result(:transit_retained.prepare_status(client, references))
 
   def prepare_cancel(client, reference),
     do: result(:transit_retained.prepare_cancel(client, reference))
