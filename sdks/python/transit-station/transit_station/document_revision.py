@@ -32,11 +32,13 @@ def _check_target(raw: object, connection: v.Connection) -> dict[str, Any]:
 
 
 def _request(raw: object, connection: v.Connection, principal: int) -> dict[str, Any]:
-    obj = v._object(raw, 'target operation from_revision through_revision max_steps max_bytes collection')
+    obj = v._object(raw, 'target operation from_revision through_revision expected max_steps max_bytes collection')
     target_value = _check_target(obj['target'], connection)
     original = c._owner(obj['operation'], connection, principal)
     revision = v._decimal(obj['from_revision'])
     if v._decimal(obj['through_revision']) != revision: raise ValueError('Expected a single Document revision')
+    if obj['expected'] is not None and v._position(obj['expected']).next_lsn == 0:
+        raise ValueError('Expected an accepted Document position')
     c._u32(obj['max_steps'])
     c._u32(obj['max_bytes'])
     if obj['collection'] is not None:
@@ -54,7 +56,7 @@ class Acquisition(c._Owned):
 
 def prepare(connection: v.Connection, principal: int, declaration: d.Declaration, partition: int,
             document: bytes, revision: int, operation: int, max_steps: int, max_bytes: int,
-            collection: c.Receipt | None) -> Acquisition:
+            collection: c.Receipt | None, expected: v.Position | None = None) -> Acquisition:
     selected = target(connection, declaration, partition, document)
     parent = None
     if collection is not None:
@@ -63,7 +65,7 @@ def prepare(connection: v.Connection, principal: int, declaration: d.Declaration
         parent = c._handle(received)
     identity = dict(scope=connection.scope._wire(), principal=principal, operation=str(v._wide(operation)))
     request = dict(target=selected, operation=identity, from_revision=str(v._wide(revision)), through_revision=str(revision),
-                   max_steps=max_steps, max_bytes=max_bytes, collection=parent)
+                   expected=None if expected is None else expected._wire(), max_steps=max_steps, max_bytes=max_bytes, collection=parent)
     return Acquisition(encode(dict(connection=connection._wire(principal), request=request)).decode())
 
 
@@ -78,6 +80,7 @@ class Receipt(c._Owned):
         revision = v._decimal(receipt['through_revision'])
         if (cut.document.hex() != selected['document'] or revision != v._decimal(request['from_revision']) or
             not cut.retained_from <= revision <= cut.revision or (request['collection'] is not None and revision != cut.revision) or
+            (request['expected'] is not None and v._position(request['expected']) != cut.accepted) or
             cut.accepted.partition != accepted.partition or accepted.next_lsn <= cut.accepted.next_lsn):
             raise ValueError('Changed Document revision cut')
         v._content(receipt['source'])

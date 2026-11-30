@@ -7,6 +7,7 @@ import { integer } from "@transit/client/internal";
 import contract from "./contract.json" with { type: "json" };
 import {
   checked,
+  type Position,
   definition,
   digest,
   interpretation,
@@ -78,6 +79,7 @@ function request(value: Request, connection: Connection) {
     value.from_revision !== value.through_revision ||
     nativeWide(value.from_revision) === 0n ||
     !same(value.operation, owner(nativeWide(value.operation.operation), connection)) ||
+    (value.expected !== null && position(value.expected).nextLsn === 0n) ||
     value.max_steps < 1 ||
     value.max_bytes < 1 ||
     value.collection !== null
@@ -169,6 +171,8 @@ export class RevisionPin {
       receipt.through_revision !== receipt.request.from_revision ||
       revision < at.retainedFrom ||
       revision > at.revision ||
+      (receipt.request.expected !== null &&
+        !same(receipt.request.expected, receipt.cut.accepted)) ||
       receipt.cut.accepted.partition !== receipt.accepted.partition ||
       nativeWide(receipt.accepted.next_lsn) <= at.position.nextLsn ||
       !nativeWide(receipt.source.bytes)
@@ -203,6 +207,7 @@ export function prepare(
   revision: bigint,
   operation: bigint,
   budget: { maxSteps: number; maxBytes: number },
+  frontier?: Position,
 ) {
   const selected = positive(revision).toString();
   return RevisionOperation.restore(
@@ -214,6 +219,13 @@ export function prepare(
           operation: owner(operation, connection),
           from_revision: selected,
           through_revision: selected,
+          expected:
+            frontier === undefined
+              ? null
+              : {
+                  partition: positive(frontier.partition).toString(),
+                  next_lsn: positive(frontier.nextLsn).toString(),
+                },
           max_steps: integer(budget.maxSteps, "read steps", 1, 0xffffffff),
           max_bytes: integer(budget.maxBytes, "read bytes", 1, 0xffffffff),
           collection: null,

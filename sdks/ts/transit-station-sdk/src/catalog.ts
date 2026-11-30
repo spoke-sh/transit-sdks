@@ -2151,6 +2151,7 @@ export class Client {
     revisionId: bigint,
     operation: bigint,
     budget: { maxSteps: number; maxBytes: number },
+    frontier?: Position,
   ) {
     return revision.prepare(
       this.documentConnection(),
@@ -2160,6 +2161,7 @@ export class Client {
       revisionId,
       operation,
       budget,
+      frontier,
     );
   }
   prepareDocumentRevisionRelease(pin: revision.RevisionPin, operation: bigint) {

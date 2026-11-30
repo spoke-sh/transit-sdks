@@ -648,10 +648,10 @@ class Client:
 
     def prepare_document_revision(self, declaration: documents.Declaration, partition: int, document: bytes,
                                   selected_revision: int, operation: int, *, max_steps: int, max_bytes: int,
-                                  parent: collection.Receipt | None = None) -> revision.Acquisition:
+                                  parent: collection.Receipt | None = None, expected: Position | None = None) -> revision.Acquisition:
         queries = self._queries
         return revision.prepare(queries.connection, queries.principal, declaration, partition, document,
-                                selected_revision, operation, max_steps, max_bytes, parent)
+                                selected_revision, operation, max_steps, max_bytes, parent, expected)
 
     def acquire_document_revision(self, original: revision.Acquisition, *, inspect_only: bool = False) -> revision.Receipt | None:
         return self._call(self._queries.acquire_document_revision(original, inspect_only))
@@ -901,10 +901,10 @@ class AsyncClient:
 
     def prepare_document_revision(self, declaration: documents.Declaration, partition: int, document: bytes,
                                   selected_revision: int, operation: int, *, max_steps: int, max_bytes: int,
-                                  parent: collection.Receipt | None = None) -> revision.Acquisition:
+                                  parent: collection.Receipt | None = None, expected: Position | None = None) -> revision.Acquisition:
         queries = self._owner._queries
         return revision.prepare(queries.connection, queries.principal, declaration, partition, document,
-                                selected_revision, operation, max_steps, max_bytes, parent)
+                                selected_revision, operation, max_steps, max_bytes, parent, expected)
 
     async def acquire_document_revision(self, original: revision.Acquisition, *, inspect_only: bool = False) -> revision.Receipt | None:
         return await self._call(self._owner._queries.acquire_document_revision(original, inspect_only))
