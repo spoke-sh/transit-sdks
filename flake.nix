@@ -1,7 +1,7 @@
 {
   description = "Transit SDK language toolchains and pinned runtime inputs";
 
-  inputs.transit.url = "github:spoke-sh/transit/42de95cb5924c416b15bf9e5d5bd55ab8aed681a";
+  inputs.transit.url = "github:spoke-sh/transit/9890770cc2d4b489e2ec99048779d4289bd4e21b";
   inputs.nixpkgs.follows = "transit/nixpkgs";
 
   outputs =
