@@ -16,9 +16,23 @@ const client = await retained.Client.open(
 );
 try {
   let output;
-  if (value.signed) {
-    const reply = await client.send(retained.Prepared.restore(value.signed));
-    output =
+  if (value.action === "prepare_revision") {
+    const ids = Object.fromEntries(Object.entries(value.operations).map(([k, id]) => [k, BigInt(id)]));
+    const work = await client.prepareRevision(JSON.stringify(value.queue), JSON.stringify(value.source), value.sql,
+      [{kind: "boolean", value: true}], ids);
+    const ref = work.reference;
+    output = {saved: work.saved, reference: {slot: JSON.parse(ref.slot), kind: ref.kind, authority: {
+      database: ref.database.toString(), schema: ref.schema.toString(), table: ref.objectId.toString()
+    }}};
+  } else if (value.signed) {
+    let reply;
+    try {
+      reply = await client.send(retained.Prepared.restore(value.signed));
+    } catch (error) {
+      if (!value.awaiting_job || !["QueryNotFound", "NotFound"].includes(error.code)) throw error;
+      output = {pending: true};
+    }
+    if (reply !== undefined) output =
       typeof reply === "string"
         ? { phase: reply }
         : {
@@ -39,7 +53,7 @@ try {
       BigInt(a.database),
       BigInt(a.schema),
       BigInt(a.table),
-      "table",
+      value.reference.kind ?? "table",
     );
     const c = value.cursor;
     const cursor = c
@@ -47,7 +61,11 @@ try {
       : new retained.Cursor();
     const b = value.reference.secondary;
     let work;
-    if (value.action === "cancel") {
+    if (value.action === "publish_revision") {
+      const receipt = await client.publishRevision(new retained.RevisionPublication(value.saved, ref));
+      output = {operation: receipt.operation.toString(), first: receipt.first.toString(), next: receipt.next.toString(),
+        accepted: {partition: receipt.accepted.partition.toString(), next_lsn: receipt.accepted.nextLsn.toString()}};
+    } else if (value.action === "cancel") {
       work = await client.prepareCancel(ref);
     } else if (b) {
       const second = new retained.Reference(
@@ -61,7 +79,7 @@ try {
     } else {
       work = value.action === "status" ? await client.prepareStatus(ref) : await client.prepareRead(ref, cursor);
     }
-    output = { signed: work.data };
+    if (work) output = { signed: work.data };
   }
   console.log(JSON.stringify(output));
 } finally {

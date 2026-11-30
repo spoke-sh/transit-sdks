@@ -5,6 +5,8 @@ from pathlib import Path
 import shutil
 import subprocess
 import sys
+import time
+from query.arrow.fuze_logical_arrow import arrow_cell, read_stream
 from sdk.direct_sdk_catalog import c_application, install_c, install_beam, install_dotnet, install_java, install_node, install_python, install_ruby, install_rust
 from sdk.paths import ROOT
 from sdk.sdk_scenarios import check
@@ -129,6 +131,33 @@ def exercise(packages, endpoint, profile, seed):
         for index in range(len(programs)):
             assert invoke(index, **cancel) == dict(phase='complete')
             cancellations += 1
+    declarations = json.loads(Path(f'{profile}.revision-declarations').read_bytes())
+    for first, second in ((0, 1), (1, 0)):
+        base = 95000 + first * 10
+        operations = {key: str(base + i) for i, key in enumerate(('job', 'pin', 'release', 'append'))}
+        frozen = invoke(first, action='prepare_revision', **declarations, operations=operations,
+                        sql='SELECT count(*) FROM expanded_notes WHERE enabled = $1')
+        receipt = invoke(second, action='publish_revision', **frozen)
+        assert receipt == invoke(first, action='publish_revision', **frozen)
+        assert receipt['operation'] == operations['append'] and int(receipt['next']) == int(receipt['first']) + 1
+        reference = frozen['reference']
+        deadline = time.monotonic() + 60
+        while True:
+            reply = invoke(first, awaiting_job=True, **invoke(second, action='status', reference=reference))
+            if reply.get('phase') == 'complete':
+                break
+            assert (reply == dict(pending=True) or reply == dict(phase='running')) and time.monotonic() < deadline, reply
+            time.sleep(.1)
+        rows, cursor = [], None
+        for _ in range(2):
+            page = invoke(second, **invoke(first, action='read', reference=reference, cursor=cursor))
+            _, batches = read_stream(base64.b64decode(page['arrow'], validate=True))
+            rows.extend(arrow_cell(batch.column(0), i, {'uint64': {}}) for batch in batches for i in range(batch.num_rows))
+            cursor = page['cursor']
+            if cursor['done']:
+                assert page['total'] == '1'
+                break
+        assert rows == [bytes([3]) + (2).to_bytes(8, 'little')] and cursor['done']
     observed_original = [result for result in decoded if result[0] == 'original']
     check('query-abi', {
         'rows': min(rows for _, rows, _ in observed_original),

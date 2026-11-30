@@ -4,7 +4,8 @@ import json
 from pathlib import Path
 import sys
 from transit_client import ResourceRef
-from transit_station import catalog, retained
+from transit_client.errors import TransitError
+from transit_station import catalog, logical, retained
 
 
 def main():
@@ -16,8 +17,20 @@ def main():
                                     resource['audience'], int(resource['branch']), resource['role'])
     with retained.Client(config['url'], resource['principal'], Path(config['seed']), connection,
                          config['result'], timeout_ms=30000) as client:
+        if value.get('action') == 'prepare_revision':
+            operations = retained.RevisionOperations(**{k: int(v) for k, v in value['operations'].items()})
+            work = client.prepare_revision(json.dumps(value['queue']), json.dumps(value['source']), value['sql'],
+                                           (logical.Atom('boolean', True),), operations)
+            ref = work.reference
+            return dict(saved=work.saved, reference=dict(slot=json.loads(ref.slot), kind=ref.kind, authority=dict(
+                database=str(ref.database), schema=str(ref.schema), table=str(ref.object_id))))
         if 'signed' in value:
-            reply = client.send(retained.Prepared(value['signed']))
+            try:
+                reply = client.send(retained.Prepared(value['signed']))
+            except TransitError as error:
+                if value.get('awaiting_job') and error.code in ('QueryNotFound', 'NotFound'):
+                    return dict(pending=True)
+                raise
             if isinstance(reply, str):
                 return dict(phase=reply)
             cursor = reply.cursor
@@ -27,7 +40,11 @@ def main():
                                     done=cursor.done, basis=cursor.basis.hex(), schema=cursor.schema.hex()))
         auth = value['reference']['authority']
         reference = retained.Reference(json.dumps(value['reference']['slot']), int(auth['database']),
-                                       int(auth['schema']), int(auth['table']), 'table')
+                                       int(auth['schema']), int(auth['table']), value['reference'].get('kind', 'table'))
+        if value['action'] == 'publish_revision':
+            receipt = client.publish_revision(retained.RevisionPublication(value['saved'], reference))
+            return dict(operation=str(receipt.operation), first=str(receipt.first), next=str(receipt.next),
+                        accepted=dict(partition=str(receipt.accepted.partition), next_lsn=str(receipt.accepted.next_lsn)))
         if value['action'] == 'cancel':
             return dict(signed=client.prepare_cancel(reference).data)
         current = value.get('cursor')
