@@ -425,7 +425,7 @@ end
 defmodule Transit.Station.Sdk.Catalog do
   @moduledoc "Direct Table lifecycle, original recovery and explicitly owned retained metadata."
   alias Transit.Client
-  alias Transit.Station.Sdk.{Logical, Runner}
+  alias Transit.Station.Sdk.Logical
 
   alias __MODULE__.{
     Scope,
@@ -635,7 +635,7 @@ defmodule Transit.Station.Sdk.Catalog do
         %Connection{} = connection,
         service_url \\ nil
       ) do
-    with :ok <- Runner.compatible(),
+    with :ok <- Transit.Station.Sdk.compatible(),
          do:
            request(fn ->
              :transit_catalog.open(

@@ -2,7 +2,7 @@
 -module(transit_station_bridge).
 -include("transit_station_sdk.hrl").
 -export([local/1, close/1, catalog/4, catalog_call/3, query/4, retained/4, unified_query/3,
-         behavior/3, capture/2, replay/2, frame/3, http_codec/2, grpc_codec/2, document_codec/2, unified_codec/2]).
+         behavior/3, capture/2, replay/2, http_codec/2, grpc_codec/2, document_codec/2, unified_codec/2]).
 -export([codec/3, open/2, execute/2, evidence/1]).
 -record(bridge, {port}).
 local(Override) -> create(#{<<"local_codec">> => true}, Override).
@@ -64,13 +64,6 @@ catalog_call(#bridge{port=Port},Action,Mutation) ->
     transit_sdk_port:request(Port,#{<<"catalog">>=>Action},catalog,Mutation,<<"CatalogResult">>,
         {transit_sdk_port:limit(Port,<<"catalog_line_bytes">>),96}).
 close(#bridge{port = Port}) -> transit_sdk_port:close(Port).
-frame(#bridge{port=Port}, Value, Codec) ->
-    Bound = transit_sdk_port:limit(Port, <<"frame_payload_bytes">>),
-    Payload = transit_station_value:encode(Codec, Value, Bound),
-    Result = transit_sdk_port:request(Port, #{<<"frame">> => #{<<"kind">> => 1, <<"correlation">> => <<"0">>,
-             <<"payload">> => transit_sdk_value:hex(Payload)}}, frame, false, undefined),
-    transit_sdk_value:unhex(Result, Bound + 13).
-
 %% A local codec does not establish a signed database connection.
 codec(Override,Kind,Action) ->
     case transit_sdk_worker:open(?MODULE,Override,false) of

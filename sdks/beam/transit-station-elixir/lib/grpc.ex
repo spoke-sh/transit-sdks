@@ -25,46 +25,21 @@ defmodule Transit.Station.Sdk.Grpc.Rejected do
   defstruct [:reason, :diagnostic]
 end
 
-defmodule Transit.Station.Sdk.Grpc.Part do
-  @enforce_keys [:kind, :data, :complete]
-  @derive {Inspect, only: [:kind, :complete]}
-  defstruct [:kind, :data, :complete]
-end
-
 defmodule Transit.Station.Sdk.Grpc.Released do
   @enforce_keys [:resource, :exchange]
   defstruct [:resource, :exchange]
 end
 
-defmodule Transit.Station.Sdk.Grpc.Reader do
-  @enforce_keys [:native]
-  @derive {Inspect, only: []}
-  defstruct [:native]
-
-  def read(%__MODULE__{native: native}) do
-    case :transit_grpc.read(native) do
-      {:ok, {part, next}} ->
-        {:ok, {Transit.Station.Sdk.Grpc.convert(part), %__MODULE__{native: next}}}
-
-      error ->
-        Transit.Client.convert(error)
-    end
-  end
-
-  def complete?(%__MODULE__{native: native}), do: :transit_grpc.complete(native)
-  def close(%__MODULE__{native: native}), do: Transit.Client.convert(:transit_grpc.close(native))
-end
-
 defmodule Transit.Station.Sdk.Grpc do
   alias Transit.Client
-  alias Transit.Station.Sdk.{Runner, Turn, Value}
-  alias __MODULE__.{Method, Request, Prepared, Outcome, Rejected, Released, Part, Reader}
+  alias Transit.Station.Sdk.Value
+  alias __MODULE__.{Method, Request, Prepared, Outcome, Rejected, Released}
 
   def literal(value), do: {:literal, value}
   def secret(binding, version), do: {:secret, binding, version}
 
   def method(descriptor, path, native_host \\ nil) do
-    with :ok <- Runner.compatible() do
+    with :ok <- Transit.Station.Sdk.compatible() do
       result(:transit_grpc.method(descriptor, path, Value.optional(native_host)))
     end
   end
@@ -76,7 +51,7 @@ defmodule Transit.Station.Sdk.Grpc do
         messages,
         options
       ) do
-    with :ok <- Runner.compatible() do
+    with :ok <- Transit.Station.Sdk.compatible() do
       result(
         :transit_grpc.prepare(
           Client.native(resource),
@@ -95,58 +70,10 @@ defmodule Transit.Station.Sdk.Grpc do
   end
 
   def decode_reply(realm, bytes, native_host \\ nil) do
-    with :ok <- Runner.compatible() do
+    with :ok <- Transit.Station.Sdk.compatible() do
       result(:transit_grpc.decode_reply(realm, bytes, Value.optional(native_host)))
     end
   end
-
-  def stage(%Turn{native: turn}, %Prepared{} = request),
-    do: Client.convert(:transit_grpc.stage(turn, prepared(request)))
-
-  def call(%Turn{native: turn}, peer, %Prepared{} = request),
-    do: Client.convert(:transit_grpc.call(turn, Client.native(peer), prepared(request)))
-
-  def release(%Turn{native: turn}, peer, resource, exchange),
-    do:
-      Client.convert(
-        :transit_grpc.release(turn, Client.native(peer), Client.native(resource), exchange)
-      )
-
-  def diagnostic(runner, %Outcome{} = outcome, kind \\ :capture_failure) do
-    case :transit_grpc.diagnostic(runner, outcome(outcome), kind) do
-      {:ok, :null} -> {:ok, nil}
-      result -> Client.convert(result)
-    end
-  end
-
-  def open(runner, %Outcome{} = outcome, policy \\ :captured) do
-    case :transit_grpc.open(runner, outcome(outcome), policy) do
-      {:ok, reader} -> {:ok, %Reader{native: reader}}
-      error -> Client.convert(error)
-    end
-  end
-
-  def retry(%Turn{native: turn}, peer, %Outcome{} = parent, %Prepared{} = request),
-    do:
-      Client.convert(
-        :transit_grpc.retry(
-          turn,
-          Client.native(peer),
-          outcome(parent),
-          prepared(request)
-        )
-      )
-
-  defp outcome(%Outcome{} = value),
-    do:
-      {:transit_grpc_outcome, value.phase, Client.native(value.resource), value.exchange,
-       value.effect, value.attempt, Value.optional(value.status), Value.optional(value.reference),
-       value.diagnostic}
-
-  defp prepared(%Prepared{} = value),
-    do:
-      {:transit_grpc_prepared, Client.native(value.resource), value.namespace, value.reference,
-       value.metadata, value.batch}
 
   defp result({:ok, value}), do: {:ok, convert(value)}
   defp result(error), do: Client.convert(error)
@@ -184,9 +111,4 @@ defmodule Transit.Station.Sdk.Grpc do
 
   def convert({:transit_grpc_released, resource, exchange}),
     do: %Released{resource: Client.convert(resource), exchange: exchange}
-
-  def convert({:transit_grpc_part, kind, data, complete}),
-    do: %Part{kind: kind, data: data, complete: complete}
-
-  def convert(:done), do: :done
 end

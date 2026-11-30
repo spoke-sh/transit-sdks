@@ -4,7 +4,7 @@ defmodule Transit.Station.Sdk.Retained do
   alias Transit.Station.Sdk.Catalog
 
   def open(config, credential, connection, result_url) do
-    with :ok <- Transit.Station.Sdk.Runner.compatible() do
+    with :ok <- Transit.Station.Sdk.compatible() do
       result(
         :transit_retained.open(
           Client.native(config),

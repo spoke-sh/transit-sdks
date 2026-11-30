@@ -1,10 +1,8 @@
 %% Public owned RPC values; shared Zig owns encoding, publication and replay.
 -module(transit_grpc).
 -include("transit_station_sdk.hrl").
--export([method/2, method/3, prepare/5, prepare/6, decode_reply/2, decode_reply/3, stage/2, call/3,
-         release/4, retry/4, diagnostic/2, diagnostic/3, open/2, open/3, read/1, complete/1, close/1, part/2]).
--export_type([reader/0, metadata_value/0]).
--opaque reader() :: {transit_grpc_reader, transit_station_sdk:runner(), pos_integer(), non_neg_integer(), boolean()}.
+-export([method/2, method/3, prepare/5, prepare/6, decode_reply/2, decode_reply/3]).
+-export_type([metadata_value/0]).
 -type metadata_value() :: {literal, binary()} | {secret, binary(), pos_integer()}.
 method(Descriptor, Path) -> method(Descriptor, Path, undefined).
 method(Descriptor, Path, Override) -> transit_sdk_value:protect(fun() ->
@@ -59,65 +57,3 @@ decode_reply(Realm, Bytes, Override) -> transit_sdk_value:protect(fun() ->
     end end).
 known(Value, Allowed) ->
     case [Atom || Atom <- Allowed, atom_to_binary(Atom, utf8) =:= Value] of [Result] -> Result; _ -> transit_sdk_value:fail(incompatible_native, grpc_enum) end.
-scope(Turn, #transit_grpc_prepared{resource = #transit_resource{realm = Realm, resource = Resource}}) ->
-    #{process := #transit_process{realm = Realm}, event := #{<<"resource">> := Resource}, bridge := Bridge} = transit_turn:data(Turn),
-    case maps:get(<<"grpc_requests">>, transit_station_bridge:caps(Bridge)) of true -> ok; false -> transit_sdk_value:fail(unsupported_capability, grpc_requests) end.
-stage(Turn, #transit_grpc_prepared{reference = Reference, metadata = Metadata, batch = Batch} = Request) -> transit_turn:access(Turn, false, fun() ->
-    scope(Turn, Request),
-    Result = transit_turn:raw(Turn, #{<<"grpc_stage">> => #{<<"reference">> => transit_sdk_value:hex(transit_sdk_value:bytes(Reference, 145)),
-        <<"metadata">> => transit_sdk_value:hex(transit_sdk_value:bytes(Metadata, 8192)), <<"batch">> => transit_sdk_value:hex(transit_sdk_value:bytes(Batch, 65544))}}),
-    transit_sdk_value:boolean(maps:get(<<"staged">>, Result)) end).
-call(Turn, Peer, #transit_grpc_prepared{reference = Reference} = Request) -> transit_turn:access(Turn, false, fun() ->
-    scope(Turn, Request),
-    Result = transit_turn:raw(Turn, #{<<"grpc_call">> => #{<<"pid">> => transit_turn:peer(Turn, Peer), <<"reference">> => transit_sdk_value:hex(transit_sdk_value:bytes(Reference, 145))}}),
-    positive(transit_sdk_value:wide(maps:get(<<"correlation">>, Result))) end).
-release(Turn, Peer, Capture, Exchange) -> transit_turn:access(Turn, false, fun() ->
-    #{process := #transit_process{realm = Realm}, bridge := Bridge} = transit_turn:data(Turn),
-    Resource = case Capture of #transit_resource{realm = Realm, resource = Id} -> transit_sdk_value:counter(Id);
-        _ -> transit_sdk_value:fail(invalid_argument, grpc_release_resource) end,
-    positive(Exchange),
-    case maps:get(<<"grpc_release">>, transit_station_bridge:caps(Bridge), false) of
-        true -> ok; false -> transit_sdk_value:fail(unsupported_capability, grpc_release) end,
-    Result = transit_turn:raw(Turn, #{<<"grpc_release">> => #{<<"pid">> => transit_turn:peer(Turn, Peer),
-        <<"resource">> => Resource, <<"exchange">> => integer_to_binary(Exchange)}}),
-    positive(transit_sdk_value:wide(maps:get(<<"correlation">>, Result))) end).
-retry(Turn, Peer, Parent, #transit_grpc_prepared{reference = Reference} = Request) -> transit_turn:access(Turn, false, fun() ->
-    scope(Turn, Request),
-    #{process := #transit_process{realm = Realm}, bridge := Bridge} = transit_turn:data(Turn),
-    {Resource, Exchange} = case Parent of
-        #transit_grpc_outcome{resource = #transit_resource{realm = Realm, resource = Id}, exchange = ParentId} -> {transit_sdk_value:counter(Id), positive(ParentId)};
-        _ -> transit_sdk_value:fail(invalid_argument, grpc_followup_parent) end,
-    case maps:get(<<"grpc_followup">>, transit_station_bridge:caps(Bridge), false) of
-        true -> ok; false -> transit_sdk_value:fail(unsupported_capability, grpc_followup) end,
-    Result = transit_turn:raw(Turn, #{<<"grpc_followup">> => #{<<"pid">> => transit_turn:peer(Turn, Peer), <<"resource">> => Resource,
-        <<"parent">> => integer_to_binary(Exchange), <<"reference">> => transit_sdk_value:hex(transit_sdk_value:bytes(Reference, 145))}}),
-    positive(transit_sdk_value:wide(maps:get(<<"correlation">>, Result))) end).
-diagnostic(Runner, Outcome) -> diagnostic(Runner, Outcome, capture_failure).
-diagnostic(Runner, #transit_grpc_outcome{resource = #transit_resource{realm = Realm, resource = Resource}, exchange = Exchange}, Kind) ->
-    case transit_sdk_value:protect(fun() -> {transit_sdk_value:counter(Resource), positive(Exchange), transit_station_value:enum(Kind, [capture_failure, native_effect])} end) of
-        {ok, {Id, Ex, Selected}} -> transit_sdk_worker:invoke(Runner, {grpc, {diagnostic, Realm, Id, Ex, Selected}});
-        Error -> Error
-    end;
-diagnostic(_, _, _) -> {error, transit_sdk_value:error(invalid_argument, grpc_outcome)}.
-open(Runner, Outcome) -> open(Runner, Outcome, captured).
-open(Runner, #transit_grpc_outcome{phase = observed, resource = #transit_resource{realm = Realm}, reference = Reference}, Policy) ->
-    case transit_sdk_value:protect(fun() -> {transit_sdk_value:bytes(Reference, 256), transit_station_value:enum(Policy, [captured, require_unredacted])} end) of
-        {ok, {Ref, Mode}} -> case transit_sdk_worker:invoke(Runner, {grpc, {open, Realm, Ref, Mode}}) of
-            {ok, {Id, Step}} -> {ok, {transit_grpc_reader, Runner, Id, Step, false}};
-            Error -> Error end;
-        Error -> Error
-    end;
-open(_, _, _) -> {error, transit_sdk_value:error(invalid_argument, grpc_outcome)}.
-read({transit_grpc_reader, Runner, Id, Step, _}) ->
-    case transit_sdk_worker:invoke(Runner, {grpc, {next, Id, Step}}) of
-        {ok, {Part, Next, Complete}} -> {ok, {Part, {transit_grpc_reader, Runner, Id, Next, Complete}}};
-        Error -> Error
-    end.
-complete({transit_grpc_reader, _, _, _, Complete}) -> Complete.
-close({transit_grpc_reader, Runner, Id, _, _}) -> transit_sdk_worker:invoke(Runner, {grpc, {close, Id}}).
-part(#{<<"part">> := null}, true) -> {done, true};
-part(#{<<"part">> := #{<<"kind">> := Kind, <<"bytes">> := Bytes, <<"complete">> := Complete}}, _) ->
-    Part = #transit_grpc_part{kind = known(Kind, [request_metadata, request_batch, endpoint_policy, initial_metadata, response_message, response_body, half_close, trailers, timing, omission, completion]),
-        bytes = transit_sdk_value:unhex(Bytes, 256), complete = transit_sdk_value:boolean(Complete)},
-    {Part, Complete};
-part(_, _) -> transit_sdk_value:fail(incompatible_native, grpc_incomplete).

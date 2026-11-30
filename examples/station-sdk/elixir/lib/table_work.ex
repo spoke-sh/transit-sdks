@@ -1,17 +1,16 @@
 defmodule Transit.SdkExamples.TableWork do
   @moduledoc "Bounded application FIFO records, independent of native Table storage."
-  alias Transit.Station.Sdk.Key
   alias Transit.SdkExamples.{Initialize, Insert, Update, Delete, QueryServiceCodec}
   @max_input 9_007_199_254_740_991
   @initial 18_446_744_073_709_551_615
   def initial, do: @initial
-  def metadata, do: %Key{name: "table.queue", codec: Transit.SdkExamples.TableQueueCodec}
+  def metadata, do: "table.queue"
 
   def work_key(id),
-    do: %Key{name: key("table.work.", id), codec: Transit.SdkExamples.TableWorkCodec}
+    do: key("table.work.", id)
 
   def outcome_key(id),
-    do: %Key{name: key("table.done.", id), codec: Transit.SdkExamples.TableOutcomeCodec}
+    do: key("table.done.", id)
 
   defp key(prefix, id) when is_integer(id) and id > 0 and id <= @initial,
     do:

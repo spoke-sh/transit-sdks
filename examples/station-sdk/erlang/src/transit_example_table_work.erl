@@ -1,15 +1,14 @@
 %% Application queue records, independent of native Table storage.
 -module(transit_example_table_work).
--include_lib("transit_station_sdk/include/transit_station_sdk.hrl").
 -export([encode/2,decode/2,metadata/0,work_key/1,outcome_key/1,initial/0]).
 -define(MAX, 9007199254740991).
 -define(INITIAL, 18446744073709551615).
 initial() -> ?INITIAL.
-metadata() -> #transit_key{name= <<"table.queue">>,codec=transit_example_table_queue_codec}.
+metadata() -> <<"table.queue">>.
 work_key(Id) when is_integer(Id), Id > 0, Id =< ?INITIAL ->
-    #transit_key{name=key(<<"table.work.">>,Id),codec=transit_example_table_work_codec}.
+    key(<<"table.work.">>,Id).
 outcome_key(Id) when is_integer(Id), Id > 0, Id =< ?INITIAL ->
-    #transit_key{name=key(<<"table.done.">>,Id),codec=transit_example_table_outcome_codec}.
+    key(<<"table.done.">>,Id).
 key(Prefix,Id) -> Hex=string:lowercase(integer_to_binary(Id,16)),
     <<Prefix/binary,(binary:copy(<<"0">>,16-byte_size(Hex)))/binary,Hex/binary>>.
 encode(queue,{Head,Tail,Ready}) when is_integer(Head),is_integer(Tail),is_boolean(Ready),

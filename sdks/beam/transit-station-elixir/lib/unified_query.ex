@@ -267,7 +267,7 @@ defmodule Transit.Station.Sdk.UnifiedQuery do
   Persist Prepared.bytes before submit and retry identical bytes on uncertainty.
   """
   alias Transit.Client
-  alias Transit.Station.Sdk.{Runner, Value, Catalog, Logical}
+  alias Transit.Station.Sdk.{Value, Catalog, Logical}
 
   alias __MODULE__.{
     Column,
@@ -302,7 +302,7 @@ defmodule Transit.Station.Sdk.UnifiedQuery do
   }
 
   def prepare(source, %Plan{} = plan, %Budgets{} = budgets, native_host \\ nil) do
-    with :ok <- Runner.compatible(),
+    with :ok <- Transit.Station.Sdk.compatible(),
          do:
            result(
              :transit_unified_query.prepare(
@@ -315,7 +315,7 @@ defmodule Transit.Station.Sdk.UnifiedQuery do
   end
 
   def decode_arrow(columns, ipc, rows, native_host \\ nil) do
-    with :ok <- Runner.compatible(),
+    with :ok <- Transit.Station.Sdk.compatible(),
          do:
            result(
              :transit_unified_query.decode_arrow(
@@ -333,7 +333,7 @@ defmodule Transit.Station.Sdk.UnifiedQuery do
         %Connection{} = connection,
         tables \\ nil
       ) do
-    with :ok <- Runner.compatible(),
+    with :ok <- Transit.Station.Sdk.compatible(),
          do:
            result(
              :transit_unified_query.open(
