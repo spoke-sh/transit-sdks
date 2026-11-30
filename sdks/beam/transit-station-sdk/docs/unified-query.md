@@ -1,14 +1,16 @@
 # Unified state queries
 
+For typed queries over a retained Document revision, use the signed catalog
+requester. [Declared Documents](documents.md)
+
 Include `transit_unified_query.hrl` and call `transit_unified_query` for the explicit
-v1 KV/Table/accepted-Document profile. Public records are separate from generated
+v1 KV/Table profile. Public records are separate from generated
 wire schemas. Shared Zig owns validation, codecs, signed operations and query
 semantics; the Erlang SDK owns immutable values and a bounded native-port worker.
 
 Declare a `transit_unified_kv` with versioned key/value decoders, a
 `transit_unified_table` with its direct scope, service audience, branch, namespace,
-interpretation and full schema, or a `transit_unified_document` with an
-accepted reference and bounded projections. `prepare/3` takes this source, a
+interpretation and full schema. `prepare/3` takes this source, a
 `transit_unified_plan` and positive `transit_unified_budgets`. Ordered projection,
 `all`, `{state, Column, State}` and `{compare, Column, Op, Scalar}` predicates share
 one model. Predicates and parameters use the shared logical atoms, including
@@ -17,9 +19,7 @@ and `{binary, Binary}`. Integers retain their full 128-bit range. Table interpre
 an object ID alone does not bind a source definition.
 
 Result columns use full logical descriptors with explicit nullable/optional
-flags. Projections allow 128 columns and 255-byte UTF-8 output names. KV decoders
-and Document `transit_unified_decoder_column` projections retain their six
-scalar decoder types; Document projections remain bounded to eight columns.
+flags. Projections allow 128 columns and 255-byte UTF-8 output names. KV decoders admit six scalar types.
 
 `#transit_unified_predicate_program{instructions = Instructions}` composes one
 to 64 postfix instructions. `{atom, Predicate}` wraps one of the atoms above;
@@ -88,7 +88,7 @@ cancels durable work. Retain prepared bytes outside transient BEAM state wheneve
 recovery must survive process loss.
 
 `just bindings::unified-beam` builds installed Erlang/Elixir artifacts and exercises
-the signed Table schedule; an optional source selects KV or Document. The
+the signed Table schedule; an optional source selects KV. The
 [proof guide](https://github.com/spoke-sh/transit/blob/f769f960618e53ce10ab3f1c016dc9f489b237e3/tests/README.md) records measured qualifications.
 
 Connections accept an optional selected native role; omission uses the login role.
@@ -110,7 +110,7 @@ bundle or fingerprint. The returned bytes bind the original caller, role,
 credential epoch, exact source, executor, pin owner, query route and budgets.
 Storage operation, partition and WAL counters retain their full uint64 range;
 native principal identities retain the native counter bound. An already signed
-Table bundle rejects resealing. KV and Document bundles take no direct capture.
+Table bundle rejects resealing. KV bundles use the configured native source.
 
 Persist and recover the original bundle bytes unchanged, alongside every prepared
 command and receipt. Current authority is checked during progress and result

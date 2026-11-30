@@ -31,51 +31,15 @@ import type {
 export type Aggregate = "rows" | "count" | "sum" | "count_values";
 export type Comparison = "eq" | "ne" | "lt" | "le" | "gt" | "ge";
 
-export class DocumentReference {
-  readonly resource: ResourceRef;
-  readonly document: bigint;
-  readonly epoch: bigint;
-  readonly typeRevision: number;
-  readonly revision: bigint;
-  constructor(
-    resource: ResourceRef,
-    document: bigint,
-    epoch: bigint,
-    typeRevision: number,
-    revision: bigint,
-  ) {
-    if (!(resource instanceof ResourceRef) || !wide(document) || !wide(epoch))
-      throw new TypeError("Expected an exact Document resource, document and epoch");
-    this.resource = resource;
-    this.document = document;
-    this.epoch = epoch;
-    this.typeRevision = integer(typeRevision, "type revision", 1, 0xffffffff);
-    this.revision = wide(revision);
-    Object.freeze(this);
-  }
-}
-
 export type Type = Descriptor;
 export type Scalar = Atom;
 export type Cell = LogicalCell;
 export type State = Cell["state"];
 export type Column = Field;
 export type DecoderType = "int64" | "uint64" | "float64" | "boolean" | "utf8" | "binary";
-export interface DecoderColumn {
-  readonly name: string;
-  readonly type: DecoderType;
-}
 export interface Decoder {
   readonly type: DecoderType;
   readonly version?: number;
-}
-export interface Projection {
-  readonly column: DecoderColumn;
-  readonly path?: readonly string[];
-  readonly relative?: boolean;
-  readonly mode?: "scalar" | "text" | "element_counter" | "element_replica";
-  readonly textBytes?: number;
-  readonly textSteps?: number;
 }
 export type Source =
   | {
@@ -93,12 +57,6 @@ export type Source =
       readonly namespace: number;
       readonly interpretation: TableInterpretation;
       readonly schema: Schema;
-    }
-  | {
-      readonly kind: "document";
-      readonly reference: DocumentReference;
-      readonly expand?: readonly string[];
-      readonly projections: readonly Projection[];
     };
 /** Accepted direct declaration and full schema commitments. */
 export class TableInterpretation {
@@ -234,17 +192,8 @@ function fromColumn(value: WireColumn): Column {
     name: fieldName(value.name),
   });
 }
-function path(value: readonly string[]): string[] {
-  if (!Array.isArray(value) || value.length > 8)
-    throw new TypeError("Expected at most eight path components");
-  return value.map((name) => text(name, 64));
-}
 function resource(source: Source): ResourceRef {
-  return source.kind === "document"
-    ? source.reference.resource
-    : source.kind === "table"
-      ? source.scope.resource
-      : source.resource;
+  return source.kind === "table" ? source.scope.resource : source.resource;
 }
 function sourceWire(source: Source): WireSource {
   const id = resource(source);
@@ -303,36 +252,6 @@ function sourceWire(source: Source): WireSource {
             }),
             collations: schemaWire(source.schema).columns.map((column) => column.collation),
             semantics: schemaWire(source.schema).columns.map((column) => column.semantics),
-          },
-        },
-      };
-    }
-    case "document": {
-      const ref = source.reference;
-      if (!(ref instanceof DocumentReference))
-        throw new TypeError("Expected accepted Document reference");
-      return {
-        version: 1,
-        resource: id.resource,
-        source: {
-          document: {
-            reference: {
-              resource: id.resource,
-              document: ref.document.toString(),
-              epoch: ref.epoch.toString(),
-              type_revision: ref.typeRevision,
-              revision: ref.revision.toString(),
-            },
-            change_format: 1,
-            expand: source.expand === undefined ? null : path(source.expand),
-            projections: source.projections.map((v) => ({
-              column: { name: text(v.column.name, 32), type: v.column.type },
-              path: path(v.path ?? []),
-              relative: v.relative ?? false,
-              mode: v.mode ?? "scalar",
-              text_bytes: v.textBytes ?? 4096,
-              text_steps: v.textSteps ?? 4096,
-            })),
           },
         },
       };
@@ -673,7 +592,7 @@ export type InspectionDetails =
 export interface Inspection {
   readonly name: string;
   readonly resource: ResourceRef;
-  readonly sourceKind: "kv" | "table" | "document";
+  readonly sourceKind: "kv" | "table";
   readonly sourceDigest: Uint8Array;
   readonly schemaDigest: Uint8Array;
   readonly resourceRevision: number;
@@ -687,6 +606,7 @@ function inspection(
   if (
     value.version !== 1 ||
     value.scope !== "configured_source" ||
+    (value.source_kind !== "kv" && value.source_kind !== "table") ||
     value.resource !== expected.resource
   )
     throw new IncompatibleNative("Invalid SQL inspection scope");
@@ -740,7 +660,7 @@ export interface Manifest {
   readonly correlation: bigint;
   readonly policyRevision: bigint;
   readonly request: Uint8Array;
-  readonly sourceKind: "kv" | "table" | "document";
+  readonly sourceKind: "kv" | "table";
   readonly resource: ResourceRef;
   readonly cut: Cut;
   readonly sourceDigest: Uint8Array;
@@ -814,7 +734,7 @@ function page(value: WirePage, realm: number): Page {
     source = new ProcessRef(realm, m.source.table.worker);
     cut = Object.freeze({ kind: "table", commitment: digest(position.table) });
   } else {
-    if (!("native" in m.source) || !("native_revision" in position))
+    if (m.basis.cut.kind !== "kv" || !("native" in m.source) || !("native_revision" in position))
       throw new IncompatibleNative("Invalid native source cut");
     source = new ReadVersion(m.source.native.pid, m.source.native.input, m.source.native.index);
     cut = Object.freeze({

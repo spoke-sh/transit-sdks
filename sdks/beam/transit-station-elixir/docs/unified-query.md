@@ -1,14 +1,15 @@
 # Unified state queries
 
+For typed queries over a retained Document revision, use the signed catalog
+requester. [Declared Documents](documents.md)
+
 `Transit.Station.Sdk.UnifiedQuery` supplies structs and tagged results over the
 [public Erlang query API](../../transit-station-sdk/docs/unified-query.md).
-`KvSource`, `TableSource` and `DocumentSource` share `Plan`, `Budgets`, typed
+`KvSource` and `TableSource` share `Plan`, `Budgets`, typed
 projections and shared logical descriptors, atoms and cells. `TableSource` takes
 a direct catalog scope, service audience, branch, namespace, `TableInterpretation`
 and full schema. Result `Column` values carry nullable/optional flags,
-with up to 128 columns and 255-byte UTF-8 names. KV decoders and Document
-`DecoderColumn` projections retain their six scalar types and the eight-column
-Document projection limit. Source/plan semantics and binary codecs remain in
+with up to 128 columns and 255-byte UTF-8 names. KV decoders admit six scalar types. Source/plan semantics and binary codecs remain in
 shared Zig.
 
 ```elixir
@@ -100,7 +101,7 @@ bundle or fingerprint. The returned bytes bind the original caller, role,
 credential epoch, exact source, executor, pin owner, query route and budgets.
 Storage operation, partition and WAL counters retain their full uint64 range;
 native principal identities retain the native counter bound. An already signed
-Table bundle rejects resealing. KV and Document bundles take no direct capture.
+Table bundle rejects resealing. KV bundles use the configured native source.
 
 Persist and recover the original bundle bytes unchanged, alongside every prepared
 command and receipt. Current authority is checked during progress and result

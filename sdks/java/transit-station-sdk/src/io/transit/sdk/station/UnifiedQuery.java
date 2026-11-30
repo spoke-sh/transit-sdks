@@ -21,7 +21,7 @@ public final class UnifiedQuery {
     private static List<JsonElement> array(JsonElement v,int limit) {
         if(v==null || !v.isJsonArray() || v.getAsJsonArray().size()>limit)throw incompatible("query-array"); return v.getAsJsonArray().asList();
     }
-    private static JsonArray path(List<String> values) { JsonArray a=new JsonArray(); if(values.size()>8)throw new IllegalArgumentException("Query path exceeds eight names"); values.forEach(v -> a.add(text(v,64))); return a; }
+
     private static JsonObject local(JsonObject action,Path host) {
         try(Worker<Bridge,Void> worker=new Worker<>(() -> Bridge.local(host))) { return Worker.await(worker.submit(b -> b.unifiedCodec(action))); }
     }
@@ -42,22 +42,12 @@ public final class UnifiedQuery {
         JsonObject wire() { return Logical.fieldWire(new Logical.Field(name,type,nullable,optional,maxCharacters)); }
         static Column parse(JsonElement value) { var v=Logical.fieldFromWire(value); return new Column(v.name(),v.type(),v.nullable(),v.optional(),v.maxCharacters()); }
     }
-    public record DecoderColumn(String name,DecoderType type) {
-        public DecoderColumn { text(name,32); Objects.requireNonNull(type); }
-        JsonObject wire() { return obj("name",name,"type",UnifiedQuery.name(type)); }
-    }
     public record Decoder(DecoderType type,int version) {
         public Decoder(DecoderType type) { this(type,1); }
         public Decoder { Objects.requireNonNull(type); if(version<0 || version>255)throw new IllegalArgumentException("Expected decoder version byte"); }
         JsonObject wire() { return obj("version",version,"type",name(type)); }
     }
-    public enum ProjectionMode { SCALAR, TEXT, ELEMENT_COUNTER, ELEMENT_REPLICA }
-    public record Projection(DecoderColumn column,List<String> path,boolean relative,ProjectionMode mode,int textBytes,int textSteps) {
-        public Projection(DecoderColumn column,List<String> path) { this(column,path,false,ProjectionMode.SCALAR,4096,4096); }
-        public Projection { Objects.requireNonNull(column); path=List.copyOf(path); UnifiedQuery.path(path); Objects.requireNonNull(mode); if(textBytes<0 || textBytes>65535 || textSteps<0 || textSteps>65535)throw new IllegalArgumentException("Expected projection u16 budgets"); }
-        JsonObject wire() { return obj("column",column.wire(),"path",UnifiedQuery.path(path),"relative",relative,"mode",name(mode),"text_bytes",textBytes,"text_steps",textSteps); }
-    }
-    public sealed interface Source permits KvSource, TableSource, DocumentSource { ResourceRef resource(); }
+    public sealed interface Source permits KvSource, TableSource { ResourceRef resource(); }
     public record KvSource(ResourceRef resource,Bytes prefix,Decoder key,Decoder value) implements Source {
         public KvSource { Objects.requireNonNull(resource); Objects.requireNonNull(prefix); Objects.requireNonNull(key); Objects.requireNonNull(value); if(prefix.size()>32)throw new IllegalArgumentException("Query prefix exceeds 32 bytes"); }
     }
@@ -102,20 +92,6 @@ public final class UnifiedQuery {
             if (index < 0 || index > 255) throw new IllegalArgumentException("Invalid read-version index");
         }
     }
-    public record DocumentReference(ResourceRef resource, BigInteger document, BigInteger epoch,
-                                    long typeRevision, BigInteger revision) {
-        public DocumentReference {
-            Objects.requireNonNull(resource);
-            positive(document);
-            positive(epoch);
-            Catalog.u32(typeRevision);
-            u64(revision);
-        }
-    }
-    public record DocumentSource(DocumentReference reference,List<Projection> projections,Optional<List<String>> expand) implements Source {
-        public DocumentSource { Objects.requireNonNull(reference); projections=List.copyOf(projections); expand=expand.map(List::copyOf); expand.ifPresent(UnifiedQuery::path); if(projections.isEmpty() || projections.size()>8)throw new IllegalArgumentException("Expected 1..8 projections"); }
-        @Override public ResourceRef resource() { return reference.resource(); }
-    }
     private static JsonObject source(Source source) {
         JsonObject value=switch(source) {
             case KvSource v -> obj("kv",obj("prefix",hex(v.prefix()),"key",v.key().wire(),"value",v.value().wire()));
@@ -124,10 +100,6 @@ public final class UnifiedQuery {
                 JsonArray collations=new JsonArray(), semantics=new JsonArray(); v.schema().columns().forEach(c -> { collations.add(Logical.tag(c.collation())); semantics.add(obj("rounding",null,"metric",null,"timezone",null,"spatial",null)); });
                 yield obj("table",obj("scope",v.scope().wire(),"owner",v.audience(),"branch",v.branch().toString(),"namespace",v.namespace(),"object",v.schema().object().toString(),
                     "interpretation",v.interpretation().wire(),"row_type",Logical.typeWire(rowType),"collations",collations,"semantics",semantics));
-            }
-            case DocumentSource v -> {
-                var r=v.reference(); JsonArray projections=new JsonArray(); v.projections().forEach(p -> projections.add(p.wire()));
-                yield obj("document",obj("reference",obj("resource",r.resource().resource(),"document",r.document().toString(),"epoch",r.epoch().toString(),"type_revision",r.typeRevision(),"revision",r.revision().toString()),"change_format",1,"expand",v.expand().map(UnifiedQuery::path).orElse(null),"projections",projections));
             }
         };
         return obj("version",1,"resource",source.resource().resource(),"source",value);
@@ -278,7 +250,7 @@ public final class UnifiedQuery {
     public enum Observed { PENDING, COMMITTED, REJECTED }
     public record Observation(Observed state,Optional<Bytes> reason) {}
     public enum Control { CANCEL, RETIRE, COLLECT }
-    public enum SourceKind { KV, TABLE, DOCUMENT }
+    public enum SourceKind { KV, TABLE }
     public enum Finished { SOURCE_END, LIMIT }
     public sealed interface Retention permits NativeRetention, TableRetention {}
     public record NativeRetention(ReadVersion version) implements Retention { public NativeRetention { Objects.requireNonNull(version); } }
@@ -319,7 +291,7 @@ public final class UnifiedQuery {
             connection.wire(identity); this.connection=connection;
             worker=new Worker<>(() -> {
                 Bridge b=Bridge.query(config,identity,connection,tables);
-                try { JsonObject caps=object(b.unifiedQuery(obj("capabilities",obj()),false).get("capabilities")); if(number(caps.get("version"),1)!=1)throw incompatible("query-version"); for(String kind:List.of("kv","table","document"))if(!bool(caps.get(kind)))throw incompatible("query-source"); return b; }
+                try { JsonObject caps=object(b.unifiedQuery(obj("capabilities",obj()),false).get("capabilities")); if(number(caps.get("version"),1)!=1)throw incompatible("query-version"); for(String kind:List.of("kv","table"))if(!bool(caps.get(kind)))throw incompatible("query-source"); return b; }
                 catch(RuntimeException | Error error) { b.close(); throw error; }
             });
         }

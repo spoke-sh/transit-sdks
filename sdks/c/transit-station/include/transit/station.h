@@ -25,11 +25,6 @@ typedef struct transit_station_read_version { uint64_t pid, input; uint8_t index
 typedef enum transit_station_aggregate { TRANSIT_AGGREGATE_ROWS, TRANSIT_AGGREGATE_COUNT, TRANSIT_AGGREGATE_SUM, TRANSIT_AGGREGATE_COUNT_VALUES } transit_station_aggregate;
 typedef enum transit_station_comparison { TRANSIT_COMPARE_EQ, TRANSIT_COMPARE_NE, TRANSIT_COMPARE_LT, TRANSIT_COMPARE_LE, TRANSIT_COMPARE_GT, TRANSIT_COMPARE_GE } transit_station_comparison;
 typedef struct transit_station_unified_plan transit_station_unified_plan;
-typedef struct transit_station_document_reference {
-    transit_sdk_resource resource;
-    uint64_t document, epoch; uint32_t type_revision; uint64_t revision;
-} transit_station_document_reference;
-
 /* HTTP inputs are borrowed through preparation; the prepared request owns its
  * reference/metadata/body. Secret values never enter these structures. */
 typedef enum transit_station_http_method { TRANSIT_HTTP_GET, TRANSIT_HTTP_HEAD, TRANSIT_HTTP_POST, TRANSIT_HTTP_PUT, TRANSIT_HTTP_PATCH, TRANSIT_HTTP_DELETE, TRANSIT_HTTP_OPTIONS } transit_station_http_method;

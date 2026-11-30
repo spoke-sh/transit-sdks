@@ -1,5 +1,8 @@
 # Unified state queries
 
+For typed queries over a retained Document revision, use the signed catalog
+requester. [Declared Documents](DOCUMENTS.md)
+
 Include `transit/unified_query.hpp` and use
 `transit::sdk::station::unified`. The C++17 API composes the
 [public C SDK](../../../c/transit-station/docs/UNIFIED_QUERY.md); source validation,
@@ -19,13 +22,12 @@ auto command = client.prepare_next(namespace_id, bundle);
 
 The surrounding application supplies realm-scoped process/resource refs, the
 explicit credential and a durable positive namespace. `Source` is a variant of
-`KvSource`, `TableSource` and `DocumentSource`. `Plan` uses ordered projections,
+`KvSource` and `TableSource`. `Plan` uses ordered projections,
 `All`, `IsState`, typed `Compare` or `PredicateProgram`, an optional full-width limit and an explicit
 aggregate. `TableSource` owns its direct catalog scope, service audience, branch, namespace,
 `TableInterpretation` and full schema. `Column` uses `logical::Type` with
 nullable/optional flags. Result projections allow 128 columns and 255-byte UTF-8
-names. KV decoders and Document `DecoderColumn` projections retain their six
-scalar types and the eight-column Document projection limit. Unsupported decoder
+names. KV decoders admit six scalar types. Unsupported decoder
 versions, types and paths reject.
 
 `PredicateProgram` owns a vector of one to 64 `PredicateInstruction` values.
@@ -108,7 +110,7 @@ bundle or fingerprint. The returned bytes bind the original caller, role,
 credential epoch, exact source, executor, pin owner, query route and budgets.
 Storage operation, partition and WAL counters retain their full uint64 range;
 native principal identities retain the native counter bound. An already signed
-Table bundle rejects resealing. KV and Document bundles take no direct capture.
+Table bundle rejects resealing. KV bundles use the configured native source.
 
 Persist and recover the original bundle bytes unchanged, alongside every prepared
 command and receipt. Current authority is checked during progress and result
@@ -120,7 +122,7 @@ saved execution proof and cut, including after credential rotation, and grants n
 scan or query resumption. The worker commits this proof before remote closure.
 
 Manifest `source_kind` selects the `source` and `cut` unions: Tables use
-`source.table_worker` and `cut.table_commitment`; KV/Documents use
+`source.table_worker` and `cut.table_commitment`; KV uses
 `source.native_version` and `cut.native_revision`. A direct Table cut has no
 native resource revision. Verified result reads after pin closure still check
 current source and result authority.

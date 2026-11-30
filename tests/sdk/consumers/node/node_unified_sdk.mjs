@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import {readFile} from 'node:fs/promises';
 import readline from 'node:readline';
 import {Credential, ProcessRef, ResourceRef, TransitError} from '@transit/client';
-import {unified as q, DocumentReference, catalog, logical} from '@transit/station';
+import {unified as q, catalog, logical} from '@transit/station';
 
 const [mode, file] = process.argv.slice(2);
 const config = JSON.parse(await readFile(file, 'utf8'));
@@ -32,14 +32,6 @@ function wireType(value) {
   return {[kind]: {}};
 }
 function wireColumn(value) { return {...value, type: wireType(value.type)}; }
-async function reference(resource, document, epoch, revision) {
-  // Independent SDR1 fixture; decoding through the public API establishes shape.
-  const bytes = Buffer.alloc(40);
-  bytes.write('SDR1'); bytes.writeBigUInt64LE(BigInt(resource.resource), 4);
-  bytes.writeBigUInt64LE(document, 12); bytes.writeBigUInt64LE(epoch, 20);
-  bytes.writeUInt32LE(1, 28); bytes.writeBigUInt64LE(revision, 32);
-  return DocumentReference.decode(resource.realm, bytes);
-}
 function inspectedPredicate(value) {
   if (value === undefined) return {all: {}};
   if (value.kind === 'state') return {state: {column: value.column, value: value.state}};
@@ -62,9 +54,6 @@ async function codecs() {
       {id: 1n, name: 'id', type: {kind: 'int64'}, nullable: false},
       {id: 2n, name: 'label', type: {kind: 'utf8'}, nullable: true},
     ]),
-    {kind: 'document', reference: await reference(resource, wide, 3n, 42n), projections: [
-      {column: {name: 'title', type: 'utf8'}, path: ['title']},
-      {column: {name: 'body', type: 'utf8'}, path: ['body'], mode: 'text'}]},
   ];
   const fixtures = JSON.parse(await readFile(config.bundles, 'utf8'));
   for (const [index, source] of sources.entries()) {
@@ -143,7 +132,7 @@ async function codecs() {
       {state: 'value', value: {kind: 'atom', atom: {kind: 'unsigned', value: (1n << 128n) - 1n}}}, {state: 'null'},
     ]}});
   } finally { await codec.close(); }
-  console.log('Node installed unified codecs: three sources, nine Boolean bundles, six scalar types, nested uint128, 128 columns, five states, owned buffers and malformed rejection passed');
+  console.log('Node installed unified codecs: two workspace sources, nine Boolean bundles, six scalar types, nested uint128, 128 columns, five states, owned buffers and malformed rejection passed');
 }
 async function serve() {
   const v = config.connection, resource = new ResourceRef(v.realm, v.resource);
@@ -155,25 +144,20 @@ async function serve() {
   const capture = config.kind === 'table' ? new q.Capture(c.executor, BigInt(c.operation), BigInt(c.expected.partition), BigInt(c.expected.next_lsn)) : undefined;
   const client = await q.Client.open({url: config.url, profile: 'native_v1', timeoutMs: 10000},
     new Credential(v.realm, v.principal, config.seed_file), connection, tables);
+  assert.ok(['kv', 'table'].includes(config.kind));
   const source = config.kind === 'kv' ? {kind: 'kv', resource, prefix: Buffer.from('k'), key: {type: 'binary'}, value: {type: 'utf8'}}
-    : config.kind === 'table' ? await lookupSource(client)
-    : {kind: 'document', reference: await reference(resource, 17n, 1n, 13n), expand: ['items'], projections: [
-        {column: {name: 'value', type: 'utf8'}, relative: true},
-        {column: {name: 'counter', type: 'uint64'}, relative: true, mode: 'element_counter'},
-        {column: {name: 'replica', type: 'uint64'}, relative: true, mode: 'element_replica'},
-        {column: {name: 'optional', type: 'utf8'}, path: ['optional']},
-      ]};
+    : await lookupSource(client);
   const resultResource = source.kind === 'table' ? source.scope.resource : resource;
-  const doc = config.kind === 'document', column = doc ? 0 : 1;
+  const column = 1;
   let predicate = {kind: 'compare', column, comparison: 'ne', value: {kind: 'utf8', value: 'x'.repeat(512)}};
   if (config.compound) predicate = {kind: 'program', instructions: [
     {kind: 'atom', atom: predicate},
-    {kind: 'atom', atom: {kind: 'compare', column, comparison: 'ge', value: {kind: 'utf8', value: `東京🙂/${'x'.repeat(doc ? 64 : 128)}/${doc ? '10' : '39'}`}}},
+    {kind: 'atom', atom: {kind: 'compare', column, comparison: 'ge', value: {kind: 'utf8', value: `東京🙂/${'x'.repeat(128)}/39`}}},
     {kind: 'atom', atom: {kind: 'state', column, state: 'null'}},
     {kind: 'disjunction'}, {kind: 'negate'}, {kind: 'conjunction'},
   ]};
-  const bundle = await q.Bundle.prepare(source, {projection: doc ? [0, 1, 2, 3] : [1],
-    outputNames: doc ? ['Result', null, null, null] : ['Result'], predicate}, {pages: 1000n, segments: 100n, resultBytes: 1048576n});
+  const bundle = await q.Bundle.prepare(source, {projection: [1],
+    outputNames: ['Result'], predicate}, {pages: 1000n, segments: 100n, resultBytes: 1048576n});
   try {
     assert.equal(hex((await client.authorizeBundle(bundle, capture)).data), hex(await readFile(config.bundle)));
     const description = await client.describe(source);

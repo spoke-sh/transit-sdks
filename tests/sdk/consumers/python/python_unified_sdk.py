@@ -38,8 +38,7 @@ def codecs(config):
     from transit_client import ResourceRef
     from transit_client.errors import TransitError
     from transit_station import unified as q, logical as l, catalog
-    from transit_station.document import DocumentReference
-    from transit_station.query import Comparison
+    from transit_station.unified import Comparison
     # The native format permits the full bound; adapter checks reject one byte more.
     assert len(q.Bundle(bytes(25743)).data) == 25743
     try: q.Bundle(bytes(25744))
@@ -47,10 +46,7 @@ def codecs(config):
     else: raise AssertionError('oversized query bundle accepted')
     resource = ResourceRef(46, 7)
     sources = [q.KVSource(resource, b'data/', q.Decoder(q.DecoderType.BINARY), q.Decoder(q.DecoderType.UINT64)),
-        table_source([catalog.Column(1, 'id', l.ScalarType('int64'), False), catalog.Column(2, 'label', l.ScalarType('utf8'))]),
-        q.DocumentSource(DocumentReference(resource, 2**64-1, 3, 1, 42), (
-            q.Projection(q.DecoderColumn('title', q.DecoderType.UTF8), ('title',)),
-            q.Projection(q.DecoderColumn('body', q.DecoderType.UTF8), ('body',), mode=q.ProjectionMode.TEXT)))]
+        table_source([catalog.Column(1, 'id', l.ScalarType('int64'), False), catalog.Column(2, 'label', l.ScalarType('utf8'))])]
     fixtures = json.loads(Path(config['bundles']).read_text())
     for fixture in json.loads(Path(config['collations']).read_text()):
         collated = table_source([catalog.Column(1, 'id', l.ScalarType('int64'), False),
@@ -64,11 +60,10 @@ def codecs(config):
         assert named.data.hex() == fixtures[index]['named_wire_hex']
         counted = q.Bundle.prepare(source, q.Plan((1,), aggregate=q.Aggregate.COUNT_VALUES, output_names=('present',)), q.Budgets(1000, 500, 1048576))
         assert counted.data.hex() == fixtures[index]['counted_wire_hex']
-    for source in (q.KVSource(resource, b'', q.Decoder(q.DecoderType.BINARY, 2), q.Decoder(q.DecoderType.UTF8)),
-                   q.DocumentSource(DocumentReference(resource, 1, 1, 1, 1), ())):
-        try: q.Bundle.prepare(source, q.Plan((0,)), q.Budgets(1, 1, 1))
-        except TransitError: pass
-        else: raise AssertionError('unsupported source accepted')
+    invalid = q.KVSource(resource, b'', q.Decoder(q.DecoderType.BINARY, 2), q.Decoder(q.DecoderType.UTF8))
+    try: q.Bundle.prepare(invalid, q.Plan((0,)), q.Budgets(1, 1, 1))
+    except TransitError: pass
+    else: raise AssertionError('unsupported decoder accepted')
     scalar_values = (-(2**63), 2**64-1, -0.0, True, 'café é 🙂', b'\0\xff\x80', 'x'*512)
     boolean_fixtures = json.loads(Path(config['boolean']).read_text())
     for index, fixture in enumerate(boolean_fixtures):
@@ -116,37 +111,28 @@ def codecs(config):
             field=dict(name='value', type=wire_type(datatype)), cell={'value': {'list': [{'value': {'atom': {'unsigned': str(2**128-1)}}}, {'null': {}}]}})))
         nested = q.decode_arrow((q.Column('value', datatype),), codec.arrow(value), 1)
         assert nested == ((l.Present(l.SequenceValue('list', (l.Present(l.Atom('unsigned', 2**128-1)), l.Null()))),),)
-    print('Python installed unified codecs: three sources, nine Boolean bundles, six scalar types, 128 columns, nested uint128, five states and malformed rejection passed', flush=True)
+    print('Python installed unified codecs: two workspace sources, nine Boolean bundles, six scalar types, 128 columns, nested uint128, five states and malformed rejection passed', flush=True)
 
 
 def source(config, table=None):
     from transit_client import ResourceRef
     from transit_station import unified as q, logical as l, catalog
-    from transit_station.document import DocumentReference
-    from transit_station.query import Comparison
+    from transit_station.unified import Comparison
     resource = ResourceRef(config['connection']['realm'], config['connection']['resource'])
     if config['kind'] == 'kv':
         value = q.KVSource(resource, b'k', q.Decoder(q.DecoderType.BINARY), q.Decoder(q.DecoderType.UTF8))
-    elif config['kind'] == 'table':
-        assert table is not None
-        value = table
     else:
-        value = q.DocumentSource(DocumentReference(resource, 17, 1, 1, 13), (
-            q.Projection(q.DecoderColumn('value', q.DecoderType.UTF8), relative=True),
-            q.Projection(q.DecoderColumn('counter', q.DecoderType.UINT64), relative=True, mode=q.ProjectionMode.ELEMENT_COUNTER),
-            q.Projection(q.DecoderColumn('replica', q.DecoderType.UINT64), relative=True, mode=q.ProjectionMode.ELEMENT_REPLICA),
-            q.Projection(q.DecoderColumn('optional', q.DecoderType.UTF8), ('optional',))), ('items',))
-    doc = config['kind'] == 'document'
-    column = 0 if doc else 1
+        assert config['kind'] == 'table' and table is not None
+        value = table
+    column = 1
     predicate = q.Compare(column, Comparison.NE, q.Scalar('utf8', 'x'*512))
     if config['compound']:
-        ceiling = f"東京🙂/{'x'*(64 if doc else 128)}/{'10' if doc else '39'}"
+        ceiling = f"東京🙂/{'x'*128}/39"
         predicate = q.PredicateProgram((q.PredicateAtom(predicate),
             q.PredicateAtom(q.Compare(column, Comparison.GE, q.Scalar('utf8', ceiling))),
             q.PredicateAtom(q.IsState(column, q.State.NULL)), q.PredicateOperator.DISJUNCTION,
             q.PredicateOperator.NEGATE, q.PredicateOperator.CONJUNCTION))
-    plan = q.Plan((0, 1, 2, 3) if doc else (1,), predicate,
-        output_names=('Result', None, None, None) if config['kind'] == 'document' else ('Result',))
+    plan = q.Plan((1,), predicate, output_names=('Result',))
     bundle = q.Bundle.prepare(value, plan, q.Budgets(1000, 100, 1048576))
     return value, bundle
 

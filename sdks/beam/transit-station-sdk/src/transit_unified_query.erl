@@ -8,7 +8,7 @@
 -export([plan/1]).
 -export_type([client/0,source/0,scalar/0,cell/0,predicate/0,predicate_atom/0,predicate_instruction/0,inspection/0]).
 -opaque client() :: {transit_unified_client,transit_sdk_worker:handle()}.
--type source() :: #transit_unified_kv{} | #transit_unified_table{} | #transit_unified_document{}.
+-type source() :: #transit_unified_kv{} | #transit_unified_table{}.
 -type scalar() :: transit_logical:atom_value().
 -type cell() :: transit_logical:cell().
 -type predicate_atom() :: all | {state,0..127,missing | null | type_error | value | conflict} | {compare,0..127,eq | ne | lt | le | gt | ge,scalar()}.
@@ -28,31 +28,21 @@ enum(V,A) -> transit_station_value:enum(V,A).
 type(V) -> enum(V,[int64,uint64,float64,boolean,utf8,binary]).
 resource(#transit_resource{realm=Realm,resource=Resource}) -> transit_sdk_value:counter(Realm),transit_sdk_value:counter(Resource).
 source_resource(#transit_unified_kv{resource=R}) -> R;
-source_resource(#transit_unified_table{scope=#transit_catalog_scope{resource=R}}) -> R;
-source_resource(#transit_unified_document{reference=#transit_document_reference{resource=R}}) -> R.
+source_resource(#transit_unified_table{scope=#transit_catalog_scope{resource=R}}) -> R.
 name(V) -> B=transit_sdk_value:text(V,255),true=byte_size(B)>0,true=binary:match(B,<<0>>)=:=nomatch,B.
 column(#transit_unified_column{name=N,type=T,nullable=Z,optional=O,max_characters=M}) ->
     transit_logical:field_wire(#transit_logical_field{name=name(N),type=T,nullable=Z,optional=O,max_characters=M}).
 parsed_column(V) ->
     #transit_logical_field{name=N,type=T,nullable=Z,optional=O,max_characters=M}=transit_logical:field_from_wire(V),
     #transit_unified_column{name=name(N),type=T,nullable=Z,optional=O,max_characters=M}.
-decoder_column(#transit_unified_decoder_column{name=N,type=T}) -> #{<<"name">>=>transit_sdk_value:text(N,32),<<"type">>=>type(T)}.
-path(V) -> [transit_sdk_value:text(N,64) || N<-array(V,8)].
 decoder(#transit_unified_decoder{type=T,version=V}) -> #{<<"type">>=>type(T),<<"version">>=>transit_sdk_value:integer(V,0,255)}.
-projection(#transit_unified_projection{column=C,path=P,relative=R,mode=M,text_bytes=B,text_steps=S}) ->
-    #{<<"column">>=>decoder_column(C),<<"path">>=>path(P),<<"relative">>=>transit_sdk_value:boolean(R),<<"mode">>=>enum(M,[scalar,text,element_counter,element_replica]),
-      <<"text_bytes">>=>transit_sdk_value:integer(B,0,65535),<<"text_steps">>=>transit_sdk_value:integer(S,0,65535)}.
 source(S) -> #{<<"version">>=>1,<<"resource">>=>resource(source_resource(S)),<<"source">>=>definition(S)}.
 definition(#transit_unified_kv{prefix=P,key=K,value=V}) -> #{<<"kv">>=>#{<<"prefix">>=>transit_sdk_value:hex(transit_sdk_value:bytes(P,32)),<<"key">>=>decoder(K),<<"value">>=>decoder(V)}};
 definition(#transit_unified_table{scope=Scope,audience=Owner,branch=Branch,namespace=Namespace,interpretation=Interpretation,schema=#transit_catalog_schema{object=Object,columns=Columns}}) ->
     true=Columns=/=[],RowType={structure,[table_field(C) || C<-array(Columns,128)]},
     #{<<"table">>=>#{<<"scope">>=>transit_catalog_value:scope(Scope),<<"owner">>=>transit_sdk_value:counter(Owner),<<"branch">>=>decimal(positive(Branch)),<<"namespace">>=>transit_sdk_value:counter(Namespace),<<"object">>=>decimal(positive(Object)),
         <<"interpretation">>=>interpretation(Interpretation),<<"row_type">>=>transit_logical:type_wire(RowType),
-        <<"collations">>=>[transit_catalog_value:collation(C#transit_catalog_column.collation)||C<-Columns],<<"semantics">>=>[#{<<"rounding">>=>null,<<"metric">>=>null,<<"timezone">>=>null,<<"spatial">>=>null}||_<-Columns]}};
-definition(#transit_unified_document{reference=#transit_document_reference{resource=Resource,document=D,epoch=E,type_revision=T,revision=R},projections=P,expand=X}) ->
-    true=P=/=[],positive(D),positive(E),
-    #{<<"document">>=>#{<<"reference">>=>#{<<"resource">>=>resource(Resource),<<"document">>=>decimal(D),<<"epoch">>=>decimal(E),<<"type_revision">>=>transit_sdk_value:integer(T,1,4294967295),<<"revision">>=>decimal(R)},
-      <<"change_format">>=>1,<<"expand">>=>optional(X,fun path/1),<<"projections">>=>[projection(V)||V<-array(P,8)]}}.
+        <<"collations">>=>[transit_catalog_value:collation(C#transit_catalog_column.collation)||C<-Columns],<<"semantics">>=>[#{<<"rounding">>=>null,<<"metric">>=>null,<<"timezone">>=>null,<<"spatial">>=>null}||_<-Columns]}}.
 interpretation(#transit_unified_table_interpretation{revision=Revision,digest=Digest,byte_count=Bytes,schema_digest=Schema}) ->
     #{<<"revision">>=>decimal(positive(Revision)),<<"digest">>=>digest_array(Digest),<<"bytes">>=>decimal(positive(Bytes)),<<"schema">>=>digest_array(Schema)}.
 digest_array(B) -> true=is_binary(B) andalso byte_size(B)=:=32,binary_to_list(B).
@@ -119,7 +109,7 @@ open({local,Override},_) -> #state{bridge=transit_station_bridge:local(Override)
 open({query,Config,Credential,Connection,Tables},_) ->
     Bridge=transit_station_bridge:query(Config,Credential,connection(Connection,Credential),tables(Tables,Credential,Connection)),
     try
-        #{<<"capabilities">>:=#{<<"version">>:=1,<<"kv">>:=true,<<"table">>:=true,<<"document">>:=true}}=transit_station_bridge:unified_query(Bridge,#{<<"capabilities">>=>#{}},false),
+        #{<<"capabilities">>:=#{<<"version">>:=1,<<"kv">>:=true,<<"table">>:=true}}=transit_station_bridge:unified_query(Bridge,#{<<"capabilities">>=>#{}},false),
         #state{bridge=Bridge,connection=Connection}
     catch C:R:S -> catch transit_station_bridge:close(Bridge),erlang:raise(C,R,S) end.
 close({transit_unified_client,Worker}) -> transit_sdk_worker:close(Worker);
@@ -157,7 +147,7 @@ operation(B,#transit_unified_connection{resource=R},{inspect,S,Name,Sql,Budgets}
     source_check(S,R),
     #{<<"inspection">>:=V}=request(B,#{<<"inspect">>=>#{<<"scope">>=>#{<<"source">>=>source(S),<<"name">>=>name(Name),<<"limits">>=>budgets(Budgets)},<<"sql">>=>transit_sdk_value:text(Sql,1048576)}}),
     #{<<"version">>:=1,<<"scope">>:=<<"configured_source">>,<<"resource">>:=Id}=V,SourceResource=source_resource(S),true=Id=:=SourceResource#transit_resource.resource,
-    #transit_unified_inspection{name=name(maps:get(<<"name">>,V)),resource=SourceResource,source_kind=known(maps:get(<<"source_kind">>,V),[kv,table,document]),
+    #transit_unified_inspection{name=name(maps:get(<<"name">>,V)),resource=SourceResource,source_kind=known(maps:get(<<"source_kind">>,V),[kv,table]),
         source_digest=transit_station_value:digest(maps:get(<<"contract">>,V)),schema_digest=transit_station_value:digest(maps:get(<<"schema">>,V)),
         resource_revision=transit_sdk_value:counter(maps:get(<<"resource_revision">>,V),0),policy_revision=positive(wide(maps:get(<<"policy_revision">>,V))),details=inspection_details(maps:get(<<"details">>,V))};
 operation(B,#transit_unified_connection{resource=R},{compile,S,Name,Sql,Budgets,Parameters}) ->
@@ -223,7 +213,7 @@ inspection_atom(V) when is_map(V),map_size(V)=:=1 ->
     end;
 inspection_atom(_) -> transit_sdk_value:fail(incompatible_native,inspection_atom).
 manifest(V,Realm) ->
-    Basis=maps:get(<<"basis">>,V),Cut=maps:get(<<"cut">>,Basis),Kind=known(maps:get(<<"kind">>,Cut),[kv,table,document]),
+    Basis=maps:get(<<"basis">>,V),Cut=maps:get(<<"cut">>,Basis),Kind=known(maps:get(<<"kind">>,Cut),[kv,table]),
     Retained=maps:get(<<"source">>,V),Position=maps:get(<<"position">>,Cut),true=map_size(Retained)=:=1,true=map_size(Position)=:=1,
     {Source,SourceCut}=case Kind of
         table -> #{<<"table">>:=#{<<"worker">>:=Worker}}=Retained,#{<<"table">>:=Digest}=Position,

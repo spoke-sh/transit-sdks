@@ -13,5 +13,4 @@
 -record(transit_grpc_outcome, {phase, resource, exchange, effect, attempt, status = undefined, reference = undefined, diagnostic}).
 -record(transit_grpc_rejected, {reason, diagnostic}).
 -record(transit_grpc_released, {resource, exchange}).
--record(transit_document_reference, {resource :: #transit_resource{}, document, epoch, type_revision, revision}).
 -endif.

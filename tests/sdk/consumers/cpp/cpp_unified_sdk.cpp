@@ -61,20 +61,17 @@ static q::TableSource table_source(std::vector<catalog::Column> columns) {
 static q::Source source(ResourceRef resource,int kind,bool golden) {
     if(kind==0)return q::KvSource{resource,golden?Bytes{'d','a','t','a','/'}:Bytes{'k'},{q::DecoderType::Binary},{golden?q::DecoderType::UInt64:q::DecoderType::Utf8}};
     if(kind==1){assert(golden);return table_source({{1,"id",logical::Type::scalar(TRANSIT_LOGICAL_INT64),false,std::nullopt,std::nullopt},{2,"label",logical::Type::scalar(TRANSIT_LOGICAL_UTF8),true,std::nullopt,std::nullopt}});}
-    if(golden)return q::DocumentSource{{resource,UINT64_MAX,3,1,42},{{{"title",q::DecoderType::Utf8},{"title"}},{{"body",q::DecoderType::Utf8},{"body"},false,q::ProjectionMode::Text}},std::nullopt};
-    return q::DocumentSource{{resource,17,1,1,13},{
-        {{"value",q::DecoderType::Utf8},{},true},{{"counter",q::DecoderType::UInt64},{},true,q::ProjectionMode::ElementCounter},
-        {{"replica",q::DecoderType::UInt64},{},true,q::ProjectionMode::ElementReplica},{{"optional",q::DecoderType::Utf8},{"optional"}}},std::vector<std::string>{"items"}};
+    throw std::invalid_argument("Unknown workspace source");
 }
 static q::Bundle bundle(const q::Source &source,int kind,bool golden,bool named=false,bool compound=false) {
     std::optional<std::vector<std::optional<std::string>>> names;
-    if(named){names.emplace(golden?2:kind==2?4:1);(*names)[0]="Result";}
-    q::Plan plan{golden?std::vector<uint8_t>{1,0}:kind==2?std::vector<uint8_t>{0,1,2,3}:std::vector<uint8_t>{1},
-        q::Compare{static_cast<uint8_t>(golden?1:kind==2?0:1),Comparison::Ne,golden&&kind==0?q::Scalar::unsigned_integer(UINT64_MAX):q::Scalar::utf8(std::string(512,'x'))},
+    if(named){names.emplace(golden?2:1);(*names)[0]="Result";}
+    q::Plan plan{golden?std::vector<uint8_t>{1,0}:std::vector<uint8_t>{1},
+        q::Compare{1,Comparison::Ne,golden&&kind==0?q::Scalar::unsigned_integer(UINT64_MAX):q::Scalar::utf8(std::string(512,'x'))},
         Aggregate::Rows,golden?std::optional<uint64_t>{UINT64_MAX}:std::nullopt,names};
     if(compound){
         assert(!golden);const auto comparison=std::get<q::Compare>(plan.predicate);const auto column=comparison.column;
-        const auto ceiling=std::string("東京🙂/")+std::string(kind==2?64:128,'x')+(kind==2?"/10":"/39");
+        const auto ceiling=std::string("東京🙂/")+std::string(128,'x')+"/39";
         plan.predicate=q::PredicateProgram{{q::PredicateAtom{comparison},q::PredicateAtom{q::Compare{column,Comparison::Ge,q::Scalar::utf8(ceiling)}},
             q::PredicateAtom{q::IsState{column,q::State::Null}},q::PredicateOperator::Disjunction,q::PredicateOperator::Negate,q::PredicateOperator::Conjunction}};
     }
@@ -106,7 +103,7 @@ static void codecs(const std::string &root) {
         q::Plan plan{{1},All{},Aggregate::Rows,std::nullopt,std::nullopt};
         assert(q::prepare(s,plan,{1000,500,1048576}).data()==read(root+"/collation"+std::to_string(collation)+".bin"));
     }
-    for(int kind=0;kind<3;++kind) { auto b=bundle(source(ResourceRef(46,7),kind,true),kind,true); assert(b.data()==read(root+"/bundle"+std::to_string(kind)+".bin")); assert(bundle(source(ResourceRef(46,7),kind,true),kind,true,true).data()==read(root+"/named-bundle"+std::to_string(kind)+".bin"));
+    for(int kind=0;kind<2;++kind) { auto b=bundle(source(ResourceRef(46,7),kind,true),kind,true); assert(b.data()==read(root+"/bundle"+std::to_string(kind)+".bin")); assert(bundle(source(ResourceRef(46,7),kind,true),kind,true,true).data()==read(root+"/named-bundle"+std::to_string(kind)+".bin"));
         q::Plan counted{{1},All{},Aggregate::CountValues,std::nullopt,std::vector<std::optional<std::string>>{"present"}};
         assert(q::prepare(source(ResourceRef(46,7),kind,true),counted,{1000,500,1048576}).data()==read(root+"/counted-bundle"+std::to_string(kind)+".bin")); }
     boolean_codecs(root);
@@ -129,12 +126,14 @@ static void codecs(const std::string &root) {
     auto wide=q::prepare(table_source(wide_columns),{projection,q::Compare{127,Comparison::Eq,q::Scalar::unsigned_integer({UINT64_MAX,UINT64_MAX})},Aggregate::Rows,std::nullopt,names128},{1,1,65536});assert(!wide.data().empty()&&wide.data().size()<=25743);
     const auto nested=q::decode_arrow({{"value",logical::Type::list(logical::Type::scalar(TRANSIT_LOGICAL_UINT128),true),false,false}},read(root+"/nested.ipc"),1);
     const auto children=nested[0][0].children();assert(children.size()==2&&children[1].state()==TRANSIT_LOGICAL_NULL);const auto atom=children[0].atom().native();assert(atom.kind==TRANSIT_ATOM_UNSIGNED&&atom.as.unsigned_value.low==UINT64_MAX&&atom.as.unsigned_value.high==UINT64_MAX);
-    std::cout<<"C++ installed unified codecs: three sources, nine Boolean bundles, six types, five states, owned values, 128 columns, uint128, nested values and malformed rejection passed"<<std::endl;
+    std::cout<<"C++ installed unified codecs: two workspace sources, nine Boolean bundles, six types, five states, owned values, 128 columns, uint128, nested values and malformed rejection passed"<<std::endl;
 }
 static void serve(char **args) {
     const auto realm=std::stoull(args[6]); const ResourceRef resource(realm,std::stoull(args[9]));
     const q::Connection connection{ProcessRef(realm,std::stoull(args[8])),resource,ProcessRef(realm,std::stoull(args[10])),ResourceRef(realm,std::stoull(args[11]))};
-    const int kind=std::string(args[4])=="kv"?0:std::string(args[4])=="table"?1:2;
+    const std::string selected(args[4]);
+    assert(selected=="kv" || selected=="table");
+    const int kind=selected=="table";
     std::optional<q::Tables> tables;std::optional<q::Capture> capture;
     if(kind==1){tables=q::Tables{args[13],{ResourceRef(realm,std::stoull(args[14])),std::stoull(args[15])},std::stoull(args[16]),std::stoull(args[17])};capture=q::Capture{std::stoull(args[18]),std::stoull(args[19]),std::stoull(args[20]),std::stoull(args[21])};}
     std::optional<q::Client> owner(q::Client::open(ClientConfig::growing(args[2]).timeout(10000),Credential(realm,std::stoull(args[7]),args[3]),connection,tables));

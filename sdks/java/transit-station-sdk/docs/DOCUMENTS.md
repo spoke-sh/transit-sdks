@@ -22,3 +22,11 @@ var head = turn.documentHead(documentId).orElseThrow();
 Within a callback, a subsequent read observes the staged change. The actor's
 decision commits the input and Document together. For independent declaration,
 mutation and retention, use the [catalog API](CATALOG.md).
+
+## Query a retained revision
+
+Use `prepareRevision` with the declared Queue, typed Document source, SQL,
+parameters and distinct job, pin, release and append operation identities.
+Save the returned publication before calling `publishRevision`. If a reply is
+lost, publish the same saved bytes to recover its original Queue receipt. Read
+the result with the saved query reference under the current source grant.

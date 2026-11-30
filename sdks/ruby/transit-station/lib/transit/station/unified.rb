@@ -2,13 +2,6 @@
 module Transit
   module Station
     # Typed callers over the shared signed v1 query implementation.
-    DocumentReference = Data.define(:resource, :document, :epoch, :type_revision, :revision) do
-      def initialize(resource:, document:, epoch:, type_revision:, revision:)
-        raise ArgumentError, 'Expected ResourceRef' unless resource.is_a?(ResourceRef)
-        super(resource: resource, document: Internal.integer(document, max: U64_MAX), epoch: Internal.integer(epoch, max: U64_MAX),
-          type_revision: Internal.integer(type_revision, max: (1 << 32)-1), revision: Internal.integer(revision, min: 0, max: U64_MAX))
-      end
-    end
     module Unified
       DECODER_TYPES = %i[int64 uint64 float64 boolean utf8 binary].freeze
       STATES = %i[missing null type_error value conflict].freeze
@@ -20,13 +13,6 @@ module Transit
           super(**field.to_h)
         end
         def wire = Logical.field_wire(Logical::Field.new(**to_h))
-      end
-      DecoderColumn = Data.define(:name, :type) do
-        def initialize(name:, type:)
-          raise ArgumentError, 'Expected decoder type' unless DECODER_TYPES.include?(type)
-          super(name: Internal.text(name, 32).freeze, type: type)
-        end
-        def wire = { 'name' => name, 'type' => type.to_s }
       end
       Decoder = Data.define(:type, :version) do
         def initialize(type:, version: 1)
@@ -93,29 +79,6 @@ module Transit
           super(source: source, partition: Internal.integer(partition, max: U64_MAX), next_lsn: Internal.integer(next_lsn, min: 0, max: U64_MAX))
         end
         def capture(executor:, operation:) = Capture.new(executor: executor, operation: operation, partition: partition, next_lsn: next_lsn)
-      end
-      Projection = Data.define(:column, :path, :relative, :mode, :text_bytes, :text_steps) do
-        def initialize(column:, path: [], relative: false, mode: :scalar, text_bytes: 4096, text_steps: 4096)
-          raise ArgumentError, 'Expected projection' unless column.is_a?(DecoderColumn) && %i[scalar text element_counter element_replica].include?(mode)
-          super(column: column, path: Values.path(path), relative: Internal.boolean(relative), mode: mode,
-            text_bytes: Internal.integer(text_bytes, max: 4096), text_steps: Internal.integer(text_steps, max: 16384))
-        end
-        def wire = { 'column' => column.wire, 'path' => path, 'relative' => relative,
-          'mode' => mode.to_s, 'text_bytes' => text_bytes, 'text_steps' => text_steps }
-      end
-      DocumentSource = Data.define(:reference, :projections, :expand) do
-        def initialize(reference:, projections:, expand: nil)
-          raise ArgumentError, 'Expected accepted reference and projections' unless reference.is_a?(DocumentReference) && projections.is_a?(Array) && projections.length.between?(1, 8) && projections.all? { |v| v.is_a?(Projection) }
-          super(reference: reference, projections: projections.dup.freeze, expand: expand.nil? ? nil : Values.path(expand))
-        end
-        def resource = reference.resource
-        def wire
-          ref = reference
-          { 'version' => 1, 'resource' => resource.resource, 'source' => { 'document' => {
-            'reference' => { 'resource' => resource.resource, 'document' => ref.document.to_s, 'epoch' => ref.epoch.to_s,
-              'type_revision' => ref.type_revision, 'revision' => ref.revision.to_s }, 'change_format' => 1,
-            'expand' => expand, 'projections' => projections.map(&:wire) } } }
-        end
       end
       IsState = Data.define(:column, :state) do
         def initialize(column:, state:)
@@ -254,12 +217,8 @@ module Transit
           raise ArgumentError, 'Expected a nonempty query name without NUL' if result.empty? || result.include?("\0")
           result
         end
-        def path(value)
-          raise ArgumentError, 'Expected bounded path' unless value.is_a?(Array) && value.length <= 8
-          value.map { |name| Internal.text(name, 64).freeze }.freeze
-        end
         def source!(value)
-          raise ArgumentError, 'Expected declared source' unless value.is_a?(KVSource) || value.is_a?(TableSource) || value.is_a?(DocumentSource)
+          raise ArgumentError, 'Expected declared source' unless value.is_a?(KVSource) || value.is_a?(TableSource)
         end
         def columns(values) = Logical.collection(values.map { |c| Column.new(**Logical.field_from_wire(c).to_h) }, Column, 128)
         def inspected_atom(value)
@@ -318,6 +277,7 @@ module Transit
                 segments: Value.wide(limits.fetch('segments')), result_bytes: Value.wide(limits.fetch('result_bytes'))))
           else raise IncompatibleNative, 'Invalid SQL inspection details'
           end
+          raise IncompatibleNative, 'Invalid inspected source' unless %w[kv table].include?(v.fetch('source_kind'))
           Inspection.new(name: name(v.fetch('name')), resource: resource, source_kind: v.fetch('source_kind').to_sym,
             source_digest: Value.digest(v.fetch('contract')), schema_digest: Value.digest(v.fetch('schema')),
             resource_revision: Internal.integer(v.fetch('resource_revision'), min: 0), policy_revision: Value.wide(v.fetch('policy_revision'), min: 1), details: details)
@@ -344,7 +304,7 @@ module Transit
             source = ProcessRef.new(realm: realm, pid: retention.fetch('table').fetch('worker'))
             captured = TableCut.new(commitment: Value.digest(position.fetch('table')))
           else
-            raise IncompatibleNative, 'Invalid native source cut' unless %w[kv document].include?(cut.fetch('kind')) && retention.keys == ['native'] && position.keys == ['native_revision']
+            raise IncompatibleNative, 'Invalid native source cut' unless cut.fetch('kind') == 'kv' && retention.keys == ['native'] && position.keys == ['native_revision']
             source = Value.version(retention.fetch('native'))
             captured = NativeCut.new(revision: position.fetch('native_revision'))
           end
@@ -388,7 +348,7 @@ module Transit
               'query_client' => { 'connection' => connection.wire(credential.principal), 'timeout_ms' => config.timeout_ms, 'tables' => tables&.wire(credential, connection) } }, config.native_host)
             begin
               caps = bridge.unified_query({ 'capabilities' => {} }).fetch('capabilities')
-              raise UnsupportedCapability, 'Native query caller lacks v1 sources' unless caps['version'] == 1 && %w[kv table document].all? { |kind| caps[kind] }
+              raise UnsupportedCapability, 'Native query caller lacks v1 sources' unless caps['version'] == 1 && %w[kv table].all? { |kind| caps[kind] }
               bridge
             rescue Exception
               bridge.close

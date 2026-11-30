@@ -1,7 +1,6 @@
 export type { Codec } from "./values.ts";
 export { ReadVersion, u64 } from "./values.ts";
 export { RowIdentity } from "./relational.ts";
-export { DocumentReference } from "./unified.ts";
 export * as unified from "./unified-api.ts";
 export type {
   Descriptor,

@@ -27,7 +27,6 @@ std::string column_wire(const transit_station_unified_column &v) {
     const auto name=query_name(v.name);
     return logical::encode(logical::field_json({{reinterpret_cast<const uint8_t*>(name.data()),name.size()},v.type,v.nullable,v.optional,v.max_characters}));
 }
-std::string decoder_column_wire(const transit_station_unified_decoder_column &v) { return "{\"name\":"+quote(text(v.name,32))+",\"type\":"+quote(type_name(v.type))+"}"; }
 std::string columns_wire(const transit_station_unified_column *columns,size_t count) {
     require(columns && count>0 && count<=128,"query-columns");std::string out="[";
     for(size_t i=0;i<count;++i){if(i)out+=',';out+=column_wire(columns[i]);}return out+"]";
@@ -63,26 +62,15 @@ std::string table_wire(const transit_station_unified_source &source) {
         {"interpretation",J::object({{"revision",J::string(decimal(i.revision))},{"digest",digest_array(i.digest)},{"bytes",J::string(decimal(i.byte_count))},{"schema",digest_array(i.schema_digest)}})},
         {"row_type",logical::type_json(row)},{"collations",table_collations(s)},{"semantics",table_semantics(s)}})}}));
 }
-std::string path_wire(const char *const *names,size_t count) {
-    require(count<=8 && (names || !count),"query-path");std::string out="[";
-    for(size_t i=0;i<count;++i){if(i)out+=',';out+=quote(text(names[i],64));}return out+"]";
-}
 std::string decoder_wire(transit_station_unified_decoder v) {return "{\"version\":"+decimal(v.version)+",\"type\":"+quote(type_name(v.type))+"}";}
 void resource_check(transit_sdk_resource v) {counter(v.realm);counter(v.resource);}
 std::string source_wire(const transit_station_unified_source &v) {
     resource_check(v.resource);std::string source;
     if(v.kind==TRANSIT_UNIFIED_KV) {
         const auto &k=v.source.kv;source="{\"kv\":{\"prefix\":"+quote(hex(copy(k.prefix,32)))+",\"key\":"+decoder_wire(k.key)+",\"value\":"+decoder_wire(k.value)+"}}";
-    }else if(v.kind==TRANSIT_UNIFIED_TABLE) {
-        source=table_wire(v);
     }else {
-        require(v.kind==TRANSIT_UNIFIED_DOCUMENT,"query-source");const auto &d=v.source.document;const auto &r=d.reference;
-        require(r.resource.realm==v.resource.realm && r.resource.resource==v.resource.resource,"query-document-resource");
-        require(d.projections && d.projection_count>0 && d.projection_count<=8,"query-projections");
-        std::string projections="[";const char *modes[]={"scalar","text","element_counter","element_replica"};
-        for(size_t i=0;i<d.projection_count;++i){const auto &p=d.projections[i];require(p.mode>=TRANSIT_UNIFIED_SCALAR && p.mode<=TRANSIT_UNIFIED_ELEMENT_REPLICA,"query-projection-mode");if(i)projections+=',';
-            projections+="{\"column\":"+decoder_column_wire(p.column)+",\"path\":"+path_wire(p.path,p.path_count)+",\"relative\":"+(p.relative?"true":"false")+",\"mode\":"+quote(modes[p.mode])+",\"text_bytes\":"+decimal(p.text_bytes)+",\"text_steps\":"+decimal(p.text_steps)+"}";}
-        source="{\"document\":{\"reference\":{\"resource\":"+decimal(r.resource.resource)+",\"document\":"+quote(decimal(r.document))+",\"epoch\":"+quote(decimal(r.epoch))+",\"type_revision\":"+decimal(r.type_revision)+",\"revision\":"+quote(decimal(r.revision))+"},\"change_format\":1,\"expand\":"+(d.has_expansion?path_wire(d.expand,d.expand_count):"null")+",\"projections\":"+projections+"]}}";
+        require(v.kind==TRANSIT_UNIFIED_TABLE,"query-source");
+        source=table_wire(v);
     }
     return "{\"version\":1,\"resource\":"+decimal(v.resource.resource)+",\"source\":"+source+"}";
 }
@@ -216,7 +204,7 @@ struct NativeQuery : QueryHandle {
         const auto url=text(config.url,2048);const auto json="{\"connection\":{\"realm\":"+decimal(identity.realm)+",\"principal\":"+decimal(identity.principal)+",\"source\":"+decimal(c.source.pid)+",\"resource\":"+decimal(c.resource.resource)+",\"requester\":"+decimal(c.requester.pid)+",\"requests\":"+decimal(c.requests.resource)+",\"role\":"+(c.has_role?decimal(c.role):"null")+"},\"tables\":"+direct+",\"timeout_ms\":"+decimal(config.timeout_ms)+"}";
         open(url,identity.seed_file,json);
         const auto caps=call("{\"capabilities\":{}}");require(local.raw.number(caps,"capabilities/version")==1,"query-version");
-        for(const char *kind:{"kv","table","document"})require(local.raw.boolean(caps,std::string("capabilities/")+kind),"query-sources");
+        for(const char *kind:{"kv","table"})require(local.raw.boolean(caps,std::string("capabilities/")+kind),"query-sources");
     }
 };
 
@@ -237,7 +225,7 @@ std::unique_ptr<transit_station_unified_prepared> prepared(const Raw &raw,const 
 std::unique_ptr<transit_station_unified_page> page_parse(const Raw &raw,const Bytes &v,uint64_t realm) {
     auto out=std::make_unique<transit_station_unified_page>();auto &m=out->info.manifest;const std::string p="page/manifest/",b=p+"basis/";
     m.job=raw.number(v,p+"job");m.requester={realm,raw.number(v,p+"requester")};m.correlation=wide(raw,v,p+"correlation");m.policy_revision=wide(raw,v,p+"policy_revision");fixed_bytes(raw,v,p+"request",m.request,72);
-    const char *kinds[]={"kv","table","document"};m.source_kind=static_cast<transit_station_unified_source_kind>(select_name(raw.field(v,b+"cut/kind",true),kinds,3));m.resource={realm,raw.number(v,b+"cut/resource")};
+    const char *kinds[]={"kv","table"};m.source_kind=static_cast<transit_station_unified_source_kind>(select_name(raw.field(v,b+"cut/kind",true),kinds,2));m.resource={realm,raw.number(v,b+"cut/resource")};
     const auto root=logical::parse(v);const auto &manifest=root.at("page").at("manifest");const auto &position=manifest.at("basis").at("cut").at("position");
     if(m.source_kind==TRANSIT_UNIFIED_TABLE) {
         manifest.at("source").fields({"table"});position.fields({"table"});
@@ -332,8 +320,8 @@ transit_sdk_error transit_station_unified_inspect_sql(transit_station_unified_cl
         const auto v=n.call("{\"inspect\":{\"scope\":{\"source\":"+source_wire(*source)+",\"name\":"+quote(query_name(name))+",\"limits\":"+limits_wire(budgets)+"},\"sql\":"+quote(text(sql,1048576))+"}}");
         const auto &r=n.local.raw;const std::string p="inspection/",d=p+"details/";auto owner=std::make_unique<transit_station_unified_inspection>();auto &result=owner->info;
         require(r.number(v,p+"version")==1&&r.field(v,p+"scope",true)=="configured_source"&&r.number(v,p+"resource")==source->resource.resource,"inspection-scope");
-        inspected_name(r,v,p+"name",result.name);result.resource=source->resource;const char *kinds[]={"kv","table","document"};
-        result.source_kind=static_cast<transit_station_unified_source_kind>(select_name(r.field(v,p+"source_kind",true),kinds,3));
+        inspected_name(r,v,p+"name",result.name);result.resource=source->resource;const char *kinds[]={"kv","table"};
+        result.source_kind=static_cast<transit_station_unified_source_kind>(select_name(r.field(v,p+"source_kind",true),kinds,2));
         digest(r,v,p+"contract",result.source_digest);digest(r,v,p+"schema",result.schema_digest);
         result.resource_revision=r.number(v,p+"resource_revision",true);result.policy_revision=wide(r,v,p+"policy_revision");
         if(exists(r,v,d+"description")){result.kind=TRANSIT_UNIFIED_DESCRIPTION;result.details.description=inspected_columns(r,v,d+"description/columns",owner->arena);}

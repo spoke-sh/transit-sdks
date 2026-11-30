@@ -1,5 +1,5 @@
 use transit_client::internal::MAX_BODY;
-use transit_client::{Counter, Error, ErrorKind, ResourceRef, Result};
+use transit_client::{Counter, Error, ErrorKind, Result};
 
 pub trait Codec<T>: Send + Sync + 'static {
     fn type_id(&self) -> &str;
@@ -53,48 +53,4 @@ pub enum Comparison {
     Le,
     Gt,
     Ge,
-}
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct DocumentReference {
-    resource: ResourceRef,
-    document: u64,
-    epoch: u64,
-    type_revision: u32,
-    revision: u64,
-}
-impl DocumentReference {
-    pub fn new(
-        resource: ResourceRef,
-        document: u64,
-        epoch: u64,
-        type_revision: u32,
-        revision: u64,
-    ) -> Result<Self> {
-        if document == 0 || epoch == 0 || type_revision == 0 {
-            return Err(Error::new(ErrorKind::InvalidArgument, "document-reference"));
-        }
-        Ok(Self {
-            resource,
-            document,
-            epoch,
-            type_revision,
-            revision,
-        })
-    }
-    pub fn resource(&self) -> ResourceRef {
-        self.resource
-    }
-    pub fn document(&self) -> u64 {
-        self.document
-    }
-    pub fn epoch(&self) -> u64 {
-        self.epoch
-    }
-    pub fn type_revision(&self) -> u32 {
-        self.type_revision
-    }
-    pub fn revision(&self) -> u64 {
-        self.revision
-    }
 }

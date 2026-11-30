@@ -26,3 +26,11 @@ partition. A tombstone carries the previous revision and the deletion revision.
 The Catalog owns collection declaration and policy. A callback's process owns
 the turn until it exits. A transport failure during settlement returns the
 original binding and the claim turn when available.
+
+## Query a retained revision
+
+Use `prepare_revision` with the declared Queue, typed Document source, SQL,
+parameters and distinct job, pin, release and append operation identities.
+Save the returned publication before calling `publish_revision`. If a reply is
+lost, publish the same saved bytes to recover its original Queue receipt. Read
+the result with the saved query reference under the current source grant.

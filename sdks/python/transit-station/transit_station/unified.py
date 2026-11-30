@@ -31,21 +31,6 @@ class ReadVersion:
         return {'pid': self.pid, 'input': self.input, 'index': self.index}
 
 
-@dataclass(frozen=True, slots=True)
-class DocumentReference:
-    resource: ResourceRef
-    document: int
-    epoch: int
-    type_revision: int
-    revision: int
-    def __post_init__(self) -> None:
-        if not isinstance(self.resource, ResourceRef): raise TypeError('Expected ResourceRef')
-        integer(self.document, 'Document ID', maximum=(1 << 64) - 1)
-        integer(self.epoch, 'epoch', maximum=(1 << 64) - 1)
-        integer(self.revision, 'revision', minimum=0, maximum=(1 << 64) - 1)
-        integer(self.type_revision, 'type revision', maximum=(1 << 32)-1)
-
-
 class Aggregate(Enum):
     ROWS = 'rows'
     COUNT = 'count'
@@ -113,15 +98,6 @@ class Column:
 def _column(value: dict[str, Any]) -> Column:
     field = logical.field_from_wire(value)
     return Column(_name(field.name), field.type, field.nullable, field.optional, field.max_characters)
-
-
-@dataclass(frozen=True, slots=True)
-class DecoderColumn:
-    name: str
-    type: DecoderType
-    def _wire(self) -> object:
-        owned_bytes(self.name.encode('utf-8'), 32)
-        return dict(name=self.name, type=self.type.value)
 
 
 @dataclass(frozen=True, slots=True)
@@ -246,43 +222,7 @@ def _table(value: dict[str, Any] | None) -> TableDefinition | None:
     return TableDefinition(source, catalog._decimal(value['expected']['partition']), catalog._decimal(value['expected']['next_lsn'], 0))
 
 
-class ProjectionMode(Enum):
-    SCALAR = 'scalar'
-    TEXT = 'text'
-    ELEMENT_COUNTER = 'element_counter'
-    ELEMENT_REPLICA = 'element_replica'
-
-
-@dataclass(frozen=True, slots=True)
-class Projection:
-    column: DecoderColumn
-    path: tuple[str, ...] = ()
-    relative: bool = False
-    mode: ProjectionMode = ProjectionMode.SCALAR
-    text_bytes: int = 4096
-    text_steps: int = 4096
-    def _wire(self) -> object:
-        return {'column': self.column._wire(), 'path': self.path, 'relative': self.relative,
-            'mode': self.mode.value, 'text_bytes': integer(self.text_bytes, 'text bytes', maximum=4096),
-            'text_steps': integer(self.text_steps, 'text steps', maximum=16384)}
-
-
-@dataclass(frozen=True, slots=True)
-class DocumentSource:
-    reference: DocumentReference
-    projections: tuple[Projection, ...]
-    expand: tuple[str, ...] | None = None
-    @property
-    def resource(self) -> ResourceRef: return self.reference.resource
-    def _wire(self) -> dict[str, Any]:
-        ref = self.reference
-        return {'version': 1, 'resource': self.resource.resource, 'source': {'document': {
-            'reference': {'resource': self.resource.resource, 'document': str(ref.document), 'epoch': str(ref.epoch),
-                'type_revision': ref.type_revision, 'revision': str(ref.revision)}, 'change_format': 1,
-            'expand': self.expand, 'projections': [value._wire() for value in self.projections]}}}
-
-
-type Source = KVSource | TableSource | DocumentSource
+type Source = KVSource | TableSource
 
 
 @dataclass(frozen=True, slots=True)
@@ -596,7 +536,7 @@ class Inspection:
 def _inspection(value: dict[str, Any], resource: ResourceRef) -> Inspection:
     if value['version'] != 1 or value['scope'] != 'configured_source' or value['resource'] != resource.resource:
         raise IncompatibleNative('Invalid SQL inspection scope')
-    if value['source_kind'] not in ('kv', 'table', 'document'):
+    if value['source_kind'] not in ('kv', 'table'):
         raise IncompatibleNative('Invalid SQL inspection source')
     details = value['details']
     result: SourceDescription | TableListing | Explanation
@@ -706,7 +646,7 @@ def _page(v: dict[str, Any], realm: int) -> Page:
         if set(original) != {'table'} or set(position) != {'table'}: raise IncompatibleNative('Invalid direct Table cut')
         retained = ProcessRef(realm, original['table']['worker'])
         cut = TableCut(bytes(position['table']))
-    elif basis['cut']['kind'] in ('kv', 'document'):
+    elif basis['cut']['kind'] == 'kv':
         if set(original) != {'native'} or set(position) != {'native_revision'}: raise IncompatibleNative('Invalid native source cut')
         version = original['native']
         retained = ReadVersion(version['pid'], version['input'], version['index'])
@@ -750,7 +690,7 @@ class Client:
         try:
             self._worker.call(create)
             caps = self._call({'capabilities': {}})['capabilities']
-            if caps['version'] != 1 or not all(caps[name] for name in ('kv', 'table', 'document')):
+            if caps['version'] != 1 or not all(caps[name] for name in ('kv', 'table')):
                 raise UnsupportedCapability('Native query client lacks v1 source capabilities')
         except BaseException:
             self.close()

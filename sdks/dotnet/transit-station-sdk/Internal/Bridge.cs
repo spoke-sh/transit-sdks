@@ -35,7 +35,7 @@ internal sealed class Bridge : IWorkerState<object?>
         try {
             var caps = Value.Object(bridge.UnifiedQuery(Value.Obj(("capabilities", Value.Obj())))["capabilities"]);
             if (Value.Number(caps["version"], 1) != 1) throw Value.Incompatible("query-version");
-            foreach (string kind in new[] { "kv", "table", "document" }) if (!Value.Boolean(caps[kind])) throw Value.Incompatible("query-source");
+            foreach (string kind in new[] { "kv", "table" }) if (!Value.Boolean(caps[kind])) throw Value.Incompatible("query-source");
             return bridge;
         } catch (Exception) { bridge.Dispose(); throw; }
     }

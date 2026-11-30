@@ -1,20 +1,20 @@
 # Unified state queries
 
-Include `transit/unified_query.h` for the explicit v1 KV/Table/accepted-Document
+For typed queries over a retained Document revision, use the signed catalog
+requester. [Declared Documents](DOCUMENTS.md)
+
+Include `transit/unified_query.h` for the explicit v1 KV/Table
 profile. Result values use the shared logical model in `transit/logical.h`.
-[The shared contract](https://github.com/spoke-sh/transit/blob/f769f960618e53ce10ab3f1c016dc9f489b237e3/contracts/UNIFIED_QUERY_V1.md) defines source
+[The shared contract](https://github.com/spoke-sh/transit/blob/2d993eecb87778ac082d9c0af923111e4ce96235/contracts/UNIFIED_QUERY_V1.md) defines source
 identity, decoder versions, projection budgets, five cell states and availability.
 
 Build a `transit_station_unified_source`, typed plan and positive work budgets,
 then call `transit_station_unified_prepare_bundle`. KV declares both decoders;
 Table borrows its direct catalog scope, service audience, branch, namespace,
-interpretation and full resolved schema. Document binds an accepted reference and
-bounded path/list/text projections. Result columns carry full logical descriptors
+interpretation and full resolved schema. Result columns carry full logical descriptors
 and nullable/optional flags. Predicates and parameters use `transit_logical_atom`,
 including exact two-limb 128-bit integers. Input pointers borrow only through the
-synchronous call. Zig owns encoding and semantic validation. KV decoders and
-Document `transit_station_unified_decoder_column` projections retain their six
-scalar types and the eight-column Document projection limit.
+synchronous call. Zig owns encoding and semantic validation. KV decoders admit six scalar types.
 
 Set the plan predicate to `TRANSIT_UNIFIED_PROGRAM` and supply one to 64
 `transit_station_unified_instruction` values. `TRANSIT_UNIFIED_ATOM` carries an
@@ -37,7 +37,7 @@ with its matching build before changing definitions. Source, schema and plan com
 and source/resource/requester/request-resource connection. It owns a bounded
 native worker and copied credential; it acquires no process activation.
 `describe` checks current policy and the declared source. The maximum bundle is
-25,614 bytes, an Arrow segment is at most 64 KiB and a batch has at most eight
+25,743 bytes, an Arrow segment is at most 64 KiB and a batch has at most eight
 rows and 128 columns. Column/output names allow 255 UTF-8 bytes. Local capability support does not establish remote permission.
 
 `transit_station_unified_compile_sql(client, source, name, sql, budgets,
@@ -99,7 +99,7 @@ destroying public handles. No destructor dispatches a durable control.
 
 `just bindings::unified-c` installs independent archives and exercises C11 and
 C++17 consumers against signed KV recovery. An optional source argument chooses
-`table` or `document`. The [proof guide](https://github.com/spoke-sh/transit/blob/f769f960618e53ce10ab3f1c016dc9f489b237e3/tests/README.md) records
+`table`. The [proof guide](https://github.com/spoke-sh/transit/blob/f769f960618e53ce10ab3f1c016dc9f489b237e3/tests/README.md) records
 measured runs and remaining qualification separately.
 
 Connections accept an optional selected native role; omission uses the login role.
@@ -121,7 +121,7 @@ bundle or fingerprint. The returned bytes bind the original caller, role,
 credential epoch, exact source, executor, pin owner, query route and budgets.
 Storage operation, partition and WAL counters retain their full uint64 range;
 native principal identities retain the native counter bound. An already signed
-Table bundle rejects resealing. KV and Document bundles take no direct capture.
+Table bundle rejects resealing. KV bundles use the configured native source.
 
 Persist and recover the original bundle bytes unchanged, alongside every prepared
 command and receipt. Current authority is checked during progress and result
@@ -133,7 +133,7 @@ saved execution proof and cut, including after credential rotation, and grants n
 scan or query resumption. The worker commits this proof before remote closure.
 
 Manifest `source_kind` selects the `source` and `cut` unions: Tables use
-`source.table_worker` and `cut.table_commitment`; KV/Documents use
+`source.table_worker` and `cut.table_commitment`; KV uses
 `source.native_version` and `cut.native_revision`. A direct Table cut has no
 native resource revision. Verified result reads after pin closure still check
 current source and result authority.

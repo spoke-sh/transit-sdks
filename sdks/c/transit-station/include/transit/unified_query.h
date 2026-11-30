@@ -18,18 +18,8 @@ typedef enum transit_station_unified_state {
 } transit_station_unified_state;
 typedef transit_logical_atom transit_station_unified_scalar;
 typedef struct transit_station_unified_column { const char *name; const transit_logical_type_view *type; bool nullable, optional; uint32_t max_characters; } transit_station_unified_column;
-typedef struct transit_station_unified_decoder_column { const char *name; transit_station_unified_decoder_type type; } transit_station_unified_decoder_column;
 typedef struct transit_station_unified_decoder { uint8_t version; transit_station_unified_decoder_type type; } transit_station_unified_decoder;
-typedef enum transit_station_unified_projection_mode {
-    TRANSIT_UNIFIED_SCALAR, TRANSIT_UNIFIED_TEXT, TRANSIT_UNIFIED_ELEMENT_COUNTER, TRANSIT_UNIFIED_ELEMENT_REPLICA
-} transit_station_unified_projection_mode;
-typedef struct transit_station_unified_projection {
-    transit_station_unified_decoder_column column;
-    const char *const *path; size_t path_count;
-    bool relative; transit_station_unified_projection_mode mode;
-    uint16_t text_bytes, text_steps; /* Explicit budgets, normally 4096 each. */
-} transit_station_unified_projection;
-typedef enum transit_station_unified_source_kind { TRANSIT_UNIFIED_KV, TRANSIT_UNIFIED_TABLE, TRANSIT_UNIFIED_DOCUMENT } transit_station_unified_source_kind;
+typedef enum transit_station_unified_source_kind { TRANSIT_UNIFIED_KV, TRANSIT_UNIFIED_TABLE } transit_station_unified_source_kind;
 typedef struct transit_station_unified_table_interpretation {
     uint64_t revision; uint8_t digest[32]; uint64_t byte_count; uint8_t schema_digest[32];
 } transit_station_unified_table_interpretation;
@@ -43,11 +33,6 @@ typedef struct transit_station_unified_source {
             transit_station_unified_table_interpretation interpretation;
             const transit_station_catalog_schema *schema;
         } table;
-        struct {
-            transit_station_document_reference reference;
-            const transit_station_unified_projection *projections; size_t projection_count;
-            bool has_expansion; const char *const *expand; size_t expand_count;
-        } document;
     } source;
 } transit_station_unified_source;
 typedef enum transit_station_unified_predicate_kind { TRANSIT_UNIFIED_ALL, TRANSIT_UNIFIED_IS_STATE, TRANSIT_UNIFIED_COMPARE, TRANSIT_UNIFIED_PROGRAM } transit_station_unified_predicate_kind;

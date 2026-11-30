@@ -316,7 +316,7 @@ impl QueryNative {
         let caps = out.call(json!({"capabilities":{}}))?;
         let caps = field(&caps, "capabilities")?;
         if caps["version"] != 1
-            || ["kv", "table", "document"]
+            || ["kv", "table"]
                 .iter()
                 .any(|name| caps[name] != true)
         {

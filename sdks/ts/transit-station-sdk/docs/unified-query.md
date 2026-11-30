@@ -1,5 +1,8 @@
 # Unified state queries
 
+For typed queries over a retained Document revision, use the signed catalog
+requester. [Declared Documents](documents.md)
+
 `Plan.predicate` accepts `{kind: "program", instructions}` with one to 64 postfix
 `PredicateInstruction` values. An atom uses `{kind: "atom", atom}` with a state
 or comparison `PredicateAtom`; omitting `atom` means all rows. Operators have
@@ -11,7 +14,7 @@ types; programs cannot nest. Evaluation preserves instruction order, unknown
 truth and eager errors. EXPLAIN exposes the same bounded structure through
 `InspectedPredicate` without literals; preparation grants no source authority.
 
-Import `unified` from `@transit/station` for v1 KV, Table and accepted Document
+Import `unified` from `@transit/station` for v1 KV and Table
 queries. Tables use exact direct interpretations and general logical schemas. Public source, plan and
 result types are separate from the generated wire schemas; every port request
 and response is runtime-validated. Shared Zig owns protocol and query semantics.
@@ -101,7 +104,7 @@ nullable values. Byte getters copy owned data; native temporary buffers cannot
 escape. Bundles contain at most 25743 bytes. Table results admit 128 columns and
 segments contain at most eight rows and 64 KiB. Comparison literals retain their
 4 KiB byte bound; descriptors and recursive cells retain the shared logical
-budgets. KV has two columns; Document projections admit eight scalar decoders.
+budgets. KV sources have two columns.
 
 Result columns carry logical descriptors, nullability, optionality and an optional
 `maxCharacters` constraint. Cells use
@@ -118,7 +121,7 @@ schema digest. It binds an exact object independently of native progress storage
 Pass `new Tables(url, scope, branch, audience)` as the fourth argument to
 `Client.open`. The direct endpoint shares the native client's caller, credential
 and selected role. The Table catalog and query progress can occupy different
-resources in the same realm. KV and Document inputs still use the configured
+resources in the same realm. KV inputs use the configured
 native resource.
 
 `Manifest.cut` distinguishes `{ kind: "native", revision }` from
@@ -161,7 +164,7 @@ explicit capture authorization. An already authorized Table bundle rejects resea
 Persist and recover the original bundle bytes unchanged, alongside each prepared
 command and receipt. Current authorization is checked again during progress and
 result disclosure. Credential or policy changes never justify replacing accepted
-work with a newly signed bundle. The complete bundle bound is 25,614 bytes.
+work with a newly signed bundle. The complete bundle bound is 25,743 bytes.
 
 `prepareCleanup(namespace, originalBundle)` prepares a separate terminal cleanup
 control using the current credential. Persist, submit and observe that control.

@@ -12,3 +12,11 @@ guarded deletion. The tombstone identifies the deletion revision. Changes and
 deletions publish with the transaction decision.
 
 [Catalog lifecycle](CATALOG.md) · [Station callbacks](USAGE.md)
+
+## Query a retained revision
+
+Use `prepare_revision` with the declared Queue, typed Document source, SQL,
+parameters and distinct job, pin, release and append operation identities.
+Save the returned publication before calling `publish_revision`. If a reply is
+lost, publish the same saved bytes to recover its original Queue receipt. Read
+the result with the saved query reference under the current source grant.

@@ -1,13 +1,15 @@
 # Unified state queries
 
-`Transit::Station::Unified` provides typed v1 KV/Table/accepted Document sources,
+For typed queries over a retained Document revision, use the signed catalog
+requester. [Declared Documents](DOCUMENTS.md)
+
+`Transit::Station::Unified` provides typed v1 KV/Table sources,
 plans, finite budgets and owned nested Arrow results. It composes shared Zig
 through one joined native worker; Ruby contains no query execution or protocol
 implementation. Import starts no process or credential access.
 
 Use `KVSource` with explicit versioned `Decoder` values, `TableSource` with its
-direct catalog scope, service audience, branch, namespace, `TableInterpretation` and `Schema`, or `DocumentSource` with an accepted `DocumentReference` and
-bounded `Projection` values with `DecoderColumn` declarations. Table columns
+direct catalog scope, service audience, branch, namespace, `TableInterpretation` and `Schema`. Table columns
 reuse logical descriptors with explicit nullable/optional flags; `Scalar` is the
 shared `Logical::Atom` type. The native owner verifies the full interpretation commitment
 and current catalog rights when admitting a Table query. `Bundle.prepare(source, plan, budgets)` validates
@@ -76,7 +78,7 @@ accepted work; closing joins the worker before destroying the native owner.
 
 After completion, `page(namespace, cursor)` returns an immutable page with owned
 IPC, typed manifest provenance and an optional next `Cursor`. `Manifest#cut` is
-`NativeCut` for KV/Document resource revisions or `TableCut` for the original direct
+`NativeCut` for KV resource revisions or `TableCut` for the original direct
 interpretation/manifest/WAL commitment. `Manifest#source` is respectively a retained
 read version or the query worker's `ProcessRef`. Every page rechecks
 current source/request grants and lifecycle. A cursor is verification progress,
@@ -88,15 +90,14 @@ through shared Zig. Missing, null, type error, value and conflict remain distinc
 results reuse the `Logical` cell classes, and alternatives retain their original
 ordered assignment identities. Predicate byte literals are bounded to 4 KiB.
 Batches have at most eight rows and 128 result columns; KV has two source
-columns and Document projections remain bounded to eight. Source/output names
+columns. Source/output names
 are nonempty UTF-8 strings of at most 255 bytes without NUL. Bundles are bounded
-to 25,614 bytes and IPC segments to 64 KiB. Nested values and exact 128-bit
+to 25,743 bytes and IPC segments to 64 KiB. Nested values and exact 128-bit
 integers retain their shared logical representation. No optional Ruby Arrow dependency is selected; original
 owned IPC remains available to an application-selected consumer.
 
 `nix develop .#bindings --command just bindings::unified-ruby kv` builds fresh
-gems and tests shared codecs plus signed recovery. Other source selections are
-`table` and `document`; consult [completed evidence](https://github.com/spoke-sh/transit/blob/f769f960618e53ce10ab3f1c016dc9f489b237e3/tests/README.md).
+gems and tests shared codecs plus signed recovery. Select `table` for a Table source. See [completed evidence](https://github.com/spoke-sh/transit/blob/f769f960618e53ce10ab3f1c016dc9f489b237e3/tests/README.md).
 
 Connections accept an optional selected native role; omission uses the login role.
 Local bundle construction produces a description. Call `authorize_bundle` once on the
@@ -110,7 +111,7 @@ capture authorization. An already authorized Table bundle rejects resealing.
 Persist and recover the original bundle bytes unchanged, alongside each prepared
 command and receipt. Current authorization is checked again during progress and
 result disclosure. Credential or policy changes never justify replacing accepted
-work with a newly signed bundle. The complete bundle bound is 25,614 bytes.
+work with a newly signed bundle. The complete bundle bound is 25,743 bytes.
 
 `prepare_cleanup(namespace, original_bundle)` returns a separate prepared terminal
 cleanup control using the current credential. Persist, submit and observe it like

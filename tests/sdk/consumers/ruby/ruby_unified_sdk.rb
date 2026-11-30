@@ -29,9 +29,7 @@ def codecs(config)
   resource = Transit::ResourceRef.new(realm: 46, resource: 7)
   sources = [Q::KVSource.new(resource: resource, prefix: 'data/', key: Q::Decoder.new(type: :binary), value: Q::Decoder.new(type: :uint64)),
     table_source([C::Column.new(id: 1, name: 'id', type: L::Scalar.new(kind: :int64), nullable: false), C::Column.new(id: 2, name: 'label', type: L::Scalar.new(kind: :utf8))]),
-    Q::DocumentSource.new(reference: Transit::Station::DocumentReference.new(resource: resource, document: (1 << 64)-1, epoch: 3, type_revision: 1, revision: 42),
-      projections: [Q::Projection.new(column: Q::DecoderColumn.new(name: 'title', type: :utf8), path: ['title']),
-        Q::Projection.new(column: Q::DecoderColumn.new(name: 'body', type: :utf8), path: ['body'], mode: :text)])]
+  ]
   fixtures = JSON.parse(File.read(config.fetch('bundles')))
   JSON.parse(File.read(config.fetch('collations'))).each do |fixture|
     collated = table_source([C::Column.new(id: 1, name: 'id', type: L::Scalar.new(kind: :int64), nullable: false),
@@ -134,23 +132,18 @@ def serve(config)
     definition = Q::Client.open(cfg, credential, connection, tables: tables) { |client| client.lookup_table('items') }
     check(!definition.nil?)
     definition.source
-  else Q::DocumentSource.new(reference: Transit::Station::DocumentReference.new(resource: resource, document: 17, epoch: 1, type_revision: 1, revision: 13), expand: ['items'], projections: [
-    Q::Projection.new(column: Q::DecoderColumn.new(name: 'value', type: :utf8), relative: true),
-    Q::Projection.new(column: Q::DecoderColumn.new(name: 'counter', type: :uint64), relative: true, mode: :element_counter),
-    Q::Projection.new(column: Q::DecoderColumn.new(name: 'replica', type: :uint64), relative: true, mode: :element_replica),
-    Q::Projection.new(column: Q::DecoderColumn.new(name: 'optional', type: :utf8), path: ['optional'])])
+  else raise ArgumentError, 'Unknown workspace source'
   end
   result_resource = source.is_a?(Q::TableSource) ? source.scope.resource : resource
-  doc = config.fetch('kind') == 'document'
-  column = doc ? 0 : 1
+  column = 1
   predicate = Q::Compare.new(column: column, comparison: :ne, value: Q::Scalar.new(kind: :utf8, value: 'x'*512))
   if config.fetch('compound')
-    ceiling = "東京🙂/#{'x'*(doc ? 64 : 128)}/#{doc ? '10' : '39'}"
+    ceiling = "東京🙂/#{'x'*128}/39"
     predicate = Q::PredicateProgram.new(instructions: [Q::PredicateAtom.new(predicate: predicate),
       Q::PredicateAtom.new(predicate: Q::Compare.new(column: column, comparison: :ge, value: Q::Scalar.new(kind: :utf8, value: ceiling))),
       Q::PredicateAtom.new(predicate: Q::IsState.new(column: column, state: :null)), :disjunction, :negate, :conjunction])
   end
-  bundle = Q::Bundle.prepare(source, Q::Plan.new(projection: doc ? [0, 1, 2, 3] : [1], output_names: doc ? ['Result', nil, nil, nil] : ['Result'], predicate: predicate), Q::Budgets.new(pages: 1000, segments: 100, result_bytes: 1048576))
+  bundle = Q::Bundle.prepare(source, Q::Plan.new(projection: [1], output_names: ['Result'], predicate: predicate), Q::Budgets.new(pages: 1000, segments: 100, result_bytes: 1048576))
   Q::Client.open(cfg, credential, connection, tables: tables) do |client|
     check(client.authorize_bundle(bundle, capture: capture).data == File.binread(config.fetch('bundle')))
     description = client.describe(source)

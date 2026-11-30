@@ -1,14 +1,17 @@
 # Unified state queries
 
-`transit_station.unified` exposes the v1 KV, Table and accepted Document query
+For typed queries over a retained Document revision, use the signed catalog
+requester. [Declared Documents](documents.md)
+
+`transit_station.unified` exposes the v1 KV and Table query
 profile. Python owns typed values and scheduling; shared Zig validates bundles,
 signs commands, observes admission and verifies result pages. Table sources bind
 immutable catalog metadata and general logical schemas. Source adapters never infer an application
-schema: supply versioned KV decoders or explicit Document paths/projections.
+schema: supply versioned KV decoders for both the key and value.
 
 ```python
 from transit_station import unified as q
-from transit_station.query import Comparison
+from transit_station.unified import Comparison
 
 source = q.KVSource(resource, b"events/", q.Decoder(q.DecoderType.BINARY),
                     q.Decoder(q.DecoderType.UTF8))
@@ -89,15 +92,14 @@ stream alone establishes neither current authorization nor complete-result
 coverage. Bundles contain at most 25743 bytes. Table results admit 128 columns;
 segments contain at most eight rows and 64 KiB. Comparison literals retain a
 4 KiB byte limit. Descriptors and recursive cells use the shared logical budgets.
-KV has two columns, and Document projections admit eight scalar decoders.
+KV sources have two columns.
 
 `Column.type` is a `logical.Descriptor`, with separate `nullable` and `optional`
 flags and an optional `max_characters` constraint. Query parameters use `logical.Atom` (also exported as `q.Scalar`), including
 exact Python integers for all widths, decimal coefficients and temporal values.
 Result cells reuse `logical.Missing`, `Null`, `SourceTypeError`, `Present` and
 `Conflict`; a `Present.value` is an atom or a typed recursive value. Collections
-are immutable tuples. The six KV/Document decoder names remain in `DecoderType`
-and `DecoderColumn` independently of the result type model.
+are immutable tuples. `DecoderType` supplies the six KV decoder types.
 
 A Table source binds a direct catalog scope, service audience, branch, namespace,
 full interpretation commitment and schema. `TableInterpretation` keeps the
@@ -109,9 +111,9 @@ Configure `Client(..., tables=Tables(url, scope, branch, audience))` (or
 `AsyncClient`) with the direct Table endpoint. The client uses the same caller,
 credential and selected role for native progress and direct Table operations.
 The query worker's progress resource is independent of the catalog resource.
-Native KV and Document sources still use the configured native resource.
+Native KV sources use the configured native resource.
 
-`Manifest.cut` is `NativeCut(revision)` for KV/Document or
+`Manifest.cut` is `NativeCut(revision)` for KV or
 `TableCut(commitment)` for a direct Table. Its `source` is respectively a retained
 `ReadVersion` or the query worker's `ProcessRef`. Table commitments cover the
 original retained interpretation, manifest and accepted WAL frontier. Current
@@ -148,7 +150,7 @@ capture authorization for Tables. An already authorized Table bundle rejects res
 Persist and recover the original bundle bytes unchanged, alongside each prepared
 command and receipt. Current authorization is checked again during progress and
 result disclosure. Credential or policy changes never justify replacing accepted
-work with a newly signed bundle. The complete bundle bound is 25,614 bytes.
+work with a newly signed bundle. The complete bundle bound is 25,743 bytes.
 
 `prepare_cleanup(namespace, original_bundle)` creates a separate prepared control
 for terminal pin cleanup using the current credential. Persist, submit and observe

@@ -6,9 +6,7 @@
 namespace transit::sdk::station::unified {
 enum class DecoderType { Int64, UInt64, Float64, Boolean, Utf8, Binary };
 using Type = logical::Type;
-enum class ProjectionMode { Scalar, Text, ElementCounter, ElementReplica };
 struct Column { std::string name; Type type; bool nullable = false, optional = false; std::optional<uint32_t> max_characters = {}; };
-struct DecoderColumn { std::string name; DecoderType type; };
 struct Decoder { DecoderType type; uint8_t version = 1; };
 struct KvSource { ResourceRef resource; Bytes prefix; Decoder key, value; };
 struct TableInterpretation { uint64_t revision; std::array<uint8_t,32> digest; uint64_t byte_count; std::array<uint8_t,32> schema_digest; };
@@ -19,41 +17,16 @@ struct TableDefinition {
     TableSource source; uint64_t partition, next_lsn;
     Capture capture(uint64_t executor,uint64_t operation) const { return {executor,operation,partition,next_lsn}; }
 };
-struct Projection {
-    DecoderColumn column; std::vector<std::string> path;
-    bool relative = false; ProjectionMode mode = ProjectionMode::Scalar;
-    uint16_t text_bytes = 4096, text_steps = 4096;
-};
-struct DocumentReference {
-    ResourceRef resource; uint64_t document,epoch; uint32_t type_revision; uint64_t revision;
-    transit_station_document_reference native() const { return {resource.native(),document,epoch,type_revision,revision}; }
-    static DocumentReference from_native(const transit_station_document_reference &v) { return {ResourceRef(v.resource.realm,v.resource.resource),v.document,v.epoch,v.type_revision,v.revision}; }
-};
-struct DocumentSource {
-    DocumentReference reference; std::vector<Projection> projections;
-    std::optional<std::vector<std::string>> expand;
-};
-using Source = std::variant<KvSource, TableSource, DocumentSource>;
+using Source = std::variant<KvSource, TableSource>;
 struct Budgets { uint64_t pages, segments, result_bytes; };
 namespace detail {
 inline transit_station_unified_column column(const Column &v) {
     checked_string(v.name);return {v.name.c_str(), &v.type.native(), v.nullable, v.optional, logical::field_characters(v.max_characters)};
 }
-inline transit_station_unified_decoder_column column(const DecoderColumn &v) {
-    checked_string(v.name);return {v.name.c_str(), static_cast<transit_station_unified_decoder_type>(v.type)};
-}
-inline std::vector<const char *> path(const std::vector<std::string> &v) {
-    std::vector<const char *> out;
-    for (const auto &name : v) { checked_string(name); out.push_back(name.c_str()); }
-    return out;
-}
 // All pointers borrow the supplied Source through the synchronous C operation.
-// This view cannot move: its native projections point into its own arrays.
+// The native Table declaration points into this view.
 struct SourceView {
     transit_station_unified_source value{};
-    std::array<transit_station_unified_projection, 8> projections{};
-    std::array<std::vector<const char *>, 8> paths;
-    std::vector<const char *> expansion;
     transit_station_catalog_schema schema{};
     std::vector<transit_station_catalog_column> columns;
     SourceView(const SourceView &) = delete;
@@ -63,7 +36,7 @@ struct SourceView {
             if constexpr (std::is_same_v<T, KvSource>) {
                 value.kind = TRANSIT_UNIFIED_KV; value.resource = v.resource.native();
                 value.source.kv = {bytes_view(v.prefix), {v.key.version, static_cast<transit_station_unified_decoder_type>(v.key.type)}, {v.value.version, static_cast<transit_station_unified_decoder_type>(v.value.type)}};
-            } else if constexpr (std::is_same_v<T, TableSource>) {
+            } else {
                 value.kind = TRANSIT_UNIFIED_TABLE; value.resource = v.scope.resource.native();
                 if(v.schema.columns.size()>128)throw failure(TRANSIT_SDK_INVALID_ARGUMENT,"query-columns");
                 for(const auto &c:v.schema.columns)columns.push_back({c.id,catalog::detail::text(c.name),&c.type.native(),c.nullable,catalog::detail::cell(c.default_value),catalog::detail::characters(c.max_characters),static_cast<uint32_t>(c.encoding),static_cast<uint32_t>(c.collation)});
@@ -72,17 +45,6 @@ struct SourceView {
                 t.interpretation.revision=v.interpretation.revision;t.interpretation.byte_count=v.interpretation.byte_count;
                 std::copy(v.interpretation.digest.begin(),v.interpretation.digest.end(),t.interpretation.digest);
                 std::copy(v.interpretation.schema_digest.begin(),v.interpretation.schema_digest.end(),t.interpretation.schema_digest);
-            } else {
-                if (v.projections.size() > projections.size()) throw failure(TRANSIT_SDK_INVALID_ARGUMENT, "query-projections");
-                value.kind = TRANSIT_UNIFIED_DOCUMENT; value.resource = v.reference.resource.native();
-                auto &d = value.source.document; d.reference = v.reference.native();
-                for (size_t i = 0; i < v.projections.size(); ++i) {
-                    const auto &p = v.projections[i]; paths[i] = path(p.path);
-                    projections[i] = {column(p.column), paths[i].data(), paths[i].size(), p.relative, static_cast<transit_station_unified_projection_mode>(p.mode), p.text_bytes, p.text_steps};
-                }
-                d.projections = projections.data(); d.projection_count = v.projections.size();
-                d.has_expansion = v.expand.has_value(); if (v.expand) expansion = path(*v.expand);
-                d.expand = expansion.data(); d.expand_count = expansion.size();
             }
         }, source);
     }
@@ -125,7 +87,7 @@ inline Rows decode_arrow(const std::vector<Column> &columns, const Bytes &ipc, u
 }
 struct Connection { ProcessRef source; ResourceRef resource; ProcessRef requester; ResourceRef requests; std::optional<uint64_t> role = {}; };
 using Description = transit_station_unified_description;
-enum class SourceKind { Kv, Table, Document };
+enum class SourceKind { Kv, Table };
 enum class InspectionOperator { Scan, Filter, Limit, Project, Count, Sum, CountValues };
 struct InspectedState { std::string column; State state; };
 struct InspectedComparison { std::string column; Comparison comparison; Type type; };

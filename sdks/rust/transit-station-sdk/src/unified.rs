@@ -6,7 +6,7 @@ pub use crate::logical::{
     Alternative, AlternativeValue, Atom as Scalar, Cell, CellValue, Descriptor as Type,
 };
 
-use crate::{Aggregate, Comparison, DocumentReference, ReadVersion, abi};
+use crate::{Aggregate, Comparison, ReadVersion, abi};
 use serde_json::{Value, json};
 use std::path::Path;
 use transit_client::internal::{Worker, boolean, hex, number, string, unhex};
@@ -120,19 +120,6 @@ impl Column {
         Ok(out)
     }
 }
-#[derive(Clone, Debug, Eq, PartialEq)]
-pub struct DecoderColumn {
-    pub name: String,
-    pub value_type: DecoderType,
-}
-impl DecoderColumn {
-    fn wire(&self) -> Result<Value> {
-        if self.name.len() > 32 {
-            return Err(invalid());
-        }
-        Ok(json!({"name":self.name,"type":self.value_type.wire()}))
-    }
-}
 #[derive(Clone, Copy, Debug)]
 pub struct Decoder {
     pub version: u8,
@@ -148,29 +135,6 @@ impl Decoder {
     fn wire(self) -> Value {
         json!({"version":self.version,"type":self.value_type.wire()})
     }
-}
-#[derive(Clone, Copy, Debug, Default)]
-pub enum ProjectionMode {
-    #[default]
-    Scalar,
-    Text,
-    ElementCounter,
-    ElementReplica,
-}
-#[derive(Clone)]
-pub struct Projection {
-    pub column: DecoderColumn,
-    pub path: Vec<String>,
-    pub relative: bool,
-    pub mode: ProjectionMode,
-    pub text_bytes: u16,
-    pub text_steps: u16,
-}
-fn path(names: &[String]) -> Result<Value> {
-    if names.len() > 8 || names.iter().any(|v| v.len() > 64) {
-        return Err(invalid());
-    }
-    Ok(json!(names))
 }
 #[derive(Clone, Debug)]
 pub struct TableInterpretation {
@@ -294,18 +258,12 @@ pub enum Source {
         interpretation: TableInterpretation,
         schema: Schema,
     },
-    Document {
-        reference: DocumentReference,
-        expand: Option<Vec<String>>,
-        projections: Vec<Projection>,
-    },
 }
 impl Source {
     pub fn resource(&self) -> ResourceRef {
         match self {
             Self::KV { resource, .. } => *resource,
             Self::Table { scope, .. } => scope.resource(),
-            Self::Document { reference, .. } => reference.resource(),
         }
     }
     fn wire(&self) -> Result<Value> {
@@ -343,20 +301,6 @@ impl Source {
                 json!({"table":{"scope":scope.wire(),"owner":audience,"branch":branch.to_string(),"namespace":namespace,"object":schema.object.to_string(),
                     "interpretation":interpretation.wire()?,"row_type":row_type.wire()?,
                     "collations":schema.columns.iter().map(|c|c.collation.wire()).collect::<Vec<_>>(),"semantics":schema.columns.iter().map(|_|json!({"rounding":null,"metric":null,"timezone":null,"spatial":null})).collect::<Vec<_>>()}})
-            }
-            Self::Document {
-                reference: r,
-                expand,
-                projections,
-            } => {
-                if projections.is_empty() || projections.len() > 8 {
-                    return Err(invalid());
-                }
-                let projections = projections.iter().map(|v|Ok(json!({"column":v.column.wire()?,"path":path(&v.path)?,"relative":v.relative,
-                    "mode":match v.mode {ProjectionMode::Scalar=>"scalar",ProjectionMode::Text=>"text",ProjectionMode::ElementCounter=>"element_counter",ProjectionMode::ElementReplica=>"element_replica"},
-                    "text_bytes":v.text_bytes,"text_steps":v.text_steps}))).collect::<Result<Vec<_>>>()?;
-                json!({"document":{"reference":{"resource":r.resource().resource(),"document":r.document().to_string(),"epoch":r.epoch().to_string(),"type_revision":r.type_revision(),"revision":r.revision().to_string()},
-                    "change_format":1,"expand":expand.as_deref().map(path).transpose()?,"projections":projections}})
             }
         };
         Ok(json!({"version":1,"resource":self.resource().resource(),"source":source}))
@@ -696,14 +640,12 @@ pub struct Description {
 pub enum SourceKind {
     KV,
     Table,
-    Document,
 }
 impl SourceKind {
     fn parse(value: &Value) -> Result<Self> {
         Ok(match string(value, "source-kind")? {
             "kv" => Self::KV,
             "table" => Self::Table,
-            "document" => Self::Document,
             _ => return Err(malformed()),
         })
     }

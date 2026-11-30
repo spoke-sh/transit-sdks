@@ -1,14 +1,15 @@
 # Unified state queries
 
-`Transit.Station.Sdk.UnifiedQuery` exposes explicit v1 KV/Table/accepted-Document
+For typed queries over a retained Document revision, use the signed catalog
+requester. [Declared Documents](DOCUMENTS.md)
+
+`Transit.Station.Sdk.UnifiedQuery` exposes explicit v1 KV/Table
 sources, bounded projections, plans and nested Arrow results. Shared Zig owns
 encoding, validation, signatures, recovery and current-policy result verification.
 
 `KvSource` declares two versioned `DecoderType` decoders. `TableSource` owns a
 direct catalog scope, service audience, branch, namespace, `TableInterpretation`
-and full `Schema`; the native query owner checks the exact definition and current rights. `DocumentSource` binds an
-accepted reference and optional list expansion with bounded scalar/path/text
-projections using `DecoderColumn`. Result `Column` values use
+and full `Schema`; the native query owner checks the exact definition and current rights. Result `Column` values use
 `Logical.Descriptor` with explicit nullable/optional flags. `Bundle.PrepareAsync` accepts a `Plan` and
 explicit positive `Budgets`. Predicates are `All`, `IsState`, typed `Compare` or `PredicateProgram`.
 Namespaces and progress use `ulong`. Logical atoms preserve exact `Int128` and
@@ -71,9 +72,8 @@ Nested results retain their logical types and exact values. Decoding validates
 shape; an authorized page read establishes current access and provenance.
 No optional .NET Arrow dependency is selected. Values and pages survive disposal.
 
-Bundles contain at most 25,614 bytes, batches at most eight rows and 128 result
-columns, and IPC segments at most 64 KiB. Document projections remain bounded
-to eight. Predicate byte literals are limited to 4 KiB. Source/output names are
+Bundles contain at most 25,743 bytes, batches at most eight rows and 128 result
+columns, and IPC segments at most 64 KiB. Predicate byte literals are limited to 4 KiB. Source/output names are
 nonempty UTF-8 of at most 255 bytes without NUL.
 
 One operation may be in flight. Overlapping work reports Busy. Use `await using`
@@ -83,7 +83,7 @@ an input. Constructors and converters validate host values and generated native
 schemas before exposing results.
 
 Use `nix develop .#bindings`, then `just bindings::unified-dotnet` for installed
-NuGet codec and signed KV recovery tests. An optional `table` or `document` source
+NuGet codec and signed KV recovery tests. An optional `table` source
 argument selects another fixture. The [proof guide](https://github.com/spoke-sh/transit/blob/f769f960618e53ce10ab3f1c016dc9f489b237e3/tests/README.md)
 records measured profiles and remaining qualification.
 
@@ -106,7 +106,7 @@ bundle or fingerprint. The returned bytes bind the original caller, role,
 credential epoch, exact source, executor, pin owner, query route and budgets.
 Storage operation, partition and WAL counters retain their full uint64 range;
 native principal identities retain the native counter bound. An already signed
-Table bundle rejects resealing. KV and Document bundles take no direct capture.
+Table bundle rejects resealing. KV bundles use the configured native source.
 
 Persist and recover the original bundle bytes unchanged, alongside every prepared
 command and receipt. Current authority is checked during progress and result

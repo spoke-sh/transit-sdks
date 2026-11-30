@@ -1,16 +1,18 @@
 # Unified state queries
 
-The public `unified` module exposes v1 KV/Table/accepted Document sources, plans,
+For typed queries over a retained Document revision, use the signed catalog
+requester. [Declared Documents](DOCUMENTS.md)
+
+The public `unified` module exposes v1 KV/Table sources, plans,
 explicit finite budgets and owned nested Arrow results. Shared Zig implements
 validation, signatures, admission observation and result verification. Rust owns
 typed values, allocation and native-worker lifetimes. Importing the crate
 performs no work or credential access.
 
 Construct `Source::KV` with versioned key/value `Decoder`s, `Source::Table` with
-a direct catalog `Scope`, service audience, branch, namespace, `TableInterpretation` and `Schema`, or `Source::Document` with an accepted reference and
-bounded projections with `DecoderColumn` declarations. Query `Type`, `Scalar`
+a direct catalog `Scope`, service audience, branch, namespace, `TableInterpretation` and `Schema`. Query `Type`, `Scalar`
 and cell types reuse the shared logical models; `Column` has a descriptor and
-explicit nullable/optional flags. `DecoderType` retains the six-scalar KV/Document
+explicit nullable/optional flags. `DecoderType` retains the six-scalar KV
 profile. The native query owner verifies the full interpretation commitment and current
 catalog rights. `Bundle::prepare` validates them and returns canonical owned
 bytes. This local operation grants no access and admits no work.
@@ -80,7 +82,7 @@ accepted work.
 
 `page(namespace, cursor.as_ref())` returns one owned IPC segment, exact typed
 manifest provenance and optional continuation. `Manifest.cut` is `Cut::Native`
-for a KV/Document resource revision or `Cut::Table` for the original direct
+for a KV resource revision or `Cut::Table` for the original direct
 interpretation/manifest/WAL commitment. `Manifest.source` distinguishes a native
 read version from a direct query worker in `Retention`. Every read rechecks current grants
 and lifecycle. Retain a cursor only with its connection/namespace; it grants no
@@ -89,15 +91,14 @@ verified complete coverage. A page's `decode` uses shared Zig to preserve five
 cell states and ordered conflict IDs. The optional pinned Arrow 59.1.0 feature
 adds `to_arrow`, retaining the nested state/alternative schema.
 
-Bounds are 25,614 bytes per bundle, eight rows and 128 result columns per batch,
+Bounds are 25,743 bytes per bundle, eight rows and 128 result columns per batch,
 4 KiB per predicate byte literal and 64 KiB per IPC segment. KV sources have two
-columns and Document projections remain bounded to eight. Source/output names
+columns. Source/output names
 are nonempty UTF-8 of at most 255 bytes without NUL. Full-width counters, integers and float bits survive the
 foreign representation. Native response conversion rejects unsupported shapes.
 
 `nix develop .#bindings --command just bindings::unified-rust table` builds fresh
-source crates and runs the installed codec/recovery schedule. `kv` and `document`
-select the other sources. [Evidence](https://github.com/spoke-sh/transit/blob/f769f960618e53ce10ab3f1c016dc9f489b237e3/tests/README.md) distinguishes
+source crates and runs the installed codec/recovery schedule. Use `kv` for a native KV source. [Evidence](https://github.com/spoke-sh/transit/blob/f769f960618e53ce10ab3f1c016dc9f489b237e3/tests/README.md) distinguishes
 completed runs from planned matrix coverage.
 
 Connections accept an optional selected native role; omission uses the login role.
@@ -105,7 +106,7 @@ Local bundle construction produces a description. Call `authorize_bundle` once o
 query client with `Some(Capture { executor, operation, partition, next_lsn })`
 before persisting a newly constructed Table bundle or its fingerprint. The executor
 is a principal; pin identity and frontier fields use full-width `u64` values.
-Native KV/Document descriptions use `None`.
+Native KV descriptions use `None`.
 The returned bytes bind the authenticated caller, role, credential epoch, source
 owner and requester to the exact query and budget. SQL compilation returns an unsigned description; Tables require explicit
 capture authorization. An already authorized Table bundle rejects resealing.
@@ -113,7 +114,7 @@ capture authorization. An already authorized Table bundle rejects resealing.
 Persist and recover the original bundle bytes unchanged, alongside each prepared
 command and receipt. Current authorization is checked again during progress and
 result disclosure. Credential or policy changes never justify replacing accepted
-work with a newly signed bundle. The complete bundle bound is 25,614 bytes.
+work with a newly signed bundle. The complete bundle bound is 25,743 bytes.
 
 `prepare_cleanup(namespace, &original_bundle)` returns a separately authorized
 terminal cleanup control under the current credential. Persist, submit and observe

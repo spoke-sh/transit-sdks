@@ -1,15 +1,11 @@
 import com.google.gson.*;
 import io.transit.client.*;
-import io.transit.sdk.station.Document;
 import io.transit.sdk.station.Bytes;
-import io.transit.sdk.station.Query;
 import io.transit.sdk.station.UnifiedQuery;
 import io.transit.sdk.station.Logical;
 import io.transit.sdk.station.Catalog;
 import static io.transit.sdk.station.UnifiedQuery.*;
 import java.math.BigInteger;
-import java.nio.ByteBuffer;
-import java.nio.ByteOrder;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.*;
 import java.util.*;
@@ -27,10 +23,6 @@ public final class JavaUnifiedSdk {
     private static <T> T await(CompletableFuture<T> f) {
         try { return f.join(); }catch(CompletionException e) { if(e.getCause() instanceof RuntimeException r)throw r; throw e; }
     }
-    private static DocumentReference reference(ResourceRef r, BigInteger document, long epoch, long revision) {
-        return new DocumentReference(r, document, BigInteger.valueOf(epoch), 1, BigInteger.valueOf(revision));
-    }
-    private static Projection projection(String name,DecoderType type,List<String> path,boolean relative,ProjectionMode mode) { return new Projection(new DecoderColumn(name,type),path,relative,mode,4096,4096); }
     private static TableSource tableSource(List<Catalog.Column> columns) {
         byte[] hash=new byte[32];Arrays.fill(hash,(byte)1);
         byte[] schemaHash=new byte[32];Arrays.fill(schemaHash,(byte)2);
@@ -44,8 +36,7 @@ public final class JavaUnifiedSdk {
         return switch(kind) {
             case "kv" -> new KvSource(r,new Bytes((golden?"data/":"k").getBytes(StandardCharsets.UTF_8)),new Decoder(DecoderType.BINARY),new Decoder(golden?DecoderType.UINT64:DecoderType.UTF8));
             case "table" -> goldenTable();
-            default -> golden?new DocumentSource(reference(r,MAX,3,42),List.of(new Projection(new DecoderColumn("title",DecoderType.UTF8),List.of("title")),projection("body",DecoderType.UTF8,List.of("body"),false,ProjectionMode.TEXT)),Optional.empty())
-                : new DocumentSource(reference(r,n(17),1,13),List.of(projection("value",DecoderType.UTF8,List.of(),true,ProjectionMode.SCALAR),projection("counter",DecoderType.UINT64,List.of(),true,ProjectionMode.ELEMENT_COUNTER),projection("replica",DecoderType.UINT64,List.of(),true,ProjectionMode.ELEMENT_REPLICA),new Projection(new DecoderColumn("optional",DecoderType.UTF8),List.of("optional"))),Optional.of(List.of("items")));
+            default -> throw new IllegalArgumentException("Unknown workspace source");
         };
     }
     private static Bundle bundle(Source source,String kind,boolean golden) { return bundle(source,kind,golden,false); }
@@ -53,16 +44,15 @@ public final class JavaUnifiedSdk {
         return bundle(source,kind,golden,named,false);
     }
     private static Bundle bundle(Source source,String kind,boolean golden,boolean named,boolean compound) {
-        boolean doc=kind.equals("document");
-        int column=golden?1:doc?0:1;
+        int column=1;
         var comparison=new Compare(column,UnifiedQuery.Comparison.NE,golden&&kind.equals("kv")?new Logical.Unsigned(MAX):new Logical.Utf8("x".repeat(512)));
         Predicate predicate=comparison;
         if(compound){
-            check(!golden);String ceiling="東京🙂/"+"x".repeat(doc?64:128)+(doc?"/10":"/39");
+            check(!golden);String ceiling="東京🙂/"+"x".repeat(128)+"/39";
             predicate=new PredicateProgram(List.of(atom(comparison),atom(new Compare(column,UnifiedQuery.Comparison.GE,new Logical.Utf8(ceiling))),
                 atom(new IsState(column,State.NULL)),PredicateOperator.DISJUNCTION,PredicateOperator.NEGATE,PredicateOperator.CONJUNCTION));
         }
-        return Bundle.prepare(source,new Plan(golden?List.of(1,0):doc?List.of(0,1,2,3):List.of(1),predicate,UnifiedQuery.Aggregate.ROWS,golden?Optional.of(MAX):Optional.empty(),named?Optional.of(java.util.stream.IntStream.range(0,golden?2:doc?4:1).mapToObj(i -> i==0?Optional.of("Result"):Optional.<String>empty()).toList()):Optional.empty()),new Budgets(n(1000),n(golden?500:100),n(1048576)));
+        return Bundle.prepare(source,new Plan(golden?List.of(1,0):List.of(1),predicate,UnifiedQuery.Aggregate.ROWS,golden?Optional.of(MAX):Optional.empty(),named?Optional.of(java.util.stream.IntStream.range(0,golden?2:1).mapToObj(i -> i==0?Optional.of("Result"):Optional.<String>empty()).toList()):Optional.empty()),new Budgets(n(1000),n(golden?500:100),n(1048576)));
     }
     private static Bytes read(JsonObject config,String key) throws Exception { return new Bytes(Files.readAllBytes(Path.of(string(config,key)))); }
     private static PredicateAtomInstruction atom(PredicateAtom value) { return new PredicateAtomInstruction(value); }
@@ -101,7 +91,7 @@ public final class JavaUnifiedSdk {
             check(hex(prepared.bytes()).equals(string(fixture,"wire_hex")));
         }
         var fixtures=new Gson().fromJson(Files.readString(Path.of(string(config,"bundles"))),JsonArray.class);
-        for(int i=0;i<3;i++) { String kind=List.of("kv","table","document").get(i); check(hex(bundle(source(new ResourceRef(46,7),kind,true),kind,true).bytes()).equals(fixtures.get(i).getAsJsonObject().get("wire_hex").getAsString())); check(hex(bundle(source(new ResourceRef(46,7),kind,true),kind,true,true).bytes()).equals(fixtures.get(i).getAsJsonObject().get("named_wire_hex").getAsString()));
+        for(int i=0;i<2;i++) { String kind=List.of("kv","table").get(i); check(hex(bundle(source(new ResourceRef(46,7),kind,true),kind,true).bytes()).equals(fixtures.get(i).getAsJsonObject().get("wire_hex").getAsString())); check(hex(bundle(source(new ResourceRef(46,7),kind,true),kind,true,true).bytes()).equals(fixtures.get(i).getAsJsonObject().get("named_wire_hex").getAsString()));
             var counted=Bundle.prepare(source(new ResourceRef(46,7),kind,true),new Plan(List.of(1),new All(),UnifiedQuery.Aggregate.COUNT_VALUES,Optional.empty(),Optional.of(List.of(Optional.of("present")))),new Budgets(n(1000),n(500),n(1048576)));
             check(hex(counted.bytes()).equals(fixtures.get(i).getAsJsonObject().get("counted_wire_hex").getAsString())); }
         booleanCodecs(config);
@@ -126,7 +116,7 @@ public final class JavaUnifiedSdk {
         var datatype=new Logical.ListType(new Logical.Element(Logical.Scalar.UINT128,true));
         var nested=UnifiedQuery.decodeArrow(List.of(new Column("value",datatype)),read(config,"nested"),1);
         check(nested.equals(List.of(List.of(new Logical.Present(new Logical.Sequence(Logical.SequenceKind.LIST,List.of(new Logical.Present(new Logical.Unsigned(max128)),new Logical.Null())))))));
-        System.out.println("Java installed unified codecs: three sources, nine Boolean bundles, six scalar types, 128 columns, nested uint128, five states, immutable values and malformed rejection passed");
+        System.out.println("Java installed unified codecs: two workspace sources, nine Boolean bundles, six scalar types, 128 columns, nested uint128, five states, immutable values and malformed rejection passed");
     }
     private static String name(Enum<?> v) { return v.name().toLowerCase(Locale.ROOT); }
     private static JsonArray columns(List<Column> values) { JsonArray a=new JsonArray(); values.forEach(v->a.add(json("name",v.name(),"type",Logical.typeWire(v.type()),"nullable",v.nullable(),"optional",v.optional()))); return a; }

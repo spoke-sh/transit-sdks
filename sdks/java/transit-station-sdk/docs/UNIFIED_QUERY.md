@@ -1,14 +1,15 @@
 # Unified state queries
 
-`io.transit.sdk.station.UnifiedQuery` exposes the explicit v1 KV/Table/accepted-
-Document profile. It delegates source/plan validation, encoding, signed requests,
+For typed queries over a retained Document revision, use the signed catalog
+requester. [Declared Documents](DOCUMENTS.md)
+
+`io.transit.sdk.station.UnifiedQuery` exposes the explicit v1 KV/Table profile. It delegates source/plan validation, encoding, signed requests,
 recovery and result verification to shared Zig through the generated port schemas.
 
-`Source` is a sealed hierarchy of `KvSource`, `TableSource` and `DocumentSource`.
+`Source` is a sealed hierarchy of `KvSource` and `TableSource`.
 KV declares versioned `DecoderType` decoders. Table sources own a direct catalog scope, service audience, branch, namespace,
 `TableInterpretation` and full `Schema`. The native query owner verifies the exact
-definition and current rights. Document binds an accepted
-reference and bounded path/list/text projections with `DecoderColumn` values.
+definition and current rights.
 Result `Column` values have shared `Logical.Descriptor` types and explicit
 nullable/optional flags. `Plan` selects
 ordered columns, an `All`, `IsState`, typed `Compare` or `PredicateProgram` predicate, aggregate and
@@ -80,14 +81,13 @@ logical representation. Copies survive client close. Standalone `decodeArrow`
 checks shape; it does not establish current access or result completion. No
 optional Java Arrow dependency is selected.
 
-Bundles contain at most 25,614 bytes, batches at most eight rows and 128 result
-columns, and IPC segments at most 64 KiB. KV sources have two columns; Document
-projections remain bounded to eight. Predicate byte literals are limited to
+Bundles contain at most 25,743 bytes, batches at most eight rows and 128 result
+columns, and IPC segments at most 64 KiB. KV sources have two columns. Predicate byte literals are limited to
 4 KiB. Source/output names are nonempty UTF-8 of at most 255 bytes without NUL.
 
 Build/install using `nix develop .#bindings` and `just bindings::java-build`.
 `just bindings::unified-java` tests installed artifacts against the signed Table
-schedule; its source argument accepts `kv` or `document`. The
+schedule; its source argument accepts `kv`. The
 [proof guide](https://github.com/spoke-sh/transit/blob/f769f960618e53ce10ab3f1c016dc9f489b237e3/tests/README.md) distinguishes measured profiles from
 remaining source/deployment qualification.
 
@@ -110,7 +110,7 @@ bundle or fingerprint. The returned bytes bind the original caller, role,
 credential epoch, exact source, executor, pin owner, query route and budgets.
 Storage operation, partition and WAL counters retain their full uint64 range;
 native principal identities retain the native counter bound. An already signed
-Table bundle rejects resealing. KV and Document bundles take no direct capture.
+Table bundle rejects resealing. KV bundles use the configured native source.
 
 Persist and recover the original bundle bytes unchanged, alongside every prepared
 command and receipt. Current authority is checked during progress and result

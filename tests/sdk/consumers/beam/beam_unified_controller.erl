@@ -7,13 +7,10 @@ hex(B)->binary:encode_hex(B,lowercase).
 ok({ok,V})->V;
 ok({error,#transit_error{kind=K,phase=P,code=C}})->error({sdk,K,P,C}).
 column(N,T)->#transit_unified_column{name=N,type=T,nullable=true,optional=true}.
-projection(N,T,Path,Relative,Mode)->#transit_unified_projection{column=#transit_unified_decoder_column{name=N,type=T},path=Path,relative=Relative,mode=Mode}.
 source(R,<<"kv">>,Golden)->#transit_unified_kv{resource=R,prefix=case Golden of true-><<"data/">>; false-><<"k">> end,key=#transit_unified_decoder{type=binary},value=#transit_unified_decoder{type=case Golden of true->uint64; false->utf8 end}};
 source(_,<<"table">>,true)->table_source([
     #transit_catalog_column{id=1,name= <<"id">>,type=int64,nullable=false},
-    #transit_catalog_column{id=2,name= <<"label">>,type=utf8}]);
-source(R,<<"document">>,true)->#transit_unified_document{reference=#transit_document_reference{resource=R,document=?MAX,epoch=3,type_revision=1,revision=42},projections=[projection(<<"title">>,utf8,[<<"title">>],false,scalar),projection(<<"body">>,utf8,[<<"body">>],false,text)]};
-source(R,<<"document">>,false)->#transit_unified_document{reference=#transit_document_reference{resource=R,document=17,epoch=1,type_revision=1,revision=13},expand=[<<"items">>],projections=[projection(<<"value">>,utf8,[],true,scalar),projection(<<"counter">>,uint64,[],true,element_counter),projection(<<"replica">>,uint64,[],true,element_replica),projection(<<"optional">>,utf8,[<<"optional">>],false,scalar)]}.
+    #transit_catalog_column{id=2,name= <<"label">>,type=utf8}]).
 table_source(Columns)->
     #transit_unified_table{scope=#transit_catalog_scope{resource=#transit_resource{realm=1,resource=7},catalog=9},audience=3,branch=1,namespace=1,
         interpretation=#transit_unified_table_interpretation{revision=1,digest=binary:copy(<<1>>,32),byte_count=200,schema_digest=binary:copy(<<2>>,32)},
@@ -31,11 +28,11 @@ source_resource(_,Connection)->Connection#transit_unified_connection.resource.
 bundle(A,S,K,Golden)->bundle(A,S,K,Golden,undefined).
 bundle(A,S,K,Golden,Names)->bundle(A,S,K,Golden,Names,false).
 bundle(A,S,K,Golden,Names,Compound)->
-    {P,C}=case {Golden,K} of {true,_}->{[1,0],1}; {false,<<"document">>}->{[0,1,2,3],0}; _->{[1],1} end,
+    P=case Golden of true->[1,0]; false->[1] end, C=1,
     V=case {Golden,K} of {true,<<"kv">>}->{unsigned,?MAX}; _->{utf8,binary:copy(<<"x">>,512)} end,
     Predicate=case Compound of
         false->{compare,C,ne,V};
-        true->false=Golden,{Padding,Suffix}=case K of <<"document">>->{64,<<"/10">>}; _->{128,<<"/39">>} end,
+        true->false=Golden,Padding=128,Suffix= <<"/39">>,
             Ceiling=iolist_to_binary([<<"東京🙂/"/utf8>>,binary:copy(<<"x">>,Padding),Suffix]),
             #transit_unified_predicate_program{instructions=[{atom,{compare,C,ne,V}},
                 {atom,{compare,C,ge,{utf8,Ceiling}}},{atom,{state,C,null}},disjunction,negate,conjunction]}
@@ -80,7 +77,7 @@ codecs(A,Cfg)->
     end,lists:zip(Collations,[none,utf8_binary,ascii_ci,ebcdic_cp037,ebcdic_037_pad,ebcdic_1047_nopad])),
     Fixtures=json:decode(read(maps:get(<<"bundles">>,Cfg))),
     lists:foreach(fun({Kind,F})->#transit_unified_bundle{bytes=B}=bundle(A,source(#transit_resource{realm=46,resource=7},Kind,true),Kind,true),B=binary:decode_hex(maps:get(<<"wire_hex">>,F)),#transit_unified_bundle{bytes=Named}=bundle(A,source(#transit_resource{realm=46,resource=7},Kind,true),Kind,true,[<<"Result">>,undefined]),Named=binary:decode_hex(maps:get(<<"named_wire_hex">>,F)),
-        #transit_unified_bundle{bytes=Counted}=ok(A:prepare(source(#transit_resource{realm=46,resource=7},Kind,true),#transit_unified_plan{projection=[1],aggregate=count_values,output_names=[<<"present">>]},#transit_unified_budgets{pages=1000,segments=500,result_bytes=1048576})),Counted=binary:decode_hex(maps:get(<<"counted_wire_hex">>,F)) end,lists:zip([<<"kv">>,<<"table">>,<<"document">>],Fixtures)),
+        #transit_unified_bundle{bytes=Counted}=ok(A:prepare(source(#transit_resource{realm=46,resource=7},Kind,true),#transit_unified_plan{projection=[1],aggregate=count_values,output_names=[<<"present">>]},#transit_unified_budgets{pages=1000,segments=500,result_bytes=1048576})),Counted=binary:decode_hex(maps:get(<<"counted_wire_hex">>,F)) end,lists:zip([<<"kv">>,<<"table">>],Fixtures)),
     boolean_codecs(A,Cfg),
     Types=[int64,uint64,float64,boolean,utf8,binary],Cols=[column(atom_to_binary(T,utf8),T)||T<-Types],
     [Missing,Null,Errors,Values,Conflicts]=ok(A:decode(Cols,read(maps:get(<<"arrow">>,Cfg)),5)),
@@ -94,7 +91,7 @@ codecs(A,Cfg)->
     true=byte_size(Wide)>0,true=byte_size(Wide)=<25743,
     Nested=#transit_unified_column{name= <<"value">>,type={list,#transit_logical_element{type=uint128,nullable=true}}},
     [[{value,{list,[{value,{atom,{unsigned,340282366920938463463374607431768211455}}},null]}}]]=ok(A:decode([Nested],read(maps:get(<<"nested">>,Cfg)),1)),
-    io:format("~p installed unified codecs: three sources, nine Boolean bundles, six types, five states 128 columns, uint128, nested values and malformed rejection passed~n",[A]).
+    io:format("~p installed unified codecs: two workspace sources, nine Boolean bundles, six types, five states 128 columns, uint128, nested values and malformed rejection passed~n",[A]).
 report(V)->io:put_chars([json:encode(V),"\n"]).
 config(Cfg)->
     C=maps:get(<<"connection">>,Cfg),Realm=maps:get(<<"realm">>,C),
@@ -106,7 +103,7 @@ serve(A,Cfg)->
     {Config,Identity,Connection}=config(Cfg),Kind=maps:get(<<"kind">>,Cfg),
     {Tables,Capture}=case Kind of <<"table">>->{tables(Cfg,Identity#transit_credential.realm),capture(Cfg)}; _->{undefined,undefined} end,
     Client=ok(A:open(Config,Identity,Connection,Tables)),Source=resolved_source(A,Client,Connection,Kind),
-    Unsigned=bundle(A,Source,Kind,false,case Kind of <<"document">>->[<<"Result">>,undefined,undefined,undefined]; _->[<<"Result">>] end,maps:get(<<"compound">>,Cfg)),
+    Unsigned=bundle(A,Source,Kind,false,[<<"Result">>],maps:get(<<"compound">>,Cfg)),
     try
         #transit_unified_bundle{bytes=Bundle}=ok(A:authorize(Client,Unsigned,Capture)),Bundle=read(maps:get(<<"bundle">>,Cfg)),
         #transit_unified_description{bundle_bytes=25743,batch_rows=8}=ok(A:describe(Client,Source)),report(#{ready=>true}),

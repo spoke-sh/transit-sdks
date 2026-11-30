@@ -4,12 +4,6 @@ defmodule Transit.Station.Sdk.UnifiedQuery.Column do
   defstruct [:name, :type, nullable: false, optional: false, max_characters: nil]
 end
 
-defmodule Transit.Station.Sdk.UnifiedQuery.DecoderColumn do
-  @enforce_keys [:name, :type]
-  @derive {Inspect, only: []}
-  defstruct [:name, :type]
-end
-
 defmodule Transit.Station.Sdk.UnifiedQuery.Decoder do
   @enforce_keys [:type]
   @derive {Inspect, only: []}
@@ -50,30 +44,6 @@ defmodule Transit.Station.Sdk.UnifiedQuery.TableDefinition do
   @enforce_keys [:source, :partition, :next_lsn]
   @derive {Inspect, only: []}
   defstruct [:source, :partition, :next_lsn]
-end
-
-defmodule Transit.Station.Sdk.UnifiedQuery.Projection do
-  @enforce_keys [:column]
-  @derive {Inspect, only: []}
-  defstruct [
-    :column,
-    path: [],
-    relative: false,
-    mode: :scalar,
-    text_bytes: 4096,
-    text_steps: 4096
-  ]
-end
-
-defmodule Transit.Station.Sdk.UnifiedQuery.DocumentReference do
-  @enforce_keys [:resource, :document, :epoch, :type_revision, :revision]
-  defstruct @enforce_keys
-end
-
-defmodule Transit.Station.Sdk.UnifiedQuery.DocumentSource do
-  @enforce_keys [:reference, :projections]
-  @derive {Inspect, only: []}
-  defstruct [:reference, :projections, expand: nil]
 end
 
 defmodule Transit.Station.Sdk.UnifiedQuery.PredicateProgram do
@@ -271,7 +241,6 @@ defmodule Transit.Station.Sdk.UnifiedQuery do
 
   alias __MODULE__.{
     Column,
-    DecoderColumn,
     Decoder,
     KvSource,
     TableSource,
@@ -279,9 +248,6 @@ defmodule Transit.Station.Sdk.UnifiedQuery do
     Tables,
     Capture,
     TableDefinition,
-    Projection,
-    DocumentSource,
-    DocumentReference,
     PredicateProgram,
     Plan,
     Budgets,
@@ -410,7 +376,6 @@ defmodule Transit.Station.Sdk.UnifiedQuery do
       {:transit_unified_column, v.name, Logical.native(v.type), v.nullable, v.optional,
        Value.optional(v.max_characters)}
 
-  def native(%DecoderColumn{} = v), do: {:transit_unified_decoder_column, v.name, v.type}
   def native(%Decoder{} = v), do: {:transit_unified_decoder, native(v.type), native(v.version)}
 
   def native(%KvSource{} = v),
@@ -434,14 +399,6 @@ defmodule Transit.Station.Sdk.UnifiedQuery do
 
   def native(%TableDefinition{} = v),
     do: {:transit_unified_table_definition, native(v.source), v.partition, v.next_lsn}
-
-  def native(%Projection{} = v),
-    do:
-      {:transit_unified_projection, native(v.column), native(v.path), native(v.relative),
-       native(v.mode), native(v.text_bytes), native(v.text_steps)}
-
-  def native(%DocumentSource{} = v),
-    do: {:transit_unified_document, native(v.reference), native(v.projections), native(v.expand)}
 
   def native(%PredicateProgram{} = v),
     do: {:transit_unified_predicate_program, native(v.instructions)}
@@ -514,11 +471,6 @@ defmodule Transit.Station.Sdk.UnifiedQuery do
   def native(%Transit.Station.Sdk.ReadVersion{} = v), do: Value.native(v)
   def native(%Client.AdmissionReceipt{position: p}), do: {:transit_admission, p}
 
-  def native(%DocumentReference{} = v),
-    do:
-      {:transit_document_reference, native(v.resource), v.document, v.epoch, v.type_revision,
-       v.revision}
-
   def native(%Client.ResourceRef{} = v), do: Client.native(v)
   def native(%Client.ProcessRef{} = v), do: Client.native(v)
   def native(%Logical.Field{} = v), do: Logical.native(v)
@@ -544,9 +496,6 @@ defmodule Transit.Station.Sdk.UnifiedQuery do
       optional: optional,
       max_characters: if(maximum == :undefined, do: nil, else: maximum)
     }
-
-  def convert({:transit_unified_decoder_column, name, type}),
-    do: %DecoderColumn{name: name, type: type}
 
   def convert({:transit_unified_decoder, type, version}),
     do: %Decoder{type: convert(type), version: convert(version)}
@@ -594,25 +543,6 @@ defmodule Transit.Station.Sdk.UnifiedQuery do
 
   def convert({:transit_unified_table_definition, source, partition, next_lsn}),
     do: %TableDefinition{source: convert(source), partition: partition, next_lsn: next_lsn}
-
-  def convert(
-        {:transit_unified_projection, column, path, relative, mode, text_bytes, text_steps}
-      ),
-      do: %Projection{
-        column: convert(column),
-        path: convert(path),
-        relative: convert(relative),
-        mode: convert(mode),
-        text_bytes: convert(text_bytes),
-        text_steps: convert(text_steps)
-      }
-
-  def convert({:transit_unified_document, reference, projections, expand}),
-    do: %DocumentSource{
-      reference: convert(reference),
-      projections: convert(projections),
-      expand: convert(expand)
-    }
 
   def convert({:transit_unified_plan, projection, predicate, aggregate, limit, output_names}),
     do: %Plan{
@@ -753,15 +683,6 @@ defmodule Transit.Station.Sdk.UnifiedQuery do
 
   def convert({:transit_unified_client, _} = v), do: v
   def convert({:transit_read_version, _, _, _} = v), do: Value.convert(v)
-
-  def convert({:transit_document_reference, r, d, e, t, v}),
-    do: %DocumentReference{
-      resource: convert(r),
-      document: d,
-      epoch: e,
-      type_revision: t,
-      revision: v
-    }
 
   def convert({:transit_resource, _, _} = v), do: Client.convert(v)
   def convert({:transit_process, _, _} = v), do: Client.convert(v)

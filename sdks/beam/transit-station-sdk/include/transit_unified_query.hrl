@@ -2,7 +2,6 @@
 -define(TRANSIT_UNIFIED_QUERY_HRL, true).
 -include("transit_catalog.hrl").
 -record(transit_unified_column, {name :: binary(), type :: transit_logical:descriptor(), nullable=false, optional=false, max_characters=undefined}).
--record(transit_unified_decoder_column, {name :: binary(), type :: int64 | uint64 | float64 | boolean | utf8 | binary}).
 -record(transit_unified_decoder, {type, version = 1}).
 -record(transit_unified_kv, {resource :: #transit_resource{}, prefix = <<>>, key :: #transit_unified_decoder{}, value :: #transit_unified_decoder{}}).
 -record(transit_unified_table_interpretation, {revision, digest :: binary(), byte_count, schema_digest :: binary()}).
@@ -10,8 +9,6 @@
 -record(transit_unified_tables, {url :: binary(), scope :: #transit_catalog_scope{}, branch, audience}).
 -record(transit_unified_capture, {executor, operation, partition, next_lsn}).
 -record(transit_unified_table_definition, {source :: #transit_unified_table{}, partition, next_lsn}).
--record(transit_unified_projection, {column :: #transit_unified_decoder_column{}, path = [], relative = false, mode = scalar, text_bytes = 4096, text_steps = 4096}).
--record(transit_unified_document, {reference :: #transit_document_reference{}, projections = [], expand = undefined}).
 -record(transit_unified_predicate_program, {instructions = []}).
 -record(transit_unified_plan, {projection = [], predicate = all, aggregate = rows, limit = undefined, output_names = undefined}).
 -record(transit_unified_budgets, {pages, segments, result_bytes}).

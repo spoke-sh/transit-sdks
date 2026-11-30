@@ -26,9 +26,8 @@ static transit_sdk_bytes unhex(const char *text) {
 }
 static void print_hex(transit_sdk_bytes v) { for(size_t i=0;i<v.size;++i)printf("%02x",v.data[i]); }
 static void equal(transit_sdk_bytes a,transit_sdk_bytes b) { assert(a.size==b.size && (!a.size || !memcmp(a.data,b.data,a.size))); }
-typedef struct definition { transit_station_unified_source source; transit_station_unified_projection projections[4]; transit_station_catalog_schema schema; } definition;
+typedef struct definition { transit_station_unified_source source; transit_station_catalog_schema schema; } definition;
 static void bind_source(definition *d){
-    if(d->source.kind==TRANSIT_UNIFIED_DOCUMENT)d->source.source.document.projections=d->projections;
     if(d->source.kind==TRANSIT_UNIFIED_TABLE&&!d->source.source.table.schema)d->source.source.table.schema=&d->schema;
 }
 static definition source(transit_sdk_resource resource,int kind,bool golden) {
@@ -41,35 +40,19 @@ static definition source(transit_sdk_resource resource,int kind,bool golden) {
         d.source.source.table.interpretation.revision=1;d.source.source.table.interpretation.byte_count=200;memset(d.source.source.table.interpretation.digest,1,32);memset(d.source.source.table.interpretation.schema_digest,2,32);
         d.schema=(transit_station_catalog_schema){9,1,3,columns,2,NULL,0};
     } else if(kind==1) { /* Supplied by direct lookup before use. */ }
-    else {
-        d.source.source.document.reference=(transit_station_document_reference){resource,golden?UINT64_MAX:17,golden?3:1,1,golden?42:13};
-        static const char *title[]={"title"},*body[]={"body"},*items[]={"items"},*optional[]={"optional"};
-        d.source.source.document.projection_count=golden?2:4;
-        d.source.source.document.has_expansion=!golden; d.source.source.document.expand=items; d.source.source.document.expand_count=golden?0:1;
-        for(size_t i=0;i<4;++i) { d.projections[i].text_bytes=4096; d.projections[i].text_steps=4096; }
-        if(golden) {
-            d.projections[0].column=(transit_station_unified_decoder_column){"title",TRANSIT_UNIFIED_UTF8}; d.projections[0].path=title; d.projections[0].path_count=1;
-            d.projections[1].column=(transit_station_unified_decoder_column){"body",TRANSIT_UNIFIED_UTF8}; d.projections[1].path=body; d.projections[1].path_count=1; d.projections[1].mode=TRANSIT_UNIFIED_TEXT;
-        } else {
-            d.projections[0].column=(transit_station_unified_decoder_column){"value",TRANSIT_UNIFIED_UTF8}; d.projections[0].relative=true;
-            d.projections[1].column=(transit_station_unified_decoder_column){"counter",TRANSIT_UNIFIED_UINT64}; d.projections[1].relative=true; d.projections[1].mode=TRANSIT_UNIFIED_ELEMENT_COUNTER;
-            d.projections[2].column=(transit_station_unified_decoder_column){"replica",TRANSIT_UNIFIED_UINT64}; d.projections[2].relative=true; d.projections[2].mode=TRANSIT_UNIFIED_ELEMENT_REPLICA;
-            d.projections[3].column=(transit_station_unified_decoder_column){"optional",TRANSIT_UNIFIED_UTF8}; d.projections[3].path=optional; d.projections[3].path_count=1;
-        }
-    }
+    else { abort(); }
     return d;
 }
 static transit_station_unified_bundle *bundle(definition *d,bool golden,bool named,bool compound) {
     bind_source(d);
     char padding[513]; memset(padding,'x',512); padding[512]=0;
-    static const uint8_t both[]={1,0},value[]={1},document[]={0,1,2,3};
-    bool doc=d->source.kind==TRANSIT_UNIFIED_DOCUMENT;
-    transit_station_unified_plan plan={0}; plan.projection=golden?both:(doc?document:value); plan.projection_count=golden?2:(doc?4:1);
-    plan.output_names[0]=named?"Result":NULL; plan.has_limit=golden; plan.limit=UINT64_MAX; plan.predicate=TRANSIT_UNIFIED_COMPARE; plan.column=golden?1:(doc?0:1); plan.comparison=TRANSIT_COMPARE_NE;
+    static const uint8_t both[]={1,0},value[]={1};
+    transit_station_unified_plan plan={0}; plan.projection=golden?both:value; plan.projection_count=golden?2:1;
+    plan.output_names[0]=named?"Result":NULL; plan.has_limit=golden; plan.limit=UINT64_MAX; plan.predicate=TRANSIT_UNIFIED_COMPARE; plan.column=1; plan.comparison=TRANSIT_COMPARE_NE;
     if(golden&&d->source.kind==TRANSIT_UNIFIED_KV){plan.value.kind=TRANSIT_ATOM_UNSIGNED;plan.value.as.unsigned_value=(transit_logical_u128){UINT64_MAX,0};}else{plan.value.kind=TRANSIT_ATOM_UTF8;plan.value.as.bytes=bytes(padding);}
     transit_station_unified_instruction instructions[6]={0};char ceiling[160];
     if(compound){
-        assert(!golden);int n=snprintf(ceiling,sizeof(ceiling),"東京🙂/%.*s/%s",doc?64:128,padding,doc?"10":"39");assert(n>0&&(size_t)n<sizeof(ceiling));
+        assert(!golden);int n=snprintf(ceiling,sizeof(ceiling),"東京🙂/%.*s/%s",128,padding,"39");assert(n>0&&(size_t)n<sizeof(ceiling));
         instructions[0].atom=(transit_station_unified_predicate_atom){TRANSIT_UNIFIED_COMPARE,plan.column,0,plan.comparison,plan.value};
         instructions[1].atom=instructions[0].atom;instructions[1].atom.comparison=TRANSIT_COMPARE_GE;instructions[1].atom.value.as.bytes=bytes(ceiling);
         instructions[2].atom.kind=TRANSIT_UNIFIED_IS_STATE;instructions[2].atom.column=plan.column;instructions[2].atom.state=TRANSIT_UNIFIED_NULL;
@@ -140,7 +123,7 @@ static void codecs(const char *root) {
         transit_sdk_bytes encoded={0};checked(transit_station_unified_bundle_bytes(b,&encoded));
         char name[32];snprintf(name,sizeof(name),"collation%u.bin",collation);transit_sdk_bytes expected=fixture(root,name);equal(encoded,expected);free((void *)expected.data);transit_station_unified_bundle_destroy(b);
     }
-    for(int i=0;i<3;++i) {
+    for(int i=0;i<2;++i) {
         definition d=source((transit_sdk_resource){46,7},i,true); transit_station_unified_bundle *b=bundle(&d,true,false,false); transit_sdk_bytes encoded={0}; checked(transit_station_unified_bundle_bytes(b,&encoded));
         char name[32]; snprintf(name,sizeof(name),"bundle%d.bin",i); transit_sdk_bytes expected=fixture(root,name); equal(encoded,expected); free((void *)expected.data); transit_station_unified_bundle_destroy(b);
         b=bundle(&d,true,true,false); checked(transit_station_unified_bundle_bytes(b,&encoded)); snprintf(name,sizeof(name),"named-bundle%d.bin",i); expected=fixture(root,name); equal(encoded,expected); free((void *)expected.data); transit_station_unified_bundle_destroy(b);
@@ -169,12 +152,13 @@ static void codecs(const char *root) {
     wide.schema.columns=wide_columns;wide.schema.column_count=128;wide.schema.next_column=129;transit_station_unified_bundle *wide_bundle=NULL;checked(transit_station_unified_prepare_bundle(&wide.source,&plan,(transit_station_unified_budgets){1,1,65536},NULL,&wide_bundle));transit_sdk_bytes wide_bytes={0};checked(transit_station_unified_bundle_bytes(wide_bundle,&wide_bytes));assert(wide_bytes.size&&wide_bytes.size<=25743);transit_station_unified_bundle_destroy(wide_bundle);
     transit_logical_type_view nested_type={.kind=TRANSIT_LOGICAL_LIST};nested_type.as.list=(transit_logical_element){&u128,true};transit_station_unified_column nested={"value",&nested_type,false,false,0};
     ipc=fixture(root,"nested.ipc");rows=NULL;checked(transit_station_unified_decode_arrow(&nested,1,ipc,1,NULL,&rows));memset((void*)ipc.data,0,ipc.size);free((void*)ipc.data);transit_logical_cell_view nested_cell={0};checked(transit_station_unified_rows_cell(rows,0,0,&nested_cell));assert(nested_cell.state==TRANSIT_LOGICAL_VALUE&&nested_cell.as.value.kind==TRANSIT_VALUE_LIST&&nested_cell.as.value.as.cells.size==2);const transit_logical_cell_view *children=nested_cell.as.value.as.cells.data;assert(children[1].state==TRANSIT_LOGICAL_NULL);const transit_logical_atom atom=children[0].as.value.as.atom;assert(atom.kind==TRANSIT_ATOM_UNSIGNED&&atom.as.unsigned_value.low==UINT64_MAX&&atom.as.unsigned_value.high==UINT64_MAX);transit_station_unified_rows_destroy(rows);
-    puts("C installed unified codecs: three sources, nine Boolean bundles, six types, five states, owned rows, 128 columns, uint128, nested values and malformed rejection passed");
+    puts("C installed unified codecs: two workspace sources, nine Boolean bundles, six types, five states, owned rows, 128 columns, uint128, nested values and malformed rejection passed");
 }
 static void serve(char **args) {
     const uint64_t realm=strtoull(args[6],NULL,10),principal=strtoull(args[7],NULL,10);
     transit_station_unified_connection connection={{realm,strtoull(args[8],NULL,10)},{realm,strtoull(args[10],NULL,10)},{realm,strtoull(args[9],NULL,10)},{realm,strtoull(args[11],NULL,10)},false,0};
-    const int kind=!strcmp(args[4],"kv")?0:!strcmp(args[4],"table")?1:2;
+    assert(!strcmp(args[4],"kv") || !strcmp(args[4],"table"));
+    const int kind=!strcmp(args[4],"table");
     transit_sdk_config config=transit_sdk_growing_config(args[2]);config.timeout_ms=10000;transit_sdk_credential credential={realm,principal,args[3]};
     transit_station_unified_tables tables={0};transit_station_unified_capture capture={0};
     if(kind==1){tables=(transit_station_unified_tables){args[13],{{realm,strtoull(args[14],NULL,10)},strtoull(args[15],NULL,10)},strtoull(args[16],NULL,10),strtoull(args[17],NULL,10)};capture=(transit_station_unified_capture){strtoull(args[18],NULL,10),strtoull(args[19],NULL,10),strtoull(args[20],NULL,10),strtoull(args[21],NULL,10)};}

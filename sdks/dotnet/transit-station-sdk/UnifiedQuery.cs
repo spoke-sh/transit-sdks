@@ -25,7 +25,7 @@ public static class UnifiedQuery
         var outValues=v.ToArray(); foreach(var item in outValues) ArgumentNullException.ThrowIfNull(item); return System.Array.AsReadOnly(outValues);
     }
     private static JsonArray Array(JsonNode? v,int bound) => v is JsonArray a && a.Count<=bound ? a : throw V.Incompatible("query-array");
-    private static JsonArray Path(IReadOnlyList<string> names) { if(names.Count>8) throw new ArgumentException("Query path exceeds eight names"); JsonArray a=new(); foreach(var n in names) a.Add(V.Text(n,64)); return a; }
+
     private static Bytes Encoded(JsonNode? v,int bound) => new(V.Unhex(v,bound));
     private static Bytes Fixed(JsonNode? v,int size) { Bytes b=Encoded(v,size); if(b.Length!=size) throw V.Incompatible("query-reference"); return b; }
     private static async Task<JsonObject> LocalAsync(JsonObject action,string? directory) {
@@ -51,20 +51,7 @@ public static class UnifiedQuery
         internal JsonObject Wire() => Logical.FieldWire(new(Name,Type,Nullable,Optional,MaxCharacters));
         internal static Column Parse(JsonNode? v) { var a=Logical.FieldFromWire(v); return new(a.Name,a.Type,a.Nullable,a.Optional,a.MaxCharacters); }
     }
-    public sealed record DecoderColumn {
-        public string Name { get; } public DecoderType Type { get; }
-        public DecoderColumn(string name,DecoderType type) { Name=V.Text(name,32); _=UnifiedQuery.Name(type); Type=type; }
-        internal JsonObject Wire() => V.Obj(("name",Name),("type",UnifiedQuery.Name(Type)));
-    }
     public sealed record Decoder(DecoderType Type,byte Version=1) { internal JsonObject Wire() => V.Obj(("version",(uint)Version),("type",Name(Type))); }
-    public enum ProjectionMode { Scalar,Text,ElementCounter,ElementReplica }
-    public sealed record Projection {
-        public DecoderColumn Column { get; } public IReadOnlyList<string> Path { get; } public bool Relative { get; } public ProjectionMode Mode { get; } public ushort TextBytes { get; } public ushort TextSteps { get; }
-        public Projection(DecoderColumn column,IReadOnlyList<string>? path=null,bool relative=false,ProjectionMode mode=ProjectionMode.Scalar,ushort textBytes=4096,ushort textSteps=4096) {
-            ArgumentNullException.ThrowIfNull(column); Column=column; Path=Copy(path??[],8); UnifiedQuery.Path(Path); Relative=relative; _=Name(mode); Mode=mode; TextBytes=textBytes; TextSteps=textSteps;
-        }
-        internal JsonObject Wire() => V.Obj(("column",Column.Wire()),("path",UnifiedQuery.Path(Path)),("relative",Relative),("mode",Name(Mode)),("text_bytes",(uint)TextBytes),("text_steps",(uint)TextSteps));
-    }
     public abstract record Source { private protected Source() {} public abstract ResourceRef Resource { get; } internal abstract JsonObject Definition(); internal JsonObject Wire() => V.Obj(("version",1),("resource",Resource.Resource),("source",Definition())); }
     public sealed record KvSource : Source {
         public override ResourceRef Resource { get; } public Bytes Prefix { get; } public Decoder Key { get; } public Decoder Value { get; }
@@ -119,16 +106,6 @@ public static class UnifiedQuery
             new(NativeValues.Wide(interpretation["revision"]),NativeValues.Digest(interpretation["digest"]),NativeValues.Wide(interpretation["bytes"]),NativeValues.Digest(interpretation["schema"])),Catalog.ParseSchema(v["schema"]));
         if(!JsonNode.DeepEquals(source.Wire(),envelope))throw V.Incompatible("direct-table-definition");
         return new(source,NativeValues.Wide(expected["partition"]),NativeValues.Wide(expected["next_lsn"]));
-    }
-    public sealed record DocumentSource : Source {
-        public Document.Reference Reference { get; } public override ResourceRef Resource => Reference.Resource; public IReadOnlyList<Projection> Projections { get; } public IReadOnlyList<string>? Expand { get; }
-        public DocumentSource(Document.Reference reference,IReadOnlyList<Projection> projections,IReadOnlyList<string>? expand=null) {
-            ArgumentNullException.ThrowIfNull(reference); Reference=reference; Projections=Copy(projections,8); if(Projections.Count==0) throw new ArgumentException("Expected query projections"); Expand=expand is null?null:Copy(expand,8); if(Expand is not null) Path(Expand);
-        }
-        internal override JsonObject Definition() {
-            var r=Reference; JsonArray p=new(); foreach(var v in Projections) p.Add(v.Wire());
-            return V.Obj(("document",V.Obj(("reference",V.Obj(("resource",r.Resource.Resource),("document",Catalog.Decimal(r.DocumentId)),("epoch",Catalog.Decimal(r.Epoch)),("type_revision",r.TypeRevision),("revision",Catalog.Decimal(r.Revision)))),("change_format",1),("expand",Expand is null?null:Path(Expand)),("projections",p))));
-        }
     }
     public abstract record Predicate { private protected Predicate() {} internal abstract JsonObject Wire(); }
     public abstract record PredicateAtom : Predicate { private protected PredicateAtom() {} }
@@ -274,7 +251,7 @@ public static class UnifiedQuery
     public enum Observed { Pending,Committed,Rejected }
     public sealed record Observation(Observed State,Bytes? Reason);
     public enum Control { Cancel,Retire,Collect }
-    public enum SourceKind { Kv,Table,Document }
+    public enum SourceKind { Kv,Table }
     public enum Finished { SourceEnd,Limit }
     public abstract record Retention { private protected Retention() {} }
     public sealed record NativeRetention(ReadVersion Version) : Retention;

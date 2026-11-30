@@ -17,34 +17,28 @@ static class Program
     static JsonObject Obj(params (string Key,object? Value)[] values) {
         JsonObject v=new(); foreach(var (key,value) in values) v[key]=value switch { null=>null,JsonNode n=>n,string s=>JsonValue.Create(s),bool b=>JsonValue.Create(b),ulong n=>JsonValue.Create(n),uint n=>JsonValue.Create(n),int n=>JsonValue.Create(n),_=>throw new Exception("Invalid fixture JSON") }; return v;
     }
-    static async Task<Document.Reference> Reference(ResourceRef resource,ulong document,ulong epoch,ulong revision) {
-        byte[] bytes=new byte[40]; Encoding.ASCII.GetBytes("SDR1").CopyTo(bytes,0); BinaryPrimitives.WriteUInt64LittleEndian(bytes.AsSpan(4),resource.Resource);
-        BinaryPrimitives.WriteUInt64LittleEndian(bytes.AsSpan(12),document); BinaryPrimitives.WriteUInt64LittleEndian(bytes.AsSpan(20),epoch); BinaryPrimitives.WriteUInt32LittleEndian(bytes.AsSpan(28),1); BinaryPrimitives.WriteUInt64LittleEndian(bytes.AsSpan(32),revision);
-        return await Document.Reference.DecodeAsync(resource.Realm,bytes);
-    }
     static Q.TableSource TableSource(IReadOnlyList<C.Column> columns) {
         byte[] hash=Enumerable.Repeat((byte)1,32).ToArray();
         return new Q.TableSource(new C.Scope(new ResourceRef(1,7),9),3,1,1,
             new Q.TableInterpretation(1,new Bytes(hash),200,new Bytes(Enumerable.Repeat((byte)2,32).ToArray())),new C.Schema(9,1,(ulong)columns.Count+1,columns));
     }
-    static async Task<Q.Source> Source(ResourceRef r,string kind,bool golden) {
+    static Q.Source Source(ResourceRef r,string kind,bool golden) {
         if(kind=="kv") return new Q.KvSource(r,new Bytes(Encoding.UTF8.GetBytes(golden?"data/":"k")),new(Q.DecoderType.Binary),new(golden?Q.DecoderType.UInt64:Q.DecoderType.Utf8));
         if(kind=="table") return TableSource([new C.Column(1,"id",new L.Scalar(L.ScalarKind.Int64),nullable:false),new C.Column(2,"label",new L.Scalar(L.ScalarKind.Utf8))]);
-        if(golden) return new Q.DocumentSource(await Reference(r,ulong.MaxValue,3,42),[new(new("title",Q.DecoderType.Utf8),["title"]),new(new("body",Q.DecoderType.Utf8),["body"],mode:Q.ProjectionMode.Text)]);
-        return new Q.DocumentSource(await Reference(r,17,1,13),[new(new("value",Q.DecoderType.Utf8),relative:true),new(new("counter",Q.DecoderType.UInt64),relative:true,mode:Q.ProjectionMode.ElementCounter),new(new("replica",Q.DecoderType.UInt64),relative:true,mode:Q.ProjectionMode.ElementReplica),new(new("optional",Q.DecoderType.Utf8),["optional"])],["items"]);
+        throw new ArgumentException("Unknown workspace source", nameof(kind));
     }
     static Task<Q.Bundle> Bundle(Q.Source source,string kind,bool golden,bool named=false,bool compound=false) {
-        byte column=(byte)(golden?1:kind=="document"?0:1);
+        byte column=1;
         var comparison=new Q.Compare(column,QueryComparison.Ne,golden&&kind=="kv"?new L.Unsigned(ulong.MaxValue):new L.Utf8(new string('x',512)));
         Q.Predicate predicate=comparison;
         if(compound){
-            Check(!golden);string ceiling="東京🙂/"+new string('x',kind=="document"?64:128)+(kind=="document"?"/10":"/39");
+            Check(!golden);string ceiling="東京🙂/"+new string('x',128)+"/39";
             predicate=new Q.PredicateProgram([Atom(comparison),Atom(new Q.Compare(column,QueryComparison.Ge,new L.Utf8(ceiling))),
                 Atom(new Q.IsState(column,Q.State.Null)),new Q.PredicateOperation(Q.PredicateOperator.Disjunction),
                 new Q.PredicateOperation(Q.PredicateOperator.Negate),new Q.PredicateOperation(Q.PredicateOperator.Conjunction)]);
         }
-        return Q.Bundle.PrepareAsync(source,new(golden?[1,0]:kind=="document"?[0,1,2,3]:[1],predicate,limit:golden?ulong.MaxValue:null,
-            outputNames:named?(golden?["Result",null]:kind=="document"?["Result",null,null,null]:["Result"]):null),new(1000,golden?500u:100u,1048576));
+        return Q.Bundle.PrepareAsync(source,new(golden?[1,0]:[1],predicate,limit:golden?ulong.MaxValue:null,
+            outputNames:named?(golden?["Result",null]:["Result"]):null),new(1000,golden?500u:100u,1048576));
     }
     static void Scalar(L.Value scalar,int col) {
         bool valid=col switch { 0=>scalar is L.Signed s && s.Number==long.MinValue,1=>scalar is L.Unsigned u && u.Number==ulong.MaxValue,2=>scalar is L.Float64 f && BitConverter.DoubleToInt64Bits(f.Number)==long.MinValue,
@@ -87,8 +81,8 @@ static class Program
             Check(Hex(prepared.Bytes)==Text(collations[i]!,"wire_hex"));
         }
         var fixtures=JsonNode.Parse(File.ReadAllText(Text(config,"bundles")))!.AsArray();
-        for(int i=0;i<3;i++) { string kind=new[]{"kv","table","document"}[i]; Check(Hex((await Bundle(await Source(new(46,7),kind,true),kind,true)).Bytes)==Text(fixtures[i]!,"wire_hex")); Check(Hex((await Bundle(await Source(new(46,7),kind,true),kind,true,true)).Bytes)==Text(fixtures[i]!,"named_wire_hex"));
-            var counted=await Q.Bundle.PrepareAsync(await Source(new(46,7),kind,true),new([1],aggregate:QueryAggregate.CountValues,outputNames:["present"]),new(1000,500,1048576));
+        for(int i=0;i<2;i++) { string kind=new[]{"kv","table"}[i]; Check(Hex((await Bundle(Source(new(46,7),kind,true),kind,true)).Bytes)==Text(fixtures[i]!,"wire_hex")); Check(Hex((await Bundle(Source(new(46,7),kind,true),kind,true,true)).Bytes)==Text(fixtures[i]!,"named_wire_hex"));
+            var counted=await Q.Bundle.PrepareAsync(Source(new(46,7),kind,true),new([1],aggregate:QueryAggregate.CountValues,outputNames:["present"]),new(1000,500,1048576));
             Check(Hex(counted.Bytes)==Text(fixtures[i]!,"counted_wire_hex")); }
         await BooleanCodecs(config);
         Q.Column[] columns=Enum.GetValues<Q.DecoderType>().Select(type => new Q.Column(type.ToString().ToLowerInvariant(),new L.Scalar(Enum.Parse<L.ScalarKind>(type.ToString(),true)),true,true)).ToArray();
@@ -105,7 +99,7 @@ static class Program
         var datatype=new L.ListType(new L.Element(new L.Scalar(L.ScalarKind.Uint128),true));
         var nested=await Q.DecodeArrowAsync([new Q.Column("value",datatype)],Read(config,"nested"),1);
         Check(nested.Count==1 && nested[0].Count==1 && nested[0][0]==new L.Present(new L.Sequence(L.SequenceKind.List,[new L.Present(new L.Unsigned(UInt128.MaxValue)),new L.Null()])));
-        Console.WriteLine(".NET installed unified codecs: three sources, nine Boolean bundles, six scalar types, 128 columns, nested uint128, five states, immutable values and malformed rejection passed");
+        Console.WriteLine(".NET installed unified codecs: two workspace sources, nine Boolean bundles, six scalar types, 128 columns, nested uint128, five states, immutable values and malformed rejection passed");
     }
     static string Name(Enum value) => value.ToString() is "TypeError"?"type_error":value.ToString() is "CountValues"?"count_values":value.ToString().ToLowerInvariant();
     static JsonObject InspectedPredicate(Q.InspectedPredicate value) => value switch {
@@ -151,7 +145,7 @@ static class Program
                 source=(await client.LookupTableAsync(1,"items")??throw new Exception("Missing direct Table")).Source;
                 var spec=config["capture"]!; var expected=spec["expected"]!;
                 capture=new(Number(spec,"executor"),ulong.Parse(Text(spec,"operation")),ulong.Parse(Text(expected,"partition")),ulong.Parse(Text(expected,"next_lsn")));
-            } else source=await Source(resource,kind,false);
+            } else source=Source(resource,kind,false);
             Check((await client.AuthorizeBundleAsync(await Bundle(source,kind,false,true,config["compound"]!.GetValue<bool>()),capture)).Bytes.Copy().SequenceEqual(Read(config,"bundle").Copy()));
             var description=await client.DescribeAsync(source); Check(description.BundleBytes==25743 && description.BatchRows==8);
             // A cancelled wait cannot manufacture query state or dispose ownership.

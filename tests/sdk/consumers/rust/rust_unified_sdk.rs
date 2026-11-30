@@ -5,7 +5,7 @@ use std::{
 };
 use transit_client::{ClientConfig, Credential, ProcessRef, ResourceRef};
 use transit_station_sdk::{
-    Aggregate, Comparison, DocumentReference, catalog as c, logical as l, unified as q,
+    Aggregate, Comparison, catalog as c, logical as l, unified as q,
 };
 type AnyResult<T> = Result<T, Box<dyn std::error::Error>>;
 fn hex(v: &[u8]) -> String {
@@ -22,39 +22,6 @@ fn text<'a>(v: &'a Value, key: &str) -> &'a str {
 }
 fn number(v: &Value, key: &str) -> u64 {
     v[key].as_u64().unwrap()
-}
-fn reference(
-    resource: ResourceRef,
-    document: u64,
-    epoch: u64,
-    revision: u64,
-) -> AnyResult<DocumentReference> {
-    let mut bytes = b"SDR1".to_vec();
-    bytes.extend(resource.resource().to_le_bytes());
-    bytes.extend(document.to_le_bytes());
-    bytes.extend(epoch.to_le_bytes());
-    bytes.extend(1u32.to_le_bytes());
-    bytes.extend(revision.to_le_bytes());
-    Ok(DocumentReference::decode(resource.realm(), &bytes, None)?)
-}
-fn projection(
-    name: &str,
-    datatype: q::DecoderType,
-    relative: bool,
-    mode: q::ProjectionMode,
-    path: Vec<String>,
-) -> q::Projection {
-    q::Projection {
-        column: q::DecoderColumn {
-            name: name.into(),
-            value_type: datatype,
-        },
-        path,
-        relative,
-        mode,
-        text_bytes: 4096,
-        text_steps: 4096,
-    }
 }
 fn table_source(columns: Vec<c::Column>) -> transit_client::Result<q::Source> {
     Ok(q::Source::Table {
@@ -142,26 +109,6 @@ fn codecs(config: &Value) -> AnyResult<()> {
                 l::Descriptor::Scalar(l::ScalarType::Utf8),
             ),
         ])?,
-        q::Source::Document {
-            reference: reference(resource, u64::MAX, 3, 42)?,
-            expand: None,
-            projections: vec![
-                projection(
-                    "title",
-                    q::DecoderType::Utf8,
-                    false,
-                    q::ProjectionMode::Scalar,
-                    vec!["title".into()],
-                ),
-                projection(
-                    "body",
-                    q::DecoderType::Utf8,
-                    false,
-                    q::ProjectionMode::Text,
-                    vec!["body".into()],
-                ),
-            ],
-        },
     ];
     let fixtures: Value = serde_json::from_slice(&fs::read(text(config, "bundles"))?)?;
     for (index, source) in sources.iter().enumerate() {
@@ -499,7 +446,7 @@ fn codecs(config: &Value) -> AnyResult<()> {
         ]))]]
     );
     println!(
-        "Rust installed unified codecs: three sources, nine Boolean bundles, six scalar types, 128 columns, nested uint128, five states and malformed rejection passed"
+        "Rust installed unified codecs: two workspace sources, nine Boolean bundles, six scalar types, 128 columns, nested uint128, five states and malformed rejection passed"
     );
     Ok(())
 }
@@ -608,54 +555,17 @@ fn serve(config: &Value) -> AnyResult<()> {
                 partition: text(&saved["expected"],"partition").parse()?, next_lsn: text(&saved["expected"],"next_lsn").parse()? });
             definition.source
         }
-        _ => q::Source::Document {
-            reference: reference(resource, 17, 1, 13)?,
-            expand: Some(vec!["items".into()]),
-            projections: vec![
-                projection(
-                    "value",
-                    q::DecoderType::Utf8,
-                    true,
-                    q::ProjectionMode::Scalar,
-                    vec![],
-                ),
-                projection(
-                    "counter",
-                    q::DecoderType::Uint64,
-                    true,
-                    q::ProjectionMode::ElementCounter,
-                    vec![],
-                ),
-                projection(
-                    "replica",
-                    q::DecoderType::Uint64,
-                    true,
-                    q::ProjectionMode::ElementReplica,
-                    vec![],
-                ),
-                projection(
-                    "optional",
-                    q::DecoderType::Utf8,
-                    false,
-                    q::ProjectionMode::Scalar,
-                    vec!["optional".into()],
-                ),
-            ],
-        },
+        _ => return Err("unknown workspace source".into()),
     };
     use q::{PredicateAtom as A, PredicateInstruction as I};
-    let column = if kind == "document" { 0 } else { 1 };
+    let column = 1;
     let comparison = A::Compare {
         column,
         comparison: Comparison::Ne,
         value: q::Scalar::Utf8("x".repeat(512)),
     };
     let predicate = if config["compound"].as_bool().unwrap() {
-        let ceiling = format!(
-            "東京🙂/{}/{}",
-            "x".repeat(if kind == "document" { 64 } else { 128 }),
-            if kind == "document" { "10" } else { "39" }
-        );
+        let ceiling = format!("東京🙂/{}/39", "x".repeat(128));
         q::Predicate::Program(vec![
             I::Atom(comparison),
             I::Atom(A::Compare {
@@ -679,16 +589,8 @@ fn serve(config: &Value) -> AnyResult<()> {
         }
     };
     let plan = q::Plan {
-        output_names: Some(if kind == "document" {
-            vec![Some("Result".into()), None, None, None]
-        } else {
-            vec![Some("Result".into())]
-        }),
-        projection: if kind == "document" {
-            vec![0, 1, 2, 3]
-        } else {
-            vec![1]
-        },
+        output_names: Some(vec![Some("Result".into())]),
+        projection: vec![1],
         predicate,
         limit: None,
         aggregate: Aggregate::Rows,
@@ -801,7 +703,7 @@ fn serve(config: &Value) -> AnyResult<()> {
                     match kind {
                         "kv" => q::SourceKind::KV,
                         "table" => q::SourceKind::Table,
-                        _ => q::SourceKind::Document,
+                        _ => return Err("unknown workspace source".into()),
                     }
                 );
                 assert_eq!(page.decode(None)?.len(), usize::from(page.rows));

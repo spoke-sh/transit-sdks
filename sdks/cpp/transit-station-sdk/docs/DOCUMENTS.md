@@ -14,3 +14,11 @@ can inspect a staged successor before settlement. The shared transaction
 commits the Document, other participants and input progress together.
 
 [Creating and inspecting Document declarations](CATALOG.md)
+
+## Query a retained revision
+
+Use `prepare_revision` with the declared Queue, typed Document source, SQL,
+parameters and distinct job, pin, release and append operation identities.
+Save the returned publication before calling `publish_revision`. If a reply is
+lost, publish the same saved bytes to recover its original Queue receipt. Read
+the result with the saved query reference under the current source grant.

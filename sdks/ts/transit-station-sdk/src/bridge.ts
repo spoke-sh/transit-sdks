@@ -133,8 +133,7 @@ export class QueryBridge {
           !("capabilities" in value) ||
           value.capabilities.version !== 1 ||
           !value.capabilities.kv ||
-          !value.capabilities.table ||
-          !value.capabilities.document
+          !value.capabilities.table
         )
           throw new UnsupportedCapability("Native query caller lacks v1 capabilities");
       } else if (config.relational) {
