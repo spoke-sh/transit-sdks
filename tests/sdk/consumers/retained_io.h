@@ -29,6 +29,33 @@ static inline transit_retained_cursor cursor_args(int argc, char **argv) {
     }
     return cursor;
 }
+static inline transit_retained_kind source_kind(int *argc, char **argv) {
+    const char *action = argv[1];
+    if (strcmp(action,"read") && strcmp(action,"status") && strcmp(action,"cancel"))
+        return TRANSIT_RETAINED_TABLE;
+    assert(*argc > 12);
+    const char *kind = argv[--*argc];
+    if (!strcmp(kind, "document")) return TRANSIT_RETAINED_DOCUMENT;
+    assert(!strcmp(kind, "table"));
+    return TRANSIT_RETAINED_TABLE;
+}
+static inline transit_revision_operations revision_ids(int argc, char **argv) {
+    assert(argc == 16);
+    transit_revision_operations ids = {number(argv[12]),number(argv[13]),number(argv[14]),number(argv[15])};
+    return ids;
+}
+static inline void report_publication(transit_sdk_bytes saved, transit_sdk_bytes slot, uint64_t db, uint64_t schema, uint64_t object) {
+    printf("{\"savedHex\":\"");
+    write_hex(saved.data,saved.size);
+    printf("\",\"reference\":{\"kind\":\"document\",\"slot\":");
+    assert(fwrite(slot.data,1,slot.size,stdout) == slot.size);
+    printf(",\"authority\":{\"database\":\"%" PRIu64 "\",\"schema\":\"%" PRIu64 "\",\"table\":\"%" PRIu64 "\"}}}\n",db,schema,object);
+}
+static inline void report_enqueued(transit_revision_enqueued value) {
+    printf("{\"operation\":\"%" PRIu64 "\",\"first\":\"%" PRIu64 "\",\"next\":\"%" PRIu64 "\","
+           "\"accepted\":{\"partition\":\"%" PRIu64 "\",\"next_lsn\":\"%" PRIu64 "\"}}\n",
+           value.operation,value.first,value.next,value.accepted.partition,value.accepted.next_lsn);
+}
 static inline const char *phase_name(transit_retained_outcome phase) {
     switch (phase) {
     case TRANSIT_RETAINED_COMPLETE: return "complete";

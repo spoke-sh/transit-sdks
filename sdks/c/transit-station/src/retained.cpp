@@ -15,9 +15,15 @@ struct transit_retained_client {
     Json request(const char *name, Json value, bool mutation = false) {
         require(bool(native), "retained-client");
         const auto action = ld::encode(tag("retained", tag(name, std::move(value))));
-        const auto reply = ld::parse(native->call(action, mutation));
-        reply.fields({"retained"});
-        return reply.at("retained");
+        const auto bytes = native->call(action, mutation);
+        try {
+            const auto reply = ld::parse(bytes);
+            reply.fields({"retained"});
+            return reply.at("retained");
+        } catch (...) {
+            if (mutation) fail(TRANSIT_SDK_UNKNOWN_OUTCOME, "retained-response");
+            throw;
+        }
     }
 };
 
@@ -196,6 +202,72 @@ transit_sdk_error transit_retained_prepare_read_pair(transit_retained_client *cl
 transit_sdk_error transit_retained_prepare_status(transit_retained_client *client, const transit_retained_reference *first,
                                                  const transit_retained_reference *second, transit_sdk_buffer *out) {
     return prepare(client, first, nullptr, out, Action::Status, second);
+}
+transit_sdk_error transit_retained_prepare_revision(transit_retained_client *client, transit_sdk_bytes queue,
+        transit_sdk_bytes source, transit_sdk_bytes sql, const transit_logical_atom *const *parameters,
+        size_t count, transit_revision_operations ids, transit_revision_publication *out) {
+    Uninterruptible guard;
+    if (out) *out = {};
+    return boundary([&] {
+        require(client && out && (count == 0 || parameters) && count <= 65, "revision-parameters");
+        require(sql.data && sql.size > 0 && sql.size <= 65536, "revision-sql");
+        std::array<uint64_t, 4> operations{ids.job, ids.pin, ids.release, ids.append};
+        std::sort(operations.begin(), operations.end());
+        require(operations.front() && std::adjacent_find(operations.begin(),operations.end()) == operations.end(), "revision-operations");
+        client->worker.run([&] {
+            auto values = Json::array();
+            ld::Budget budget(65536);
+            for (size_t i = 0; i < count; ++i)
+                values.items.push_back(parameters[i] ? ld::atom_json(*parameters[i],budget) : Json{});
+            const std::string text(reinterpret_cast<const char *>(sql.data), sql.size);
+            ld::utf8(text);
+            auto input = Json::object({{"queue", ld::parse(queue,65536)}, {"source",ld::parse(source,65536)},
+                {"sql",Json::string(text)},{"parameters",std::move(values)},{"operations",Json::object({
+                    {"job",wide(ids.job)},{"pin",wide(ids.pin)},{"release",wide(ids.release)},{"append",wide(ids.append)}})}});
+            const auto reply = client->request("prepare_revision",std::move(input));
+            reply.fields({"revision"});
+            const auto &value = reply.at("revision");
+            value.fields({"saved","slot","authority"});
+            const auto &auth = value.at("authority");
+            auth.fields({"database","schema","table"});
+            const auto slot_bytes = sd::json(ld::encode(value.at("slot")));
+            const auto db = ld::wide(auth.at("database"),false);
+            const auto schema = ld::wide(auth.at("schema"),false);
+            const auto object = ld::wide(auth.at("table"),false);
+            (void)slot({view(slot_bytes),db,schema,object,TRANSIT_RETAINED_DOCUMENT});
+            const auto &saved = value.at("saved").string();
+            require(!saved.empty() && saved.size() <= 65536, "revision-publication");
+            transit_sdk_buffer result = owned(sd::json(saved));
+            try { *out = {result,owned(slot_bytes),db,schema,object}; }
+            catch (...) { transit_sdk_buffer_release(&result); throw; }
+        });
+    });
+}
+transit_sdk_error transit_retained_publish_revision(transit_retained_client *client, transit_sdk_bytes saved,
+        transit_revision_enqueued *out) {
+    Uninterruptible guard;
+    if (out) *out = {};
+    return boundary([&] {
+        require(client && out && saved.data && saved.size && saved.size <= 65536, "revision-publication");
+        client->worker.run([&] {
+            const std::string text(reinterpret_cast<const char *>(saved.data),saved.size);
+            const auto reply = client->request("publish_revision",Json::string(text),true);
+            try {
+                reply.fields({"enqueued"});
+                const auto &receipt = reply.at("enqueued");
+                receipt.fields({"append","first","next","accepted","observed_ms"});
+                const auto &append = receipt.at("append");
+                append.fields({"target","operation","kind","producer","rows","payload","capture"});
+                auto first = ld::wide(receipt.at("first")), next = ld::wide(receipt.at("next"),false);
+                require(append.at("kind").string()=="queue" && append.at("rows").string()=="1" &&
+                        append.at("producer").is_null() && append.at("capture").is_null() && next - 1 == first, "revision-queue-receipt");
+                const auto &at = receipt.at("accepted");
+                at.fields({"partition","next_lsn"});
+                *out = {ld::wide(append.at("operation").at("operation"),false),first,next,
+                        {ld::wide(at.at("partition"),false),ld::wide(at.at("next_lsn"),false)}};
+            } catch (...) { fail(TRANSIT_SDK_UNKNOWN_OUTCOME,"revision-queue-receipt"); }
+        });
+    });
 }
 transit_sdk_error transit_retained_prepare_cancel(transit_retained_client *client,
                                                   const transit_retained_reference *ref, transit_sdk_buffer *out) {

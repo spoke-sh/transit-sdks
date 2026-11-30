@@ -28,6 +28,20 @@ typedef struct transit_retained_cursor {
     bool done;
 } transit_retained_cursor;
 
+typedef struct transit_revision_operations {
+    uint64_t job, pin, release, append;
+} transit_revision_operations;
+
+/* On success the caller owns both buffers. Release each with transit_sdk_buffer_release. */
+typedef struct transit_revision_publication {
+    transit_sdk_buffer saved, slot;
+    uint64_t database, schema, object;
+} transit_revision_publication;
+typedef struct transit_revision_enqueued {
+    uint64_t operation, first, next;
+    transit_station_catalog_position accepted;
+} transit_revision_enqueued;
+
 typedef enum transit_retained_outcome {
     TRANSIT_RETAINED_PAGE,
     TRANSIT_RETAINED_COMPLETE,
@@ -48,6 +62,14 @@ transit_sdk_error transit_retained_open(const transit_sdk_config *, const transi
                                         transit_station_catalog_connection, const char *result_url,
                                         transit_retained_client **);
 void transit_retained_destroy(transit_retained_client *);
+
+/* Queue and source contain the registered declarations. A null parameter entry means SQL NULL. */
+transit_sdk_error transit_retained_prepare_revision(transit_retained_client *, transit_sdk_bytes queue,
+    transit_sdk_bytes source, transit_sdk_bytes sql, const transit_logical_atom *const *parameters,
+    size_t parameter_count, transit_revision_operations, transit_revision_publication *);
+/* The saved publication remains owned by the caller through an uncertain outcome. */
+transit_sdk_error transit_retained_publish_revision(transit_retained_client *, transit_sdk_bytes saved,
+    transit_revision_enqueued *);
 
 /* The caller owns the signed bytes. Persist them before sending and recover
  * an uncertain cancellation using the exact original. Release signed bytes

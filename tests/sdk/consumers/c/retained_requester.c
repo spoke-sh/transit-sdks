@@ -1,6 +1,7 @@
 #include "retained_io.h"
 int main(int argc, char **argv) {
-    assert(argc == 12 || argc == 15 || argc == 18 || argc == 21 || argc == 24);
+    const transit_retained_kind kind = source_kind(&argc,argv);
+    assert(argc == 12 || argc == 16 || argc == 15 || argc == 18 || argc == 21 || argc == 24);
     transit_sdk_config config = transit_sdk_growing_config(argv[2]);
     config.timeout_ms = 30000;
     transit_sdk_credential credential = {number(argv[5]), number(argv[6]), argv[4]};
@@ -14,7 +15,25 @@ int main(int argc, char **argv) {
     transit_retained_client *client = NULL;
     checked(transit_retained_open(&config, &credential, connection, argv[3], &client));
     transit_sdk_bytes original = read_saved(".", "input");
-    if (!strcmp(argv[1], "send")) {
+    if (!strcmp(argv[1],"prepare_revision")) {
+        transit_sdk_bytes queue = read_saved(".","queue"), source = read_saved(".","source");
+        transit_logical_atom atom = {0};
+        atom.kind = TRANSIT_ATOM_BOOLEAN;
+        atom.as.boolean = true;
+        const transit_logical_atom *parameters[] = {&atom};
+        transit_revision_publication value;
+        checked(transit_retained_prepare_revision(client,queue,source,original,parameters,1,revision_ids(argc,argv),&value));
+        transit_sdk_bytes saved = {value.saved.data, value.saved.size}, slot = {value.slot.data, value.slot.size};
+        report_publication(saved,slot,value.database,value.schema,value.object);
+        transit_sdk_buffer_release(&value.saved);
+        transit_sdk_buffer_release(&value.slot);
+        free((void *)queue.data);
+        free((void *)source.data);
+    } else if (!strcmp(argv[1],"publish_revision")) {
+        transit_revision_enqueued receipt;
+        checked(transit_retained_publish_revision(client,original,&receipt));
+        report_enqueued(receipt);
+    } else if (!strcmp(argv[1], "send")) {
         transit_retained_result result;
         checked(transit_retained_send(client, original, &result));
         if (result.outcome == TRANSIT_RETAINED_PAGE) {
@@ -27,7 +46,7 @@ int main(int argc, char **argv) {
         transit_sdk_buffer_release(&result.arrow);
     } else {
         transit_retained_reference ref = {original, number(argv[12]), number(argv[13]), number(argv[14]),
-                                          TRANSIT_RETAINED_TABLE};
+                                          kind};
         transit_sdk_buffer signed_work;
         if (!strcmp(argv[1], "cancel"))
             checked(transit_retained_prepare_cancel(client, &ref, &signed_work));
