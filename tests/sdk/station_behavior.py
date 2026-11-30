@@ -32,7 +32,7 @@ def exercise(language, packages, caller, profile, url, restart, *, documents=Fal
         env, java = install_java(packages, root, ('BehaviorHost.java',))
         command = [*java, 'BehaviorHost']
     elif language == 'dotnet':
-        env, app = install_dotnet(packages, root, ('BehaviorHost.cs',))
+        env, app = install_dotnet(packages, root, ('DotnetStationSdk.cs', 'DotnetNativeLifetime.cs'))
         command = ['dotnet', app / 'Consumer.dll']
     elif language in ('erlang', 'elixir'):
         env, classes = install_beam(packages, root, ('beam_behavior_host.erl',), ('elixir_behavior_adapter.ex',))
