@@ -9,6 +9,7 @@ in
 pkgs.mkShellNoCC {
   inputsFrom = [ base ];
   packages = tools.packages ++ [
+    pkgs.nixfmt
     pkgs.stdenv.cc
     pkgs.protobuf
     (pkgs.python3.withPackages (ps: [
