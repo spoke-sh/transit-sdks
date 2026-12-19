@@ -115,7 +115,7 @@ attempt. Timing does not replace the installed Catalog/Query fault, cancellation
 revocation, uncertain-operation and process-death schedules. Other languages,
 wide/nested values, concurrent facets, transactions, allocation/copy attribution
 and clean-lane qualification remain separate obligations in
-[Milestone 9](https://github.com/spoke-sh/transit/blob/f769f960618e53ce10ab3f1c016dc9f489b237e3/docs/roadmap/09-client-foundation-and-language-apis.md#sdk-performance-implementation-sequence--2026-11-01).
+the [SDK qualification roadmap](../../../docs/roadmap/05-installed-qualification.md).
 
 ## Repeated Node module imports
 

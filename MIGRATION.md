@@ -1,5 +1,10 @@
 # Extract the Transit SDKs
 
+> This is the original extraction plan. The [SDK roadmap](docs/roadmap/README.md)
+> now owns ongoing language and installed-consumer work. SDKs
+> [release independently](README.md#qualification-and-release) against a locked
+> Transit revision. The combined publication steps below describe the earlier proposal.
+
 Move every public SDK, its package builds, and its installed-consumer tests to `spoke-sh/transit-sdks`. A contributor should be able to clone this repository alone, build one language package, install it outside the checkout, and test it against a specific Transit runtime. A Transit contributor should be able to build and test the database without fetching the SDK repository.
 
 This is an implementation plan. The inventory uses Transit commit `f769f960618e53ce10ab3f1c016dc9f489b237e3` (version `0.0.1`). The destination starts at `483e4a44780a7feae0632cd463dc54f5cab6843c` with a README and license. Refresh the inventory at the actual import commit. The relevant roadmap owners are [M9, shared client foundations](https://github.com/spoke-sh/transit/blob/f769f960618e53ce10ab3f1c016dc9f489b237e3/docs/roadmap/09-client-foundation-and-language-apis.md) and [M23, installed service and SDK coverage](https://github.com/spoke-sh/transit/blob/f769f960618e53ce10ab3f1c016dc9f489b237e3/docs/roadmap/23-service-and-sdk-coverage.md).
