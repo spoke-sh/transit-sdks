@@ -1,0 +1,15 @@
+name: Nightly SDK release
+on:
+  schedule:
+    - cron: '47 8 * * *'
+  workflow_dispatch:
+permissions:
+  contents: write
+  actions: read
+jobs:
+  release:
+    if: github.ref == 'refs/heads/main'
+    uses: ./.github/workflows/release.yml
+    with:
+      channel: nightly
+      publish: true

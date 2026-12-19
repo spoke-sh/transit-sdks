@@ -21,6 +21,14 @@ For a local mirror, run `python3 -B tasks/prepare.py --source /path/to/transit` 
 
 ## Qualification and release
 
-`just ci::checks` verifies version pins, generated bindings, Node contracts and independent test controls. The four installed lanes are defined in [tasks/ci.just](tasks/ci.just). The [release workflow](.github/workflows/release.yml) consumes an exact runtime release identity and its built artifacts from the calling workflow. Both Linux architectures qualify portable packages and the archived Zig application before the runtime publisher assembles them.
+`just ci::checks` verifies version pins, generated bindings, Node contracts and independent test controls. The four installed lanes are defined in [tasks/ci.just](tasks/ci.just).
+
+The [nightly workflow](.github/workflows/nightly.yml) calls this repository's [release workflow](.github/workflows/release.yml) at 08:47 UTC on `main`. A manual run of the nightly wrapper also requests publication on `main`. Dispatch the release workflow directly for an unpublished candidate. Stable publication requires a matching `vMAJOR.MINOR.PATCH` tag on the SDK commit. Never move a published tag or replace its assets.
+
+The release workflow fixes the SDK commit, the Transit revision in `flake.lock` and the original UTC run date. It builds a private test runtime and operation fixture from that Transit source for Linux x86_64 and ARM64. It does not require a successful Transit workflow or access to its Actions artifacts. To target a different runtime, update the Transit input and lock together and qualify that change.
+
+Publication requires SDK CI, loader checks outside Nix, installed tests for all nine package families on both architectures and installation and replacement with the archived Zig application. The [SDK releases](https://github.com/spoke-sh/transit-sdks/releases) contain 18 native language archives, one common Zig source closure, both platform manifests and `SHA256SUMS`. The test runtime and fixture stay private to the build.
+
+Nightly tags use `nightly-YYYYMMDD-g<SDK commit prefix>`. The package versions and embedded loader checks use the locked Transit's release identity for that date. Each platform manifest records the full `sdk_revision`, Transit `source_revision`, contract definition and archive digests. Check both commits and the definition when choosing packages. The runtime and SDK repositories can advance independently.
 
 See the [binding guide](bindings/README.md) for package formats and supported profiles, and the [extraction plan](MIGRATION.md) for the cross-repository handoff and cutover gates.
