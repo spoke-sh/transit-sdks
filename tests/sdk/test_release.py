@@ -16,6 +16,7 @@ ROOT = Path(__file__).resolve().parents[2]
 for directory in (ROOT / 'tasks', ROOT / 'bindings'):
     sys.path.insert(0, str(directory))
 try:
+    assemble = runpy.run_path(str(ROOT / 'tasks/assemble_release.py'))['assemble']
     package = runpy.run_path(str(ROOT / 'tasks/package_sdks.py'))['package']
     describe = runpy.run_path(str(ROOT / 'upstream/tasks/release_identity.py'))['describe']
     release_module = runpy.run_path(str(ROOT / 'bindings/release.py'))
@@ -23,6 +24,72 @@ try:
     INTERPRETERS = release_module['INTERPRETERS']
 finally:
     del sys.path[:2]
+
+
+
+class Assembly(unittest.TestCase):
+    def setUp(self):
+        temporary = tempfile.TemporaryDirectory()
+        self.addCleanup(temporary.cleanup)
+        self.directory = Path(temporary.name)
+        self.sdk = 'b' * 40
+        self.identity = describe('0.0.1', 'a' * 40, 1, 'nightly', '20261201')
+        self.version = self.identity['release']
+        self.definition = 'c' * 64
+        self.zig = f'transit-sdk-zig-{self.version}-source.tar.gz'
+        for arch in ('x86_64', 'aarch64'):
+            target = self.directory / arch
+            target.mkdir()
+            languages = ('python', 'node', 'rust', 'ruby', 'c', 'java', 'dotnet', 'beam', 'go')
+            names = [f'transit-sdk-{language}-{self.version}-linux-{arch}.tar.gz' for language in languages]
+            names.append(self.zig)
+            for name in names:
+                (target / name).write_text(name)
+            data = dict(release=self.version, identity=self.identity, definition=self.definition,
+                        sdk_revision=self.sdk, source_revision=self.identity['source_revision'],
+                        target=arch + '-linux-gnu.2.28', packages={key: {'file': 'digest'} for key in languages},
+                        assets={name: hashlib.sha256(name.encode()).hexdigest() for name in names})
+            (target / 'sdk-manifest.json').write_text(json.dumps(data))
+
+    def combine(self):
+        assemble(self.directory, self.sdk, self.identity, self.definition)
+
+    def test_publishes_only_verified_sdk_archives_and_manifests(self):
+        self.combine()
+        output = self.directory / 'release'
+        self.assertEqual(len(list(output.glob('*.tar.gz'))), 19)
+        self.assertEqual(len(list(output.glob('sdk-manifest*.json'))), 2)
+        self.assertEqual(len((output / 'SHA256SUMS').read_text().splitlines()), 21)
+        subprocess.run(['sha256sum', '--check', '--quiet', 'SHA256SUMS'], cwd=output, check=True)
+
+    def test_foreign_sources_and_missing_language_are_rejected_before_copy(self):
+        for arch in ('x86_64', 'aarch64'):
+            path = self.directory / arch / 'sdk-manifest.json'
+            data = json.loads(path.read_text())
+            for field in ('release', 'identity', 'definition', 'source_revision', 'sdk_revision', 'target', 'packages'):
+                path.write_text(json.dumps(data | {field: 'foreign'}))
+                with self.subTest(arch=arch, field=field), self.assertRaises(ValueError):
+                    self.combine()
+                self.assertFalse((self.directory / 'release').exists())
+            path.write_text(json.dumps(data))
+
+    def test_altered_corrupt_and_unexpected_archives(self):
+        target = self.directory / 'aarch64'
+        extra = target / 'runtime.tar.gz'
+        extra.touch()
+        with self.assertRaisesRegex(ValueError, 'archive set'):
+            self.combine()
+        extra.unlink()
+        (target / self.zig).write_bytes(b'other')
+        with self.assertRaisesRegex(ValueError, 'checksum'):
+            self.combine()
+        path = target / 'sdk-manifest.json'
+        data = json.loads(path.read_text())
+        data['assets'][self.zig] = hashlib.sha256(b'other').hexdigest()
+        path.write_text(json.dumps(data))
+        with self.assertRaisesRegex(ValueError, 'Zig source'):
+            self.combine()
+        self.assertFalse((self.directory / 'release').exists())
 
 
 class SdkRelease(unittest.TestCase):

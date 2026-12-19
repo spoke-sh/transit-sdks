@@ -1,59 +1,172 @@
-name: SDK release qualification
+name: SDK release
 on:
+  push:
+    tags: ['v*']
+  pull_request:
+    paths:
+      - '.github/workflows/release.yml'
+      - '.github/workflows/nightly.yml'
+      - '.github/actions/download-artifact/**'
+      - 'tasks/*release*.py'
+      - 'tasks/package_sdks.py'
+      - 'bindings/release.py'
+      - 'flake.*'
+      - 'VERSION'
+  workflow_dispatch:
+    inputs:
+      channel:
+        description: Build a candidate without publishing
+        type: choice
+        options: [nightly, stable]
+        default: nightly
   workflow_call:
     inputs:
-      runtime_run:
-        description: Successful Transit release run supplying the rehearsal inputs
+      channel:
         type: string
-        required: false
-      sdk_revision:
         required: true
-        type: string
-      transit_revision:
-        required: true
-        type: string
-      version:
-        required: true
-        type: string
+      publish:
+        type: boolean
+        default: false
 permissions:
   actions: read
   contents: read
+concurrency:
+  group: sdk-release-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 env:
-  SDK_RELEASE_REVISION: ${{ inputs.sdk_revision }}
-  SDK_RELEASE_VERSION: ${{ inputs.version }}
-  SDK_TRANSIT_REVISION: ${{ inputs.transit_revision }}
   TRANSIT_RELEASE_IDENTITY: ${{ github.workspace }}/.cache/release-identity.json
 jobs:
-  sdk-build:
+  prepare:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    outputs:
+      version: ${{ steps.identity.outputs.version }}
+      revision: ${{ steps.identity.outputs.revision }}
+      tag: ${{ steps.identity.outputs.tag }}
+      channel: ${{ steps.identity.outputs.channel }}
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Freeze the SDK commit, locked Transit input and original run date
+        id: identity
+        env:
+          GH_TOKEN: ${{ github.token }}
+          CHANNEL: ${{ inputs.channel || (github.event_name == 'push' && 'stable' || 'nightly') }}
+          TRANSIT_RELEASE_IDENTITY: ''
+        run: |
+          python3 -B tasks/prepare.py
+          if [[ "$GITHUB_REF_TYPE" == tag ]]; then
+            python3 -B tasks/version.py --tag "$GITHUB_REF_NAME"
+          else
+            python3 -B tasks/version.py
+          fi
+          args=(--channel "$CHANNEL" --output .cache/release-identity.json)
+          if [[ "$CHANNEL" == nightly ]]; then
+            date=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID" --jq '.created_at[:10] | gsub("-"; "")')
+            args+=(--date "$date")
+            tag="nightly-$date-g${GITHUB_SHA:0:12}"
+          else
+            tag="v$(cat VERSION)"
+          fi
+          python3 -B upstream/tasks/release_identity.py create "${args[@]}"
+          {
+            echo "channel=$CHANNEL"
+            echo "tag=$tag"
+            jq -r '"version=\(.release)\nrevision=\(.source_revision)"' .cache/release-identity.json
+          } >> "$GITHUB_OUTPUT"
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: release-identity
+          path: .cache/release-identity.json
+          include-hidden-files: true
+          if-no-files-found: error
+  qualification:
+    # Pull requests already run the same qualification workflow on their own.
+    if: github.event_name != 'pull_request'
+    uses: ./.github/workflows/ci.yml
+  runtime:
+    needs: prepare
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 90
     strategy:
       fail-fast: false
       matrix:
         include:
           - architecture: x86_64
             runner: ubuntu-24.04
-            artifact: release-artifacts
           - architecture: aarch64
             runner: ubuntu-24.04-arm
-            artifact: release-arm64-artifacts
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - run: python3 -B tasks/prepare.py
+      - uses: ./.github/actions/download-artifact
+        with:
+          name: release-identity
+          path: .cache
+      - uses: cachix/install-nix-action@b85815f71a6de0ddee80b8a80a98d43f4bcc66c7
+      - name: Build the private test runtime from the locked commit
+        run: |
+          revision=$(python3 -B upstream/tasks/release_identity.py show --field source_revision)
+          version=$(python3 -B upstream/tasks/release_identity.py show --field release)
+          system=$(nix eval --impure --raw --expr builtins.currentSystem)
+          nix build --cores 2 --out-link .cache/runtime -L --expr "
+            let f = builtins.getFlake \"github:spoke-sh/transit/$revision\";
+            in f.packages.$system.transit-release.override {
+              releaseVersion = \"$version\";
+              sourceRevision = \"$revision\";
+            }"
+      - name: Link the private operation fixture with static musl and OpenSSL
+        working-directory: upstream
+        env:
+          REVISION: ${{ needs.prepare.outputs.revision }}
+        run: |
+          nix develop "github:spoke-sh/transit/$REVISION#release-checks" --command \
+            zig build test-operation-fixture -Dtarget="$(uname -m)-linux-musl" -Dcpu=baseline -Doptimize=ReleaseSafe -Dsdk-examples=false -j2
+          if readelf -l zig-out/tests/operation-fixture | grep -q INTERP; then
+            echo 'The test fixture must run outside the build shell' >&2
+            exit 1
+          fi
+      - name: Retain the runtime and fixture for installed tests
+        run: |
+          mkdir dist
+          tar -czf dist/runtime.tar.gz -C .cache/runtime .
+          cp upstream/zig-out/tests/operation-fixture dist/
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: test-runtime-${{ matrix.architecture }}
+          path: dist/
+          compression-level: 0
+          if-no-files-found: error
+          retention-days: 14
+  sdk-build:
+    needs: prepare
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - architecture: x86_64
+            runner: ubuntu-24.04
+          - architecture: aarch64
+            runner: ubuntu-24.04-arm
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 60
     env:
+      SDK_TRANSIT_REVISION: ${{ needs.prepare.outputs.revision }}
       ZIG_GLOBAL_CACHE_DIR: ${{ github.workspace }}/.cache/ci-zig
       ZIG_LOCAL_PKG_DIR: .cache/ci-zig/p
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
         with:
-          repository: spoke-sh/transit-sdks
-          ref: ${{ inputs.sdk_revision }}
           persist-credentials: false
       - name: Prepare exact runtime inputs
-        run: |
-          test "$(git rev-parse HEAD)" = "$SDK_RELEASE_REVISION"
-          python3 -B tasks/prepare.py
+        run: python3 -B tasks/prepare.py
       - name: Restore the source-bound release identity
         uses: ./.github/actions/download-artifact
         with:
-          runtime-run: ${{ inputs.runtime_run }}
           name: release-identity
           path: .cache
       - name: Reclaim unused hosted SDKs
@@ -93,14 +206,14 @@ jobs:
         run: python3 -B tasks/package_sdks.py .cache/sdk-release dist/sdks --notices .cache/release-notices
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
-          name: external-sdk-consumer-inputs-${{ matrix.architecture }}
+          name: sdk-consumer-inputs-${{ matrix.architecture }}
           path: .cache/sdk-release/
           include-hidden-files: true
           if-no-files-found: error
           retention-days: 14
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
-          name: external-sdk-release-artifacts-${{ matrix.architecture }}
+          name: sdk-release-artifacts-${{ matrix.architecture }}
           path: dist/sdks/
           compression-level: 0
           if-no-files-found: error
@@ -113,36 +226,29 @@ jobs:
         include:
           - architecture: x86_64
             runner: ubuntu-24.04
-            artifact: release-artifacts
           - architecture: aarch64
             runner: ubuntu-24.04-arm
-            artifact: release-arm64-artifacts
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
         with:
-          repository: spoke-sh/transit-sdks
-          ref: ${{ inputs.sdk_revision }}
           persist-credentials: false
       - name: Prepare exact runtime inputs
-        run: |
-          test "$(git rev-parse HEAD)" = "$SDK_RELEASE_REVISION"
-          python3 -B tasks/prepare.py
+        run: python3 -B tasks/prepare.py
       - name: Restore the source-bound release identity
         uses: ./.github/actions/download-artifact
         with:
-          runtime-run: ${{ inputs.runtime_run }}
           name: release-identity
           path: .cache
       - uses: ./.github/actions/download-artifact
         with:
-          name: external-sdk-consumer-inputs-${{ matrix.architecture }}
+          name: sdk-consumer-inputs-${{ matrix.architecture }}
           path: .cache/sdk-release
       - name: Load shipped SDK libraries and hosts without Nix
         run: python3 -B tests/runner/launch.py tests/sdk/release_loader.py .cache/sdk-release
   sdk-consumers:
-    needs: sdk-build
+    needs: [prepare, sdk-build, runtime]
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 120
     strategy:
@@ -152,25 +258,18 @@ jobs:
         include:
           - architecture: x86_64
             runner: ubuntu-24.04
-            artifact: release-artifacts
           - architecture: aarch64
             runner: ubuntu-24.04-arm
-            artifact: release-arm64-artifacts
         language: [python, node, rust, ruby, c, java, dotnet, beam, go]
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
         with:
-          repository: spoke-sh/transit-sdks
-          ref: ${{ inputs.sdk_revision }}
           persist-credentials: false
       - name: Prepare exact runtime inputs
-        run: |
-          test "$(git rev-parse HEAD)" = "$SDK_RELEASE_REVISION"
-          python3 -B tasks/prepare.py
+        run: python3 -B tasks/prepare.py
       - name: Restore the source-bound release identity
         uses: ./.github/actions/download-artifact
         with:
-          runtime-run: ${{ inputs.runtime_run }}
           name: release-identity
           path: .cache
       - name: Reclaim unused hosted SDKs
@@ -190,24 +289,18 @@ jobs:
             nix-v1-${{ runner.os }}-${{ runner.arch }}-
       - uses: ./.github/actions/download-artifact
         with:
-          runtime-run: ${{ inputs.runtime_run }}
-          name: runtime-${{ matrix.artifact }}
+          name: test-runtime-${{ matrix.architecture }}
           path: dist/release
       - uses: ./.github/actions/download-artifact
         with:
-          name: external-sdk-consumer-inputs-${{ matrix.architecture }}
+          name: sdk-consumer-inputs-${{ matrix.architecture }}
           path: .cache/sdk-release
-      - uses: ./.github/actions/download-artifact
-        with:
-          runtime-run: ${{ inputs.runtime_run }}
-          name: operation-fixture-${{ matrix.artifact }}
-          path: .cache/operation-fixture
       - name: Restore executable modes and unpack runtime
         run: |
-          chmod +x .cache/operation-fixture/operation-fixture
+          chmod +x dist/release/operation-fixture
           chmod +x .cache/sdk-release/native/bin/* .cache/sdk-release/native/tests/* .cache/sdk-release/c-sdk/bin/*
           mkdir -p .cache/runtime
-          tar -xf "dist/release/transit-$SDK_RELEASE_VERSION-linux-${{ matrix.architecture }}.tar.gz" --strip-components=1 -C .cache/runtime
+          tar -xf dist/release/runtime.tar.gz -C .cache/runtime
       - name: Fetch locked Rust registry dependencies
         if: matrix.language == 'rust'
         # The consumer job has a fresh Cargo cache. Preparation may download
@@ -218,40 +311,34 @@ jobs:
           nix develop .#bindings --command cargo fetch --locked --manifest-path examples/station-sdk/rust/Cargo.toml
       - name: Qualify installed raw client and available Station adapter
         env:
-          TEST_TRANSIT_OPERATIONS: ${{ github.workspace }}/.cache/operation-fixture/operation-fixture
+          TEST_TRANSIT_OPERATIONS: ${{ github.workspace }}/dist/release/operation-fixture
           LANGUAGE: ${{ matrix.language }}
         run: nix develop .#bindings --command just bindings::release-test .cache/sdk-release .cache/runtime --language "$LANGUAGE"
   sdk-zig:
-    needs: sdk-build
+    needs: [prepare, sdk-build, runtime]
     strategy:
       fail-fast: false
       matrix:
         include:
           - architecture: x86_64
             runner: ubuntu-24.04
-            artifact: release-artifacts
           - architecture: aarch64
             runner: ubuntu-24.04-arm
-            artifact: release-arm64-artifacts
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 60
     env:
+      SDK_RELEASE_VERSION: ${{ needs.prepare.outputs.version }}
       ZIG_GLOBAL_CACHE_DIR: ${{ github.workspace }}/.cache/ci-zig
       ZIG_LOCAL_PKG_DIR: .cache/ci-zig/p
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
         with:
-          repository: spoke-sh/transit-sdks
-          ref: ${{ inputs.sdk_revision }}
           persist-credentials: false
       - name: Prepare exact runtime inputs
-        run: |
-          test "$(git rev-parse HEAD)" = "$SDK_RELEASE_REVISION"
-          python3 -B tasks/prepare.py
+        run: python3 -B tasks/prepare.py
       - name: Restore the source-bound release identity
         uses: ./.github/actions/download-artifact
         with:
-          runtime-run: ${{ inputs.runtime_run }}
           name: release-identity
           path: .cache
       - name: Reclaim unused hosted SDKs
@@ -283,25 +370,90 @@ jobs:
             zig-v1-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('flake.lock') }}-
       - uses: ./.github/actions/download-artifact
         with:
-          runtime-run: ${{ inputs.runtime_run }}
-          name: runtime-${{ matrix.artifact }}
+          name: test-runtime-${{ matrix.architecture }}
           path: dist/release
       - uses: ./.github/actions/download-artifact
         with:
-          name: external-sdk-release-artifacts-${{ matrix.architecture }}
+          name: sdk-release-artifacts-${{ matrix.architecture }}
           path: dist/sdks
-      - name: Restore the matching private operation fixture
-        uses: ./.github/actions/download-artifact
-        with:
-          runtime-run: ${{ inputs.runtime_run }}
-          name: operation-fixture-${{ matrix.artifact }}
-          path: .cache/operation-fixture
       - name: Restore the fixture executable mode
-        run: chmod 755 .cache/operation-fixture/operation-fixture
+        run: chmod 755 dist/release/operation-fixture
       - name: Build the public application and qualify installation and replacement
         env:
-          TEST_TRANSIT_OPERATIONS: ${{ github.workspace }}/.cache/operation-fixture/operation-fixture
+          TEST_TRANSIT_OPERATIONS: ${{ github.workspace }}/dist/release/operation-fixture
         run: |
           mkdir -p .cache/runtime
-          tar -xf "dist/release/transit-$SDK_RELEASE_VERSION-linux-${{ matrix.architecture }}.tar.gz" --strip-components=1 -C .cache/runtime
+          tar -xf dist/release/runtime.tar.gz -C .cache/runtime
           nix develop .#bindings --command just bindings::release-zig "dist/sdks/transit-sdk-zig-$SDK_RELEASE_VERSION-source.tar.gz" .cache/runtime
+  assemble:
+    needs: [prepare, sdk-build, sdk-loaders, sdk-consumers, sdk-zig]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - run: python3 -B tasks/prepare.py
+      - uses: ./.github/actions/download-artifact
+        with:
+          name: release-identity
+          path: .cache
+      - uses: ./.github/actions/download-artifact
+        with:
+          name: sdk-release-artifacts-x86_64
+          path: dist/x86_64
+      - uses: ./.github/actions/download-artifact
+        with:
+          name: sdk-release-artifacts-aarch64
+          path: dist/aarch64
+      - name: Verify both source identities, language inventory and archive hashes
+        run: python3 -B tasks/assemble_release.py dist
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: sdk-release
+          path: dist/release/
+          compression-level: 0
+          if-no-files-found: error
+          retention-days: 14
+  publish:
+    needs: [prepare, qualification, assemble]
+    if: >-
+      github.repository == 'spoke-sh/transit-sdks' &&
+      ((github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')) ||
+       (inputs.publish == true && github.ref == 'refs/heads/main' && inputs.channel == 'nightly'))
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    permissions:
+      contents: write
+      actions: read
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: ./.github/actions/download-artifact
+        with:
+          name: sdk-release
+          path: dist/release
+      - name: Publish the checked SDK archives without replacing tags or assets
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ needs.prepare.outputs.tag }}
+          CHANNEL: ${{ needs.prepare.outputs.channel }}
+          VERSION: ${{ needs.prepare.outputs.version }}
+          REVISION: ${{ needs.prepare.outputs.revision }}
+        run: |
+          (cd dist/release && sha256sum --check SHA256SUMS)
+          args=()
+          if [[ "$CHANNEL" == nightly ]]; then
+            args+=(--prerelease --latest=false)
+            if ! git show-ref --verify --quiet "refs/tags/$TAG"; then
+              gh api "repos/$GITHUB_REPOSITORY/git/refs" --method POST -f ref="refs/tags/$TAG" -f sha="$GITHUB_SHA"
+            fi
+          fi
+          if git show-ref --verify --quiet "refs/tags/$TAG"; then
+            test "$(git rev-parse "refs/tags/$TAG^{commit}")" = "$GITHUB_SHA"
+          fi
+          gh release create "$TAG" --verify-tag --draft "${args[@]}" \
+            --title "Transit SDKs $VERSION" --notes "SDK commit $GITHUB_SHA qualified with Transit $REVISION." dist/release/*
+          gh release edit "$TAG" --draft=false
