@@ -108,7 +108,7 @@ jobs:
           name: release-identity
           path: .cache
       - uses: cachix/install-nix-action@b85815f71a6de0ddee80b8a80a98d43f4bcc66c7
-      - name: Build private runtime and operation fixture from the same locked commit
+      - name: Build the private test runtime from the locked commit
         run: |
           revision=$(python3 -B upstream/tasks/release_identity.py show --field source_revision)
           version=$(python3 -B upstream/tasks/release_identity.py show --field release)
@@ -119,7 +119,19 @@ jobs:
               releaseVersion = \"$version\";
               sourceRevision = \"$revision\";
             }"
-          nix develop --command bash -ec "cd upstream && zig build test-operation-fixture -Dtarget=$(uname -m)-linux-musl -Dcpu=baseline -Doptimize=ReleaseSafe -Dsdk-examples=false -j2"
+      - name: Link the private operation fixture with static musl and OpenSSL
+        working-directory: upstream
+        env:
+          REVISION: ${{ needs.prepare.outputs.revision }}
+        run: |
+          nix develop "github:spoke-sh/transit/$REVISION#release-checks" --command \
+            zig build test-operation-fixture -Dtarget="$(uname -m)-linux-musl" -Dcpu=baseline -Doptimize=ReleaseSafe -Dsdk-examples=false -j2
+          if readelf -l zig-out/tests/operation-fixture | grep -q INTERP; then
+            echo 'The test fixture must run outside the build shell' >&2
+            exit 1
+          fi
+      - name: Retain the runtime and fixture for installed tests
+        run: |
           mkdir dist
           tar -czf dist/runtime.tar.gz -C .cache/runtime .
           cp upstream/zig-out/tests/operation-fixture dist/

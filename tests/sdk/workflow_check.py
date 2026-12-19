@@ -45,6 +45,9 @@ for name in ('runtime', 'sdk-build', 'sdk-loaders', 'sdk-consumers', 'sdk-zig'):
     if name == 'sdk-consumers':
         assert set(matrix['language']) == languages
 assert release['sdk-loaders']['needs'] == 'sdk-build'
+fixture = next(step for step in release['runtime']['steps'] if 'zig build test-operation-fixture' in step.get('run', ''))
+assert fixture['working-directory'] == 'upstream' and '#release-checks' in fixture['run']
+assert 'linux-musl' in fixture['run'] and 'readelf' in fixture['run']
 qualification = workflow('ci')['jobs']
 matrix = qualification['native']['strategy']['matrix']
 assert set(matrix['optimize']) == {'Debug', 'ReleaseSafe'} and set(matrix['family']) == {'clients', 'authority'}
