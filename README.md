@@ -2,6 +2,8 @@
 
 The language packages, native distribution builders, and installed-consumer tests for Transit are developed here. Start with the [language index](sdks/README.md) for the public client and Station APIs.
 
+The [SDK roadmap](docs/roadmap/README.md) tracks language APIs, independent packages, original-operation recovery and installed qualification.
+
 ## Build from a fresh checkout
 
 On Linux x86_64 or aarch64 with Nix flakes enabled, run the following from this repository.
@@ -31,4 +33,4 @@ Publication requires SDK CI, loader checks outside Nix, installed tests for all 
 
 Nightly tags use `nightly-YYYYMMDD-g<SDK commit prefix>`. The package versions and embedded loader checks use the locked Transit's release identity for that date. Each platform manifest records the full `sdk_revision`, Transit `source_revision`, contract definition and archive digests. Check both commits and the definition when choosing packages. The runtime and SDK repositories can advance independently.
 
-See the [binding guide](bindings/README.md) for package formats and supported profiles, and the [extraction plan](MIGRATION.md) for the cross-repository handoff and cutover gates.
+See the [binding guide](bindings/README.md) for package formats and supported profiles, and the [extraction plan](MIGRATION.md) for the original repository split.
