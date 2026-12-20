@@ -42,6 +42,14 @@ class GrowingSystem(System):
             raise
 
 
+def incompatible_definitions(value):
+    retired = "cd12a1e21afce782c2926a900dfe473fe96bcee962a98cb8670d06dfbed3aa89"
+    assert value["definition"] != retired
+    missing = value.copy()
+    del missing["definition"]
+    return missing, dict(value, definition=retired)
+
+
 def vectors(native):
     fixture = json.loads((Path(__file__).parent / "sdk-operations-v1.json").read_text())
     assert native.lib.transit_client_abi_version() == fixture["abi_version"]
@@ -66,7 +74,7 @@ def vectors(native):
                 assert info["destination"] == document["command"]["send"]["pid"]
             else:
                 assert info["sequence"] is info["command"] is info["destination"] is None
-            assert frozen["version"] == 1
+            assert frozen["version"] == 1 and frozen["definition"] == document["definition"]
             signed = frozen["operation"][case["tag"]]
             assert json.dumps(signed[case["body"]], separators=(",", ":")) == case["canonical"]
             assert signed["signature"] == case["signature"]
@@ -78,15 +86,21 @@ def vectors(native):
                 native.lib.transit_operation_destroy(restored)
             # The profile and canonical identity cannot be reinterpreted during
             # restore, and a public ID cannot be narrowed to a legacy slot.
-            for invalid_document in (dict(document, version=2), dict(document, principal=2**53)):
+            for invalid_document in (dict(document, version=2), dict(document, principal=2**53),
+                                     *incompatible_definitions(document)):
                 invalid = c.c_void_p()
                 raw = json.dumps(invalid_document).encode()
                 assert native.lib.transit_operation_prepare(case["kind"], seed, raw, len(raw), c.byref(invalid)) == 1
                 assert not invalid.value
-            for raw, status in ((b" " + exported, 1), (exported.replace(b'"version":1', b'"version":2', 1), 10)):
+            # Keep the signed operation intact. Only its saved envelope changes.
+            assert json.dumps(frozen, separators=(",", ":")).encode() == exported
+            altered = [json.dumps(item, separators=(",", ":")).encode() for item in incompatible_definitions(frozen)]
+            for raw, status in ((b" " + exported, 1), (exported.replace(b'"version":1', b'"version":2', 1), 10),
+                                *((item, 1) for item in altered)):
                 invalid = c.c_void_p()
                 assert native.lib.transit_operation_import(raw, len(raw), c.byref(invalid)) == status
                 assert not invalid.value
+            assert native.export(operation) == exported
         finally:
             native.lib.transit_operation_destroy(operation)
 
