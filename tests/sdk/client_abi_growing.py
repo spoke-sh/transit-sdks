@@ -103,6 +103,7 @@ def vectors(native):
             assert native.export(operation) == exported
         finally:
             native.lib.transit_operation_destroy(operation)
+    print(f"Verified {len(fixture['cases'])} native signing vectors, exact export and import, and definition refusals.", flush=True)
 
 
 def run(native, library, node, cli):
@@ -236,3 +237,8 @@ def run(native, library, node, cli):
             proxy.server_close()
             thread.join(timeout=5)
     print("Growing C ABI: wide identities, canonical recovery, disk/host restart, lost/invalid replies and revoked retry passed.")
+
+
+if __name__ == "__main__":
+    from sdk.client_abi import Native
+    vectors(Native(sys.argv[1]))

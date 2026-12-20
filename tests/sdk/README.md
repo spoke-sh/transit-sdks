@@ -61,6 +61,14 @@ large byte arrays across compilation caches. Debug compilation, core/Arrow
 feature coverage, installed example binaries and negative type checks remain
 enabled; this setting changes no distributed SDK or native library.
 
+`just ci::checks` compares the signed operation fixtures byte for byte with
+the prepared Transit checkout. `just bindings::native` also exercises both
+vectors against the built client library before running Station. Each must
+round-trip exactly and refuse missing or retired definitions during preparation
+and import. To isolate that check, run
+`python3 -B tests/runner/launch.py tests/sdk/client_abi_growing.py /absolute/path/to/libtransit_client.so`
+with the library from the same build.
+
 Query/storage and interface fixtures own their semantic assertions. The SDK
 installers expose those same schedules to language callers; a codec-only check
 does not establish live authorization, uncertain-call recovery or disk behavior.

@@ -1,4 +1,4 @@
-"""Current Station ABIs: native/port ownership, codecs, capture and host loss.
+"""Raw client and Station ABIs, saved work, codecs, capture and host loss.
 
 Installed language examples and cross-language continuation run through the
 sdk-interop and per-language SDK tasks, against this same current authority.
@@ -13,9 +13,12 @@ def run(node, cli, library, raw_library, host):
     try:
         if affinity:
             os.sched_setaffinity(0, {min(affinity)})
+        from sdk.client_abi import Native
+        from sdk.client_abi_growing import vectors
         from sdk.station_codec_host import run as codecs
         from sdk.station_growing_abi import run as turns
         from sdk.station_query_abi import run as capture
+        vectors(Native(raw_library))
         codecs(host, library)
         turns(node, cli, library, raw_library, host)
         capture(node, cli, library, raw_library, host)
