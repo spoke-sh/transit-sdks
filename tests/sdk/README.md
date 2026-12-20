@@ -64,8 +64,9 @@ enabled; this setting changes no distributed SDK or native library.
 `just ci::checks` compares the signed operation fixtures byte for byte with
 the prepared Transit checkout. `just bindings::native` also exercises both
 vectors against the built client library before running Station. Each must
-round-trip exactly and refuse missing or retired definitions during preparation
-and import. To isolate that check, run
+round-trip exactly. A new unsigned draft can use the current definition by
+default. A retired definition fails preparation. Import requires the current
+definition on both the saved envelope and its signed body. To isolate that check, run
 `python3 -B tests/runner/launch.py tests/sdk/client_abi_growing.py /absolute/path/to/libtransit_client.so`
 with the library from the same build.
 
