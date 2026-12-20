@@ -42,6 +42,14 @@ class GrowingSystem(System):
             raise
 
 
+def definition_variants(value):
+    retired = "cd12a1e21afce782c2926a900dfe473fe96bcee962a98cb8670d06dfbed3aa89"
+    assert value["definition"] != retired
+    missing = value.copy()
+    del missing["definition"]
+    return missing, dict(value, definition=retired)
+
+
 def vectors(native):
     fixture = json.loads((Path(__file__).parent / "sdk-operations-v1.json").read_text())
     assert native.lib.transit_client_abi_version() == fixture["abi_version"]
@@ -66,7 +74,7 @@ def vectors(native):
                 assert info["destination"] == document["command"]["send"]["pid"]
             else:
                 assert info["sequence"] is info["command"] is info["destination"] is None
-            assert frozen["version"] == 1
+            assert frozen["version"] == 1 and frozen["definition"] == document["definition"]
             signed = frozen["operation"][case["tag"]]
             assert json.dumps(signed[case["body"]], separators=(",", ":")) == case["canonical"]
             assert signed["signature"] == case["signature"]
@@ -76,19 +84,37 @@ def vectors(native):
                 assert native.export(restored) == exported
             finally:
                 native.lib.transit_operation_destroy(restored)
-            # The profile and canonical identity cannot be reinterpreted during
-            # restore, and a public ID cannot be narrowed to a legacy slot.
-            for invalid_document in (dict(document, version=2), dict(document, principal=2**53)):
+            # Only an unsigned draft can use the current definition by default.
+            draft, foreign = definition_variants(document)
+            prepared = native.prepare(case["kind"], seed, draft)
+            try:
+                assert native.export(prepared) == exported
+            finally:
+                native.lib.transit_operation_destroy(prepared)
+            for invalid_document in (dict(document, version=2), dict(document, principal=2**53), foreign):
                 invalid = c.c_void_p()
                 raw = json.dumps(invalid_document).encode()
                 assert native.lib.transit_operation_prepare(case["kind"], seed, raw, len(raw), c.byref(invalid)) == 1
                 assert not invalid.value
-            for raw, status in ((b" " + exported, 1), (exported.replace(b'"version":1', b'"version":2', 1), 10)):
+
+            # Mutate one definition at a time. Import must never fill in a
+            # missing field, even when the signature would then verify.
+            assert json.dumps(frozen, separators=(",", ":")).encode() == exported
+            invalid_exports = [(b" " + exported, 1), (exported.replace(b'"version":1', b'"version":2', 1), 10)]
+            for altered in definition_variants(frozen):
+                invalid_exports.append((json.dumps(altered, separators=(",", ":")).encode(), 1))
+            for body in definition_variants(signed[case["body"]]):
+                altered = json.loads(exported)
+                altered["operation"][case["tag"]][case["body"]] = body
+                invalid_exports.append((json.dumps(altered, separators=(",", ":")).encode(), 1))
+            for raw, status in invalid_exports:
                 invalid = c.c_void_p()
                 assert native.lib.transit_operation_import(raw, len(raw), c.byref(invalid)) == status
                 assert not invalid.value
+            assert native.export(operation) == exported
         finally:
             native.lib.transit_operation_destroy(operation)
+    print(f"Verified {len(fixture['cases'])} native signing vectors, exact export and import, and definition refusals.", flush=True)
 
 
 def run(native, library, node, cli):
@@ -222,3 +248,8 @@ def run(native, library, node, cli):
             proxy.server_close()
             thread.join(timeout=5)
     print("Growing C ABI: wide identities, canonical recovery, disk/host restart, lost/invalid replies and revoked retry passed.")
+
+
+if __name__ == "__main__":
+    from sdk.client_abi import Native
+    vectors(Native(sys.argv[1]))

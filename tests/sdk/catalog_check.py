@@ -51,7 +51,10 @@ if __name__ == "__main__":
         pass
     else:
         raise AssertionError("missing SDK scenario passed verification")
-    vectors = json.loads((ROOT / "tests/sdk/sdk-operations-v1.json").read_text())
+    fixture = (ROOT / "tests/sdk/sdk-operations-v1.json").read_bytes()
+    assert fixture == (TRANSIT / "tests/fixtures/native/sdk-operations-v1.json").read_bytes(), (
+        "SDK signing vectors differ from the prepared Transit revision")
+    vectors = json.loads(fixture)
     for case in vectors["cases"]:
         wire = case["canonical"]
         document = json.loads(wire)
